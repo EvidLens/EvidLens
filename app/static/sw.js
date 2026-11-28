@@ -1,12 +1,12 @@
 // app/static/sw.js - PRODUCTION - Fixes stuck "Installing EvidLens..."
-const CACHE = "evidlens-v4"; // BUMPED from v3 - forces old cache delete
+const CACHE = "evidlens-v5"; // BUMPED from v4 - forces old cache delete, matches base.html ?v=2.0.1
 
 const CORE = [
   "/",
   "/static/manifest.webmanifest",
-  "/static/css/style.css",
-  "/static/js/app.js",
-  "/static/logo.png",
+  "/static/css/style.css?v=2.0.1",
+  "/static/js/app.js?v=2.0.1",
+  "/static/logo.png?v=2.0.1",
   "/static/icons/icon-192.png",
   "/static/icons/icon-512.png",
   "/static/icons/icon-512-maskable.png"
@@ -36,16 +36,35 @@ self.addEventListener("fetch", (e) => {
   if (
     url.pathname.startsWith("/api/") ||
     url.pathname.startsWith("/market/") ||
-    url.pathname.startsWith("/reports/")
+    url.pathname.startsWith("/reports/") ||
+    url.pathname.startsWith("/auth/") ||
+    url.pathname.startsWith("/billing/")
   ) {
     return; // bypass SW, go straight to network
   }
   if (url.origin !== self.location.origin) return;
+  // For JS / CSS with ?v= - network-first, so a version bump always wins over cache
+  if (url.pathname.endsWith(".js") || url.pathname.endsWith(".css")) {
+    e.respondWith(
+      fetch(e.request)
+        .then((res) => {
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE).then((c) => c.put(e.request, copy));
+          }
+          return res;
+        })
+        .catch(() => caches.match(e.request))
+    );
+    return;
+  }
   e.respondWith(
     fetch(e.request)
       .then((res) => {
-        const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put(e.request, copy));
+        if (res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put(e.request, copy));
+        }
         return res;
       })
       .catch(() => caches.match(e.request))
