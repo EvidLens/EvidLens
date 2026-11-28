@@ -42,6 +42,12 @@
     return String(s ?? '').replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
   };
 
+  // FIX: For data-attributes, we must NOT use escape() which turns ' into &#39; and " into &quot;
+  // Use encodeURIComponent instead, decode on click.
+  EvidLens.attr = function (s) {
+    return encodeURIComponent(String(s ?? ''));
+  };
+
   EvidLens.toast = function (msg, type) {
     let el = document.getElementById('global-toast');
     if (!el) {
@@ -236,6 +242,60 @@
     window.location.href = '/reports/download/' + encodeURIComponent(reportId);
   };
 
+  // ===== FIND BUYERS - Defined here, not in template, so it always exists =====
+  window.findBuyers = async function (q, hs, country) {
+    q = (q || '').toString();
+    hs = (hs || '').toString();
+    country = (country || '').toString();
+    console.log('[Buyers] click', q, hs, country);
+    let box = document.getElementById('buyerResults');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'buyerResults';
+      box.className = 'mt-6 bg-white rounded-lg border p-4';
+      const exportEl = document.getElementById('exportResults');
+      if (exportEl) exportEl.parentNode.insertBefore(box, exportEl.nextSibling);
+      else if (document.querySelector('main')) document.querySelector('main').appendChild(box);
+      else document.body.appendChild(box);
+    }
+    box.innerHTML = '<p class="text-gray-500 text-sm py-4">Finding buyers for ' + EvidLens.escape(q) + ' in ' + EvidLens.escape(country || 'all markets') + '...</p>';
+    try { box.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {}
+    try {
+      const url = '/market/api/buyers?q=' + encodeURIComponent(q) + '&hs=' + encodeURIComponent(hs) + '&country=' + encodeURIComponent(country);
+      const res = await EvidLens.apiJSON(url, { timeout: 60000 });
+      const data = res.data || {};
+      console.log('[Buyers] status', res.status, 'data', data);
+      if (data.error) {
+        box.innerHTML = '<p class="text-red-600 text-sm py-4">Buyers: ' + EvidLens.escape(data.error) + '</p>';
+        return;
+      }
+      const buyers = data.buyers || data.results || data.data || [];
+      const keproba = data.keproba || null;
+      const fairs = data.fairs || data.trade_fairs || [];
+      let html = '<h3 class="font-bold text-lg">Buyers for ' + EvidLens.escape(q) + ' — ' + EvidLens.escape(country || 'All') + '</h3>';
+      if (!buyers.length && !keproba && !fairs.length) {
+        html += '<p class="text-gray-500 text-sm py-4">No buyers found in our sources for this market yet. Use KEPROBA request below to get an introduction.</p>';
+      }
+      if (buyers.length) {
+        html += '<div class="overflow-x-auto mt-3"><table class="w-full text-sm"><thead><tr class="text-left border-b-2"><th class="py-2">Company</th><th class="py-2">Country</th><th class="py-2">Source</th><th class="py-2">Contact</th></tr></thead><tbody>'
+          + buyers.map(function (b) {
+            return '<tr class="border-b"><td class="py-2 font-semibold">' + EvidLens.escape(b.company || b.name || '-') + '</td><td class="py-2">' + EvidLens.escape(b.country || country || '-') + '</td><td class="py-2">' + EvidLens.escape(b.source || '-') + '</td><td class="py-2">' + (b.contact_locked ? '<span class="text-xs bg-yellow-100 px-2 py-1 rounded">Login to unlock</span>' : EvidLens.escape(b.contact_email || b.email || b.contact || 'See source')) + '</td></tr>';
+          }).join('') + '</tbody></table></div>';
+      }
+      if (keproba) {
+        html += '<div class="mt-4 bg-blue-50 border p-3 rounded text-sm"><b>KEPROBA:</b> ' + EvidLens.escape(keproba.message || keproba.url || 'Contact KEPROBA / Make It Kenya for vetted buyer list.') + ' <a href="' + EvidLens.escape(keproba.url || 'https://www.makeitkenya.com') + '" target="_blank" class="text-blue-700 underline">Open KEPROBA</a></div>';
+      }
+      if (fairs && fairs.length) {
+        html += '<h4 class="font-bold mt-4">Trade Fairs</h4><ul class="text-sm list-disc pl-5">' + fairs.map(function (f) { return '<li>' + EvidLens.escape(f.name || f.fair_name || f) + ' — ' + EvidLens.escape(f.city || f.country || '') + '</li>'; }).join('') + '</ul>';
+      }
+      html += '<div class="mt-4"><button type="button" data-keproba-btn="1" data-q="' + EvidLens.attr(q) + '" data-hs="' + EvidLens.attr(hs) + '" data-country="' + EvidLens.attr(country) + '" class="bg-[#0A1F44] text-white px-3 py-2 rounded text-sm">Request via KEPROBA</button></div>';
+      box.innerHTML = html;
+    } catch (e) {
+      box.innerHTML = '<p class="text-red-600 text-sm py-4">Buyers error: ' + EvidLens.escape(String(e.message || e)) + '</p>';
+    }
+  };
+  EvidLens.findBuyers = window.findBuyers;
+
   // ===== EXPORT NAVIGATOR - PRODUCTION - Real UN Comtrade only, no dummy =====
   EvidLens.exportSearch = async function (q, resultsEl, btn, country) {
     if (!resultsEl) return [];
@@ -249,7 +309,6 @@
       const data = res.data || {};
       console.log('[Export] status', res.status, 'data', data);
       const rows = data.results || data.data || data.rows || (Array.isArray(data) ? data : []);
-      // FIX: Show real backend error first, not generic "No records"
       if (data.error) {
         resultsEl.innerHTML = '<p class="text-red-600 text-sm py-4">Backend: ' + EvidLens.escape(data.error) + ' (status ' + res.status + '). Try again in 1 min, or check Render Logs for COMTRADE.</p>';
         return [];
@@ -268,14 +327,12 @@
           const partner = r.partner || r.partnerDesc || r.country || r.destination || '-';
           const valueM = r.value_m != null ? r.value_m : ((r.value ?? r.primaryValue ?? r.value_usd ?? 0) / 1000000);
           const year = r.year || r.period || 2024;
-          const qty = r.qty ?? r.quantity ?? null;
           const hs = r.hs || '';
           const score = r.opportunity_score != null ? r.opportunity_score : (r.score != null ? r.score : '');
           const growth = r.growth != null ? r.growth + '%' : 'Unknown';
           const unit = r.unit_value != null ? '$' + r.unit_value : 'Unknown';
-          const safeQ = String(q).replace(/'/g, '');
-          const safePartner = String(partner).replace(/'/g, '');
-          return '<tr class="border-b"><td class="py-2 font-semibold">' + EvidLens.escape(partner) + '<div class="text-xs text-gray-400">HS ' + EvidLens.escape(hs) + ' • ' + EvidLens.escape(year) + '</div></td><td class="py-2 font-bold">' + EvidLens.escape(score) + '</td><td class="py-2 font-bold">$' + EvidLens.escape(Number(valueM).toFixed(2)) + 'M</td><td class="py-2">' + EvidLens.escape(growth) + '</td><td class="py-2">' + EvidLens.escape(unit) + '</td><td class="py-2 text-right"><button onclick="window.findBuyers && window.findBuyers(\'' + EvidLens.escape(safeQ) + '\',\'' + EvidLens.escape(hs) + '\',\'' + EvidLens.escape(safePartner) + '\')" class="bg-[#0A1F44] text-white px-2 py-1 rounded text-xs">Find Buyers</button></td></tr>';
+          // FIX: No onclick with quotes. Use data-attributes + encodeURIComponent, decode on click.
+          return '<tr class="border-b"><td class="py-2 font-semibold">' + EvidLens.escape(partner) + '<div class="text-xs text-gray-400">HS ' + EvidLens.escape(hs) + ' • ' + EvidLens.escape(year) + '</div></td><td class="py-2 font-bold">' + EvidLens.escape(score) + '</td><td class="py-2 font-bold">$' + EvidLens.escape(Number(valueM).toFixed(2)) + 'M</td><td class="py-2">' + EvidLens.escape(growth) + '</td><td class="py-2">' + EvidLens.escape(unit) + '</td><td class="py-2 text-right"><button type="button" data-buyer-btn="1" data-q="' + EvidLens.attr(q) + '" data-hs="' + EvidLens.attr(hs) + '" data-country="' + EvidLens.attr(partner) + '" class="bg-[#0A1F44] text-white px-2 py-1 rounded text-xs">Find Buyers</button></td></tr>';
         }).join('')
         + '</tbody></table></div><p class="text-gray-400 text-xs py-2">Source: UN Comtrade live via backend. No preview / dummy data.</p>';
       return rows;
@@ -288,6 +345,26 @@
   };
 
   document.addEventListener('DOMContentLoaded', function () {
+    // FIX: Delegated click for Find Buyers - works for rows added later by JS, no onclick quotes
+    document.addEventListener('click', function (e) {
+      const btn = e.target.closest('[data-buyer-btn="1"]');
+      if (btn) {
+        e.preventDefault();
+        const q = decodeURIComponent(btn.getAttribute('data-q') || '');
+        const hs = decodeURIComponent(btn.getAttribute('data-hs') || '');
+        const country = decodeURIComponent(btn.getAttribute('data-country') || '');
+        window.findBuyers(q, hs, country);
+        return;
+      }
+      const kBtn = e.target.closest('[data-keproba-btn="1"]');
+      if (kBtn) {
+        e.preventDefault();
+        const q2 = decodeURIComponent(kBtn.getAttribute('data-q') || '');
+        const country2 = decodeURIComponent(kBtn.getAttribute('data-country') || '');
+        window.location.href = '/market/export?keproba=1&q=' + encodeURIComponent(q2) + '&country=' + encodeURIComponent(country2);
+      }
+    });
+
     const countySel = document.querySelector('[data-county-select]');
     const subcountySel = document.querySelector('[data-subcounty-select]');
     if (countySel && subcountySel) {
@@ -350,7 +427,6 @@
         const fd = new FormData(exportForm);
         const q = (fd.get('q') || fd.get('query') || fd.get('product') || '').toString().trim();
         const country = (fd.get('country') || '').toString().trim();
-        // FIX: Use #exportResults if present, else create a div after the form - never replace <main>
         let resultsEl = document.getElementById('exportResults');
         if (!resultsEl) {
           resultsEl = document.createElement('div');
