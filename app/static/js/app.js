@@ -4,6 +4,8 @@
   const EvidLens = {};
   window.EvidLens = EvidLens;
   window.app = EvidLens;
+  EvidLens.VERSION = '2.0.1';
+  console.log('[EvidLens] app.js version', EvidLens.VERSION);
 
   EvidLens.getToken = function () {
     try { return localStorage.getItem('token') || ''; } catch (e) { return ''; }
@@ -240,7 +242,7 @@
     window.location.href = '/reports/download/' + encodeURIComponent(reportId);
   };
 
-  // ===== FIND BUYERS - Defined here, not in template, so it always exists =====
+  // ===== FIND BUYERS =====
   window.findBuyers = async function (q, hs, country) {
     q = (q || '').toString();
     hs = (hs || '').toString();
@@ -294,7 +296,7 @@
   };
   EvidLens.findBuyers = window.findBuyers;
 
-  // ===== EXPORT NAVIGATOR - PRODUCTION - Real UN Comtrade only, no dummy =====
+  // ===== EXPORT NAVIGATOR =====
   EvidLens.exportSearch = async function (q, resultsEl, btn, country) {
     if (!resultsEl) return [];
     if (!q) { EvidLens.toast('Type a product first', 'error'); return []; }
@@ -342,7 +344,6 @@
   };
 
   document.addEventListener('DOMContentLoaded', function () {
-    // FIX: Delegated click for Find Buyers + KEPROBA - no redirect, no onclick quotes
     document.addEventListener('click', function (e) {
       const btn = e.target.closest('[data-buyer-btn="1"]');
       if (btn) {
@@ -356,8 +357,6 @@
       const kBtn = e.target.closest('[data-keproba-btn="1"]');
       if (kBtn) {
         e.preventDefault();
-        // FIX: Do NOT redirect to /market/export?keproba=1 - that wipes buyer results.
-        // Show inline form in #buyerResults and POST, stay on same page.
         const q2 = decodeURIComponent(kBtn.getAttribute('data-q') || '');
         const hs2 = decodeURIComponent(kBtn.getAttribute('data-hs') || '');
         const country2 = decodeURIComponent(kBtn.getAttribute('data-country') || '');
@@ -386,10 +385,17 @@
           resEl.innerHTML = '<p class="text-gray-500">Sending...</p>';
           try {
             const r = await EvidLens.apiJSON('/market/api/buyers/keproba-request', { method: 'POST', body: JSON.stringify(payload) });
-            if (r.data && r.data.ok) {
-              resEl.innerHTML = '<p class="text-green-700 font-bold">Saved. Request ID #' + EvidLens.escape(r.data.id) + '. Forward this to KEPROBA / Make It Kenya with your company profile.</p>';
+            console.log('[KEPROBA] status', r.status, 'data', r.data);
+            if (r.status === 404 || r.status === 405) {
+              const subject = encodeURIComponent('Buyer Request: ' + payload.product + ' to ' + payload.country);
+              const body = encodeURIComponent('Company: ' + payload.company + '\nEmail: ' + payload.user_email + '\nProduct: ' + payload.product + ' HS ' + payload.hs + '\nMarket: ' + payload.country + '\nVolume: ' + payload.volume + '\nMessage: ' + payload.message);
+              resEl.innerHTML = '<p class="text-amber-700">KEPROBA endpoint not yet on server (404). Copy this and email KEPROBA directly:</p><p class="text-sm mt-2">Company: ' + EvidLens.escape(payload.company) + '<br>Email: ' + EvidLens.escape(payload.user_email) + '<br>Product: ' + EvidLens.escape(payload.product) + ' HS ' + EvidLens.escape(payload.hs) + ' to ' + EvidLens.escape(payload.country) + '</p><a href="mailto:info@makeitkenya.com?subject=' + subject + '&body=' + body + '" class="inline-block mt-2 bg-[#0A1F44] text-white px-3 py-2 rounded">Email KEPROBA</a>';
+              return;
+            }
+            if (r.data && (r.data.ok || r.data.success || r.data.id)) {
+              resEl.innerHTML = '<p class="text-green-700 font-bold">Saved. Request ID #' + EvidLens.escape(r.data.id || r.data.request_id || '-') + '. Forward this to KEPROBA / Make It Kenya with your company profile.</p>';
             } else {
-              resEl.innerHTML = '<p class="text-red-600">' + EvidLens.escape((r.data && r.data.error) || 'Failed. Login and try again.') + '</p>';
+              resEl.innerHTML = '<p class="text-red-600">' + EvidLens.escape((r.data && (r.data.error || r.data.detail)) || 'Failed. Login and try again.') + '</p>';
             }
           } catch (err) {
             resEl.innerHTML = '<p class="text-red-600">Error: ' + EvidLens.escape(String(err.message || err)) + '</p>';
@@ -452,7 +458,6 @@
       btn.addEventListener('click', function () { EvidLens.downloadReport(btn.getAttribute('data-download-report')); });
     });
 
-    // EXPORT NAVIGATOR - FIX: Single binding, use FormData, do NOT guess input by placeholder
     const exportForm = document.querySelector('form[action="/market/export"]') || document.querySelector('[data-export-form]');
     if (exportForm && !exportForm.dataset.bound) {
       exportForm.dataset.bound = '1';
