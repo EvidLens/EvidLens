@@ -14,24 +14,104 @@
     <form method="get" action="/voice/" class="grid md:grid-cols-2 gap-2 mt-3">
       <input name="q" value="{{ query or '' }}" placeholder="Search topic - e.g. coffee, milk, Safaricom" class="border rounded px-3 py-2 w-full text-sm">
       <select name="country" class="border rounded px-3 py-2 text-sm">
-        <option value="KE">Kenya (KE)</option><option value="UG">Uganda (UG)</option><option value="TZ">Tanzania (TZ)</option><option value="NG">Nigeria (NG)</option>
+        <optgroup label="East Africa">
+          <option value="KE" {% if country == 'KE' %}selected{% endif %}>Kenya (KE)</option>
+          <option value="UG" {% if country == 'UG' %}selected{% endif %}>Uganda (UG)</option>
+          <option value="TZ" {% if country == 'TZ' %}selected{% endif %}>Tanzania (TZ)</option>
+          <option value="RW" {% if country == 'RW' %}selected{% endif %}>Rwanda (RW)</option>
+          <option value="BI" {% if country == 'BI' %}selected{% endif %}>Burundi (BI)</option>
+          <option value="ET" {% if country == 'ET' %}selected{% endif %}>Ethiopia (ET)</option>
+          <option value="ER" {% if country == 'ER' %}selected{% endif %}>Eritrea (ER)</option>
+          <option value="DJ" {% if country == 'DJ' %}selected{% endif %}>Djibouti (DJ)</option>
+          <option value="SO" {% if country == 'SO' %}selected{% endif %}>Somalia (SO)</option>
+          <option value="SS" {% if country == 'SS' %}selected{% endif %}>South Sudan (SS)</option>
+          <option value="SD" {% if country == 'SD' %}selected{% endif %}>Sudan (SD)</option>
+        </optgroup>
+        <optgroup label="Southern Africa">
+          <option value="ZA" {% if country == 'ZA' %}selected{% endif %}>South Africa (ZA)</option>
+          <option value="ZW" {% if country == 'ZW' %}selected{% endif %}>Zimbabwe (ZW)</option>
+          <option value="ZM" {% if country == 'ZM' %}selected{% endif %}>Zambia (ZM)</option>
+          <option value="MW" {% if country == 'MW' %}selected{% endif %}>Malawi (MW)</option>
+          <option value="MZ" {% if country == 'MZ' %}selected{% endif %}>Mozambique (MZ)</option>
+          <option value="BW" {% if country == 'BW' %}selected{% endif %}>Botswana (BW)</option>
+          <option value="NA" {% if country == 'NA' %}selected{% endif %}>Namibia (NA)</option>
+          <option value="LS" {% if country == 'LS' %}selected{% endif %}>Lesotho (LS)</option>
+          <option value="SZ" {% if country == 'SZ' %}selected{% endif %}>Eswatini (SZ)</option>
+          <option value="AO" {% if country == 'AO' %}selected{% endif %}>Angola (AO)</option>
+          <option value="MG" {% if country == 'MG' %}selected{% endif %}>Madagascar (MG)</option>
+          <option value="MU" {% if country == 'MU' %}selected{% endif %}>Mauritius (MU)</option>
+          <option value="SC" {% if country == 'SC' %}selected{% endif %}>Seychelles (SC)</option>
+          <option value="KM" {% if country == 'KM' %}selected{% endif %}>Comoros (KM)</option>
+        </optgroup>
+        <optgroup label="West Africa">
+          <option value="NG" {% if country == 'NG' %}selected{% endif %}>Nigeria (NG)</option>
+          <option value="GH" {% if country == 'GH' %}selected{% endif %}>Ghana (GH)</option>
+          <option value="CI" {% if country == 'CI' %}selected{% endif %}>Côte d'Ivoire (CI)</option>
+          <option value="SN" {% if country == 'SN' %}selected{% endif %}>Senegal (SN)</option>
+          <option value="ML" {% if country == 'ML' %}selected{% endif %}>Mali (ML)</option>
+          <option value="BF" {% if country == 'BF' %}selected{% endif %}>Burkina Faso (BF)</option>
+          <option value="NE" {% if country == 'NE' %}selected{% endif %}>Niger (NE)</option>
+          <option value="GN" {% if country == 'GN' %}selected{% endif %}>Guinea (GN)</option>
+          <option value="LR" {% if country == 'LR' %}selected{% endif %}>Liberia (LR)</option>
+          <option value="SL" {% if country == 'SL' %}selected{% endif %}>Sierra Leone (SL)</option>
+          <option value="TG" {% if country == 'TG' %}selected{% endif %}>Togo (TG)</option>
+          <option value="BJ" {% if country == 'BJ' %}selected{% endif %}>Benin (BJ)</option>
+          <option value="GM" {% if country == 'GM' %}selected{% endif %}>Gambia (GM)</option>
+          <option value="GW" {% if country == 'GW' %}selected{% endif %}>Guinea-Bissau (GW)</option>
+          <option value="CV" {% if country == 'CV' %}selected{% endif %}>Cape Verde (CV)</option>
+          <option value="MR" {% if country == 'MR' %}selected{% endif %}>Mauritania (MR)</option>
+        </optgroup>
+        <optgroup label="North Africa">
+          <option value="EG" {% if country == 'EG' %}selected{% endif %}>Egypt (EG)</option>
+          <option value="MA" {% if country == 'MA' %}selected{% endif %}>Morocco (MA)</option>
+          <option value="DZ" {% if country == 'DZ' %}selected{% endif %}>Algeria (DZ)</option>
+          <option value="TN" {% if country == 'TN' %}selected{% endif %}>Tunisia (TN)</option>
+          <option value="LY" {% if country == 'LY' %}selected{% endif %}>Libya (LY)</option>
+        </optgroup>
+        <optgroup label="Central Africa">
+          <option value="CM" {% if country == 'CM' %}selected{% endif %}>Cameroon (CM)</option>
+          <option value="TD" {% if country == 'TD' %}selected{% endif %}>Chad (TD)</option>
+          <option value="CG" {% if country == 'CG' %}selected{% endif %}>Congo (CG)</option>
+          <option value="CD" {% if country == 'CD' %}selected{% endif %}>DR Congo (CD)</option>
+          <option value="GA" {% if country == 'GA' %}selected{% endif %}>Gabon (GA)</option>
+          <option value="GQ" {% if country == 'GQ' %}selected{% endif %}>Equatorial Guinea (GQ)</option>
+          <option value="CF" {% if country == 'CF' %}selected{% endif %}>Central African Rep. (CF)</option>
+          <option value="ST" {% if country == 'ST' %}selected{% endif %}>São Tomé (ST)</option>
+        </optgroup>
+        <optgroup label="World">
+          <option value="US" {% if country == 'US' %}selected{% endif %}>USA (US)</option>
+          <option value="GB" {% if country == 'GB' %}selected{% endif %}>UK (GB)</option>
+          <option value="IN" {% if country == 'IN' %}selected{% endif %}>India (IN)</option>
+          <option value="AE" {% if country == 'AE' %}selected{% endif %}>UAE (AE)</option>
+          <option value="SA" {% if country == 'SA' %}selected{% endif %}>Saudi Arabia (SA)</option>
+          <option value="FR" {% if country == 'FR' %}selected{% endif %}>France (FR)</option>
+          <option value="DE" {% if country == 'DE' %}selected{% endif %}>Germany (DE)</option>
+          <option value="BR" {% if country == 'BR' %}selected{% endif %}>Brazil (BR)</option>
+          <option value="CN" {% if country == 'CN' %}selected{% endif %}>China (CN)</option>
+          <option value="JP" {% if country == 'JP' %}selected{% endif %}>Japan (JP)</option>
+        </optgroup>
       </select>
       <select name="language" class="border rounded px-3 py-2 text-sm">
-        <option value="all">All languages</option><option value="en">English</option><option value="sw">Swahili</option><option value="sheng">Sheng</option><option value="fr">French</option>
+        <option value="all" {% if language == 'all' %}selected{% endif %}>All languages</option>
+        <option value="en" {% if language == 'en' %}selected{% endif %}>English</option>
+        <option value="sw" {% if language == 'sw' %}selected{% endif %}>Swahili</option>
+        <option value="sheng" {% if language == 'sheng' %}selected{% endif %}>Sheng</option>
+        <option value="fr" {% if language == 'fr' %}selected{% endif %}>French</option>
       </select>
       <div class="flex gap-2">
-        <input type="date" name="start" class="border rounded px-3 py-2 w-full text-sm">
-        <input type="date" name="end" class="border rounded px-3 py-2 w-full text-sm">
+        <input type="date" name="start" value="{{ start or '' }}" class="border rounded px-3 py-2 w-full text-sm">
+        <input type="date" name="end" value="{{ end or '' }}" class="border rounded px-3 py-2 w-full text-sm">
       </div>
       <button class="bg-[#0A1F44] text-white px-4 py-2 rounded text-sm md:col-span-2">Search / Apply Filters</button>
     </form>
+    <p class="text-xs text-gray-500 mt-2">Showing: <b>{{ country or 'KE' }}</b> | Language: <b>{{ language or 'all' }}</b> {% if start or end %}| Date: {{ start or '' }} to {{ end or '' }}{% endif %}</p>
 
     <div class="border-t mt-4 pt-3">
       <h4 class="font-bold text-sm">Create Tracker - e.g. Safaricom vs Airtel vs M-Pesa</h4>
       <form onsubmit="createTracker(event)" class="grid md:grid-cols-2 gap-2 mt-2">
         <input id="tr-name" required placeholder="Tracker name - e.g. Telcos KE" class="border rounded px-3 py-2 w-full text-sm">
         <input id="tr-keywords" required placeholder="Keywords comma-separated - Safaricom, Airtel, M-Pesa" class="border rounded px-3 py-2 w-full text-sm">
-        <input id="tr-countries" placeholder="Countries - KE,UG,TZ,NG" value="KE" class="border rounded px-3 py-2 w-full text-sm">
+        <input id="tr-countries" placeholder="Countries - KE,UG,TZ,NG,RW,ET,ZA - any country code works" value="KE" class="border rounded px-3 py-2 w-full text-sm">
         <select id="tr-lang" class="border rounded px-3 py-2 text-sm">
           <option value="all">All languages</option><option value="en">English</option><option value="sw">Swahili</option><option value="sheng">Sheng</option><option value="fr">French</option>
         </select>
@@ -71,8 +151,9 @@
     <span class="bg-yellow-100 px-1 rounded">User Submitted</span> = crowdsourced market report.</p>
     <p class="text-xs text-gray-600 mt-1"><b>Methodology:</b> Sentiment is rule-based lexicon - English + Swahili/Sheng words (poa, safi, mbaya, expensive, fair). No LLM on every load. If we have 0 mentions, we show 0 - we never invent data.</p>
     <div class="flex flex-wrap gap-2 mt-2">
-      <a href="/voice/export/csv?q={{ query or '' }}" class="bg-[#0A1F44] text-white px-3 py-1 rounded text-xs">Export CSV / Excel</a>
-      <a href="/voice/export/pdf?q={{ query or '' }}" class="bg-white border px-3 py-1 rounded text-xs">Weekly Pulse PDF</a>
+      <button onclick="exportCSV()" class="bg-[#0A1F44] text-white px-3 py-1 rounded text-xs">Export CSV / Excel</button>
+      <button onclick="exportPDF()" class="bg-white border px-3 py-1 rounded text-xs">Weekly Pulse PDF</button>
+      <button onclick="exportPPT()" class="bg-white border px-3 py-1 rounded text-xs">Export PPT</button>
       <input id="white-logo" placeholder="Your logo URL for white-label PDF - https://..." class="border rounded px-2 py-1 text-xs w-full md:w-72">
       <button onclick="exportWhiteLabel()" class="bg-white border px-3 py-1 rounded text-xs">PDF with My Logo</button>
     </div>
@@ -83,7 +164,7 @@
     <h3 class="font-bold text-sm">Alerts & Crisis Detection</h3>
     <p class="text-xs text-gray-600 mt-1">Spike: Negative &gt; 50% + Keyword: boycott, scam, poison, outage, fraud. Sends to your Slack / Teams webhook if connected.</p>
     <div class="flex gap-2 mt-2">
-      <button onclick="checkAlerts()" class="bg-red-600 text-white px-3 py-1 rounded text-xs">Check Alerts for "{{ query or '' }}"</button>
+      <button onclick="checkAlerts()" class="bg-red-600 text-white px-3 py-1 rounded text-xs">Check Alerts for "{{ query or '' }}" ({{ country or 'KE' }})</button>
       <button onclick="loadAlerts()" class="bg-white border px-3 py-1 rounded text-xs">View Past Alerts</button>
     </div>
     <p id="alert-msg" class="text-xs mt-2"></p>
@@ -113,7 +194,7 @@
           <button class="bg-[#0A1F44] text-white px-3 py-1 rounded text-xs">Create Key</button>
         </form>
         <p id="api-msg" class="text-xs break-words mt-1"></p>
-        <p class="text-xs text-gray-500 mt-1">Use: <code>GET /voice/api/v1/pulse?keyword=coffee&country=KE</code> with header <code>X-API-Key</code></p>
+        <p class="text-xs text-gray-500 mt-1">Use: <code>GET /voice/api/v1/pulse?keyword=coffee&country=KE&language=all</code> with header <code>X-API-Key</code></p>
         <h4 class="font-bold text-xs mt-3">Slack / Teams Webhook</h4>
         <form onsubmit="addWebhook(event)" class="flex gap-2 mt-2">
           <input id="wh-url" required placeholder="https://hooks.slack.com/..." class="border rounded px-2 py-1 w-full text-xs">
@@ -182,6 +263,27 @@
   </div>
 </div>
 <script>
+function _filters(){
+  const sp = new URLSearchParams(window.location.search);
+  return {
+    q: sp.get('q') || '{{ query or "" }}',
+    country: sp.get('country') || '{{ country or "KE" }}',
+    language: sp.get('language') || '{{ language or "all" }}',
+    start: sp.get('start') || '{{ start or "" }}',
+    end: sp.get('end') || '{{ end or "" }}'
+  };
+}
+function _qs(extra){
+  const f = _filters();
+  const p = new URLSearchParams({q: f.q, country: f.country, language: f.language});
+  if(f.start) p.set('start', f.start);
+  if(f.end) p.set('end', f.end);
+  if(extra){ for(const k in extra){ if(extra[k]) p.set(k, extra[k]); } }
+  return p.toString();
+}
+function exportCSV(){ window.open('/voice/export/csv?' + _qs(), '_blank'); }
+function exportPDF(){ window.open('/voice/export/pdf?' + _qs(), '_blank'); }
+function exportPPT(){ window.open('/voice/export/ppt?' + _qs(), '_blank'); }
 async function submitReport(e){
   e.preventDefault();
   const fd = new FormData();
@@ -210,23 +312,22 @@ async function loadTrackers(){
   const d = await r.json();
   const el = document.getElementById('tr-list');
   if(!d.trackers || !d.trackers.length){ el.innerHTML = 'No trackers yet.'; return; }
-  el.innerHTML = d.trackers.map(t => `<div><b>${t.name}</b> - ${t.keywords} | ${t.countries} <button onclick="compareTracker(${t.id})" class="underline">Compare</button></div>`).join('');
+  el.innerHTML = d.trackers.map(t => `<div><b>${t.name}</b> - ${t.keywords} | ${t.countries} | ${t.language || 'all'} <button onclick="compareTracker(${t.id})" class="underline">Compare</button></div>`).join('');
 }
 async function compareTracker(id){
   const r = await fetch('/voice/compare?tracker_id=' + id);
   const d = await r.json();
   const el = document.getElementById('tr-compare');
   if(!d.compare){ el.innerText = 'Compare failed'; return; }
-  el.innerHTML = Object.values(d.compare).map(c => `<div><b>${c.keyword} | ${c.country}</b> - Pos ${c.positive} / Neu ${c.neutral} / Neg ${c.negative} / Total ${c.total}</div>`).join('');
+  el.innerHTML = Object.values(d.compare).map(c => `<div><b>${c.keyword} | ${c.country} | ${c.language || ''}</b> - Pos ${c.positive} / Neu ${c.neutral} / Neg ${c.negative} / Total ${c.total}</div>`).join('');
 }
 function exportWhiteLabel(){
   const logo = document.getElementById('white-logo').value;
-  const q = new URLSearchParams(window.location.search).get('q') || '';
-  window.open('/voice/export/pdf?q=' + encodeURIComponent(q) + '&logo_url=' + encodeURIComponent(logo), '_blank');
+  window.open('/voice/export/pdf?' + _qs({logo_url: logo}), '_blank');
 }
 async function checkAlerts(){
-  const q = new URLSearchParams(window.location.search).get('q') || 'Research';
-  const r = await fetch('/voice/alerts/check?q=' + encodeURIComponent(q));
+  const f = _filters();
+  const r = await fetch('/voice/alerts/check?' + new URLSearchParams({q: f.q, country: f.country, language: f.language}).toString());
   const d = await r.json();
   document.getElementById('alert-msg').innerText = d.alerts && d.alerts.length ? d.alerts.join(' | ') : 'No alerts - no spike, no crisis keywords found.';
 }
