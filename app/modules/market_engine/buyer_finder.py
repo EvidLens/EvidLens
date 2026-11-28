@@ -1,10 +1,12 @@
 # app/modules/market_engine/buyer_finder.py - PRODUCTION - Buyer finding, LIVE ONLY
-# Volza = only paid API used. LinkedIn/Alibaba = deep-links, NOT scraping. No fake contacts.
-import os, urllib.parse
+# Volza = UI + URL REMAINS, KEY REMOVED. No VOLZA_API_KEY, no paid API call.
+# LinkedIn/Alibaba = deep-links, NOT scraping. No fake contacts.
+# Free: ImportYeti + OpenCorporates live + ITC TradeMap + Alibaba/TradeKey + LinkedIn + KEPROBA
+import urllib.parse
 import httpx
 
-VOLZA_KEY = os.getenv("VOLZA_API_KEY", "")
-VOLZA_URL = "https://api.volza.com/api/v1/shipments"
+# Volza website search URL REMAINS - user clicks through, no key needed
+VOLZA_SEARCH_URL = "https://www.volza.com/search"
 
 # Curated fairs - public event names/dates only, no trade values invented
 TRADE_FAIRS = [
@@ -18,7 +20,6 @@ TRADE_FAIRS = [
 ]
 
 def linkedin_search_link(product: str, country: str):
-    # Safe: pre-filled LinkedIn people search, user logs in themselves. No scraping.
     q = f"Import Manager {product} {country}"
     return f"https://www.linkedin.com/search/results/people/?keywords={urllib.parse.quote(q)}"
 
@@ -42,39 +43,77 @@ def matching_fairs(product: str):
     out = [f for f in TRADE_FAIRS if any(k in p or p in k for k in f["products"])]
     return out if out else TRADE_FAIRS[:3]
 
-async def volza_search(hs: str, country: str, product: str, limit: int = 20):
-    """Returns real Volza buyers if VOLZA_API_KEY set, else empty + locked flag. Never invents."""
-    if not VOLZA_KEY:
-        return {"available": False, "buyers": [], "reason": "VOLZA_API_KEY not set - Premium locked. Use LinkedIn / Alibaba links below."}
+def _opencorporates_live(query: str):
+    # Free API, no key. Searches real company names containing the query.
     try:
-        async with httpx.AsyncClient(timeout=30) as c:
-            r = await c.get(VOLZA_URL, params={"hsCode": hs, "destinationCountry": country, "limit": limit}, headers={"Authorization": f"Bearer {VOLZA_KEY}"})
+        with httpx.Client(timeout=10) as c:
+            r = c.get("https://api.opencorporates.com/companies/search", params={"q": query, "per_page": 5})
             if r.status_code != 200:
-                return {"available": False, "buyers": [], "reason": f"Volza {r.status_code}: {r.text[:200]}"}
-            buyers = []
-            for row in (r.json().get("data") or r.json().get("shipments") or [])[:limit]:
-                # Only map fields Volza actually returns - never invent email/phone
-                buyers.append({
-                    "company": row.get("consignee") or row.get("buyer") or row.get("company"),
-                    "country": row.get("destinationCountry") or country,
-                    "hs": row.get("hsCode") or hs,
-                    "shipments": row.get("shipmentCount"),
-                    "last_shipment": row.get("lastShipmentDate"),
-                    "contact": row.get("contact"),  # only if Volza license includes it
-                    "source": "Volza",
-                })
-            return {"available": True, "buyers": [b for b in buyers if b["company"]], "reason": None}
-    except Exception as e:
-        return {"available": False, "buyers": [], "reason": str(e)}
+                return []
+            out = []
+            for item in r.json().get("results", [])[:5]:
+                co = item.get("company", {})
+                out.append({"name": co.get("name"), "country": co.get("country_code"), "address": co.get("registered_address_in_full"), "status": co.get("current_status"), "url": f"https://opencorporates.com/companies/{co.get('jurisdiction_code')}/{co.get('company_number')}"})
+            return out
+    except Exception:
+        return []
 
 async def find_buyers(product: str, hs: str, country: str):
-    volza = await volza_search(hs, country, product)
+    q = (product or "").strip()
+    hs_clean = (hs or "").strip()
+    country_clean = (country or "").strip()
+
+    # 0. Volza - URL + UI REMAINS, KEY REMOVED. No API call, no Bearer token.
+    volza = {
+        "available": False,
+        "buyers": [],
+        "reason": "Volza Premium - key removed. Use the 6 free sources below for now.",
+        "label": "Volza - Importer Shipments (Premium)",
+        "url": f"{VOLZA_SEARCH_URL}?q={urllib.parse.quote(q + ' ' + hs_clean)}",
+        "how": "Volza shows real importer names + shipment history. For now use ImportYeti free below for the same US data.",
+    }
+
+    # 1. ImportYeti - real US importer names + shipments, free website
+    importyeti = {
+        "label": f"ImportYeti - Real US importers of {q}",
+        "url": f"https://www.importyeti.com/search?q={urllib.parse.quote(q + ' ' + hs_clean)}",
+        "how": "Open it, search by HS, see consignee name, shipment count, supplier. Best for USA.",
+    }
+
+    # 2. OpenCorporates - live API, free, no key
+    opencorporates = {
+        "label": "OpenCorporates - Verify real companies (Free API)",
+        "url": f"https://opencorporates.com/search/companies?q={urllib.parse.quote(q)}",
+        "companies": _opencorporates_live(q),
+        "how": "Live check below. Click a company to see address + status. Use it to verify any name from ImportYeti.",
+    }
+
+    # 3. ITC TradeMap - free with login, official market data
+    trademap = {
+        "label": f"ITC TradeMap - {q} to {country_clean} market data",
+        "url": f"https://www.trademap.org/Country_SelProductCountry.aspx?nvpm=1%7c404%7c%7c%7c%7c{hs_clean}%7c%7c%7c2%7c1%7c1%7c1%7c1%7c%7c2%7c1%7c1%7c1",
+        "fallback_url": "https://www.trademap.org/",
+        "how": "Free login. Shows who buys, how much, growth, tariffs.",
+    }
+
+    # 4. Alibaba + TradeKey + Global Sources - your original function, kept
+    marketplaces = alibaba_links(q, country_clean)
+
+    # 5. LinkedIn - your original function, kept
+    linkedin = {"label": "Search decision-makers on LinkedIn", "url": linkedin_search_link(q, country_clean)}
+
+    # 6. KEPROBA - your original function, kept
+    keproba = keproba_action(q, country_clean)
+
     return {
-        "product": product, "hs": hs, "country": country,
+        "product": q, "hs": hs_clean, "country": country_clean,
         "volza": volza,
-        "linkedin": {"label": "Search decision-makers on LinkedIn", "url": linkedin_search_link(product, country)},
-        "marketplaces": alibaba_links(product, country),
-        "keproba": keproba_action(product, country),
-        "fairs": matching_fairs(product),
-        "outreach_template": f"Subject: Kenya {product} - Direct exporter, HS {hs}\n\nHello, we export {product} from Kenya (HS {hs}) to {country}. We supply [grade / volume / season]. Can I send our spec sheet + FOB price?\n\nRegards, [Your Name] | [Company] | [WhatsApp]",
+        "importyeti": importyeti,
+        "opencorporates": opencorporates,
+        "trademap": trademap,
+        "marketplaces": marketplaces,
+        "linkedin": linkedin,
+        "keproba": keproba,
+        "fairs": matching_fairs(q),
+        "outreach_template": f"Subject: Kenya {q} - Direct exporter, HS {hs_clean}\n\nHello, we export {q} from Kenya (HS {hs_clean}) to {country_clean}. We supply [grade / volume / season]. Can I send our spec sheet + FOB price?\n\nRegards, [Your Name] | [Company] | [WhatsApp]",
     }
