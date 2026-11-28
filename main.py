@@ -1146,7 +1146,7 @@ def root(
             "count": export_count
         }
     )
-        modules.append(
+    modules.append(
         {
             "key": "Business OS",
             "name": "Local Sales",
