@@ -44,7 +44,7 @@
         <td class="p-3">{{ '$' ~ e.unit_value if e.unit_value is not none else 'Unknown' }}</td>
         <td class="p-3">{{ e.county if e.county is defined else 'Kenya' }}</td>
         <td class="p-3 text-right whitespace-nowrap">
-          <button onclick="findBuyers('{{ prod|replace(\"'\", '') }}','{{ e.hs }}','{{ dest|replace(\"'\", '') }}')" class="bg-[#0A1F44] text-white px-3 py-1 rounded-lg font-bold text-[12px]">Find Buyers</button>
+          <button onclick="findBuyers('{{ prod|replace("'", '') }}','{{ e.hs }}','{{ dest|replace("'", '') }}')" class="bg-[#0A1F44] text-white px-3 py-1 rounded-lg font-bold text-[12px]">Find Buyers</button>
           <a href="/ai?q={{ ('Should I export ' + prod + ' from Kenya to ' + dest + '? Requirements, costs, buyers?')|urlencode }}" class="text-[#0d9488] font-bold text-[13px] ml-2">Ask Lens →</a>
         </td>
       </tr>
@@ -87,17 +87,20 @@ async function findBuyers(product, hs, country){
     const r = await fetch(`/market/api/buyers?q=${encodeURIComponent(product)}&hs=${encodeURIComponent(hs)}&country=${encodeURIComponent(country)}`);
     const d = await r.json();
     if(!d.ok){ body.innerHTML = "Error: " + esc(d.error || "Failed"); return; }
-    const volza = (d.volza && d.volza.available && d.volza.buyers && d.volza.buyers.length)
-      ? d.volza.buyers.map(b => `<div>${esc(b.company)} - ${esc(b.shipments || "")} shipments - ${esc(b.last_shipment || "")}</div>`).join("")
-      : `<i>${esc(d.volza ? d.volza.reason : "Volza locked")}</i> - <a href="/pricing" class="text-[#0d9488] font-bold">Unlock Premium</a>`;
+    const oc = (d.opencorporates && d.opencorporates.companies && d.opencorporates.companies.length)
+      ? d.opencorporates.companies.map(c => `<div><a href="${esc(c.url)}" target="_blank" rel="noopener" class="font-bold text-[#0d9488]">${esc(c.name)}</a> - ${esc(c.country||"")} - ${esc(c.status||"")} - ${esc(c.address||"")}</div>`).join("")
+      : `<i>No exact name match - click through to search any importer name.</i>`;
     body.innerHTML = `
-      <b>Volza (Premium):</b><br>${volza}<br><br>
-      <a href="${esc(d.linkedin.url)}" target="_blank" rel="noopener" class="text-[#0d9488] font-bold">${esc(d.linkedin.label)} →</a><br>
-      ${(d.marketplaces||[]).map(m => `<a href="${esc(m.url)}" target="_blank" rel="noopener" class="text-[#0d9488] font-bold">${esc(m.label)} →</a>`).join(" | ")}<br><br>
-      <button onclick="keprobaReq('${esc(product)}','${esc(hs)}','${esc(country)}')" class="bg-[#14B8A6] text-white px-3 py-1 rounded-lg font-bold text-[12px]">Request KEPROBA Introduction</button>
-      <button onclick="copyTemplate(this)" class="bg-white border px-3 py-1 rounded-lg font-bold text-[12px] ml-2">Copy Outreach Template</button><br><br>
-      <b>Fairs:</b> ${(d.fairs||[]).map(f => `${esc(f.name)} - ${esc(f.city)} (${esc(f.month)}) <button onclick="saveFair('${esc(f.name)}','${esc(f.city)}')" class="text-[#0d9488] font-bold">Save</button>`).join(", ")}<br><br>
-      <pre class="outreach bg-white border rounded-lg p-3 whitespace-pre-wrap text-[12px]">${esc(d.outreach_template)}</pre>`;
+      <div class="grid gap-3">
+        <div class="bg-white border rounded-lg p-3"><b>Volza (Premium)</b><br><i>${esc(d.volza ? d.volza.reason : "Volza Premium")}</i><br><i>${esc(d.volza && d.volza.how ? d.volza.how : "")}</i><br><a href="${esc(d.volza && d.volza.url ? d.volza.url : "https://www.volza.com/search")}" target="_blank" rel="noopener" class="text-[#0d9488] font-bold">Open Volza Search →</a></div>
+        <div class="bg-white border rounded-lg p-3"><b>1. ImportYeti (Free - Real US Importers)</b><br><i>${esc(d.importyeti ? d.importyeti.how : "")}</i><br><a href="${esc(d.importyeti ? d.importyeti.url : "#")}" target="_blank" rel="noopener" class="text-[#0d9488] font-bold">Open ImportYeti →</a></div>
+        <div class="bg-white border rounded-lg p-3"><b>2. OpenCorporates (Free API - Live)</b><br><i>${esc(d.opencorporates ? d.opencorporates.how : "")}</i><br>${oc}<br><a href="${esc(d.opencorporates ? d.opencorporates.url : "#")}" target="_blank" rel="noopener" class="text-[#0d9488] font-bold">Search OpenCorporates →</a></div>
+        <div class="bg-white border rounded-lg p-3"><b>3. ITC TradeMap (Free Login)</b><br><i>${esc(d.trademap ? d.trademap.how : "")}</i><br><a href="${esc(d.trademap ? d.trademap.url : "https://www.trademap.org/")}" target="_blank" rel="noopener" class="text-[#0d9488] font-bold">Open TradeMap →</a></div>
+        <div class="bg-white border rounded-lg p-3"><b>4. Alibaba + TradeKey + Global Sources (Free RFQs)</b><br>${(d.marketplaces||[]).map(m => `<div><a href="${esc(m.url)}" target="_blank" rel="noopener" class="text-[#0d9488] font-bold">${esc(m.label)} →</a></div>`).join("")}</div>
+        <div class="bg-white border rounded-lg p-3"><b>5. LinkedIn (Free)</b><br><a href="${esc(d.linkedin.url)}" target="_blank" rel="noopener" class="text-[#0d9488] font-bold">${esc(d.linkedin.label)} →</a></div>
+        <div class="bg-white border rounded-lg p-3"><b>6. KEPROBA / Make It Kenya</b><br><i>${esc(d.keproba ? d.keproba.action || d.keproba.label : "")}</i><br><a href="${esc(d.keproba ? d.keproba.url : "https://makeitkenya.com")}" target="_blank" rel="noopener" class="text-[#0d9488] font-bold">Make It Kenya →</a><br><button onclick="keprobaReq('${esc(product)}','${esc(hs)}','${esc(country)}')" class="bg-[#14B8A6] text-white px-3 py-1 rounded-lg font-bold text-[12px] mt-1">Request KEPROBA Introduction</button></div>
+        <div class="bg-white border rounded-lg p-3"><b>Fairs:</b> ${(d.fairs||[]).map(f => `<a href="${esc(f.url||"#")}" target="_blank" rel="noopener" class="text-[#0d9488] font-bold">${esc(f.name)}</a> - ${esc(f.city)} (${esc(f.month)}) <button onclick="saveFair('${esc(f.name)}','${esc(f.city)}')" class="text-[#0d9488] font-bold">Save</button>`).join(", ")}<br><br><button onclick="copyTemplate(this)" class="bg-white border px-3 py-1 rounded-lg font-bold text-[12px]">Copy Outreach Template</button><pre class="outreach bg-gray-50 border rounded-lg p-3 whitespace-pre-wrap text-[12px] mt-2">${esc(d.outreach_template)}</pre></div>
+      </div>`;
   }catch(e){ body.innerHTML = "Failed to load buyers. Try again."; }
 }
 async function keprobaReq(product, hs, country){
