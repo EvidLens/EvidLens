@@ -1,5 +1,5 @@
 // app/static/sw.js - PRODUCTION - Fixes stuck "Installing EvidLens..."
-const CACHE = "evidlens-v3";
+const CACHE = "evidlens-v4"; // BUMPED from v3 - forces old cache delete
 
 const CORE = [
   "/",
@@ -32,19 +32,15 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET") return;
   const url = new URL(e.request.url);
-
   // NEVER cache API / backend - always live, never stale
   if (
     url.pathname.startsWith("/api/") ||
     url.pathname.startsWith("/market/") ||
     url.pathname.startsWith("/reports/")
   ) {
-    return;
+    return; // bypass SW, go straight to network
   }
-
-  // Only same-origin
   if (url.origin !== self.location.origin) return;
-
   e.respondWith(
     fetch(e.request)
       .then((res) => {
