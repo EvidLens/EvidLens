@@ -86,16 +86,19 @@ def _comtrade_live(hs: str, year: int):
     try:
         with httpx.Client(timeout=30) as c:
             r = c.get("https://comtradeapi.un.org/public/v1/preview/C/A/HS", params={"reporterCode": "404", "period": str(year), "flowCode": "X", "partnerCode": "all", "partner2Code": "0", "customsCode": "C00", "motCode": "0", "breakdownMode": "classic", "includeDesc": "true", "cmdCode": hs})
+            logger.warning(f"COMTRADE hs={hs} year={year} status={r.status_code} len={len(r.text)}")
             if r.status_code != 200:
-                return {}, f"Comtrade {r.status_code}"
+                return {}, f"Comtrade {r.status_code}: {r.text[:300]}"
             out = {}
             for row in r.json().get("data", []):
-                p = row.get("partnerDesc", "")
+                p = (row.get("partnerDesc") or "").strip()
                 if p in ("World", "Kenya", "", "Unspecified"):
                     continue
                 out[p] = {"value": float(row.get("primaryValue") or 0), "qty": float(row.get("netWgt") or 0), "partner_code": row.get("partnerCode")}
+            logger.warning(f"COMTRADE hs={hs} year={year} partners={len(out)}")
             return out, None
     except Exception as e:
+        logger.exception(f"COMTRADE hs={hs} failed: {e}")
         return {}, str(e)
 
 def _resolve_hs(q: str):
@@ -302,14 +305,9 @@ async def get_buyers(request: Request, q: str = None, hs: str = None, country: s
         except Exception:
             pass
     result = await find_buyers(product, hs_code, country_clean)
-    if result.get("volza", {}).get("available") and user_id:
+    # FIX: Volza key removed, so do NOT gate cache on volza.available. Cache for any logged-in user.
+    if user_id:
         try:
-            for b in result["volza"].get("buyers", []):
-                if not b.get("company"):
-                    continue
-                exists = db.exec(select(Buyer).where(Buyer.user_id == user_id, Buyer.company == b["company"], Buyer.hs == hs_code).limit(1)).first()
-                if not exists:
-                    db.add(Buyer(user_id=user_id, company=b["company"], country=b.get("country") or country_clean, product=product, hs=hs_code, source="Volza", shipments=b.get("shipments"), last_shipment=str(b.get("last_shipment") or ""), contact_locked=True, contact_name=b.get("contact"), contact_email=None))
             db.add(BuyerSearchCache(user_id=user_id, product=product.lower(), hs=hs_code, country=country_clean, result_json=json.dumps(result)))
             db.commit()
         except Exception as e:
