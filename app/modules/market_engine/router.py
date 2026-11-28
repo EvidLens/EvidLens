@@ -64,6 +64,43 @@ HS_LIVE = {
 }
 HS_NAMES = {"090230": "Black Tea", "090210": "Green Tea", "210120": "Tea extracts", "090111": "Coffee, not roasted", "090121": "Coffee, roasted", "210111": "Coffee extracts", "090190": "Coffee husks", "080440": "Avocados", "151590": "Avocado oil", "060319": "Cut Flowers", "060311": "Roses", "060312": "Carnations", "060313": "Orchids", "060314": "Chrysanthemums", "080261": "Macadamia nuts", "080262": "Macadamia kernels", "080430": "Pineapples", "200940": "Pineapple juice", "200820": "Canned pineapple", "080450": "Mangoes", "200989": "Fruit juices", "070820": "French Beans", "070810": "Snow peas", "071310": "Peas, dried", "071320": "Chickpeas", "071340": "Lentils", "071360": "Pigeon peas", "071335": "Cowpeas", "071333": "Kidney beans", "070920": "Asparagus", "070990": "Baby corn", "071040": "Sweet corn", "080131": "Cashew nuts", "080119": "Coconuts", "151319": "Coconut oil", "080111": "Desiccated coconut", "040900": "Natural Honey", "152190": "Beeswax", "030461": "Tilapia fillets", "030389": "Fish, frozen", "030341": "Tuna", "030751": "Octopus", "030617": "Prawns / shrimp", "030614": "Crab", "030612": "Lobster", "030559": "Dried fish", "030549": "Smoked fish", "100590": "Maize", "110220": "Maize flour", "100199": "Wheat", "110100": "Wheat flour", "100630": "Rice", "100790": "Sorghum", "100821": "Millet", "100390": "Barley", "100490": "Oats", "170199": "Cane Sugar", "170310": "Molasses", "170111": "Raw sugar", "130219": "Pyrethrum extracts", "090500": "Vanilla", "120740": "Sesame seeds", "151540": "Sesame oil", "200911": "Orange juice", "200971": "Apple juice", "200961": "Grape juice", "070310": "Onions", "070320": "Garlic", "070200": "Tomatoes", "200290": "Tomato paste", "200210": "Canned tomatoes", "080510": "Oranges", "080550": "Lemons / limes", "080540": "Grapefruit", "080521": "Tangerines", "080300": "Bananas", "080720": "Papaya", "080711": "Watermelon", "080719": "Melon", "081090": "Passion fruit", "080810": "Apples", "080830": "Pears", "080610": "Grapes", "081010": "Strawberries", "081020": "Raspberries", "081040": "Blueberries", "070190": "Potatoes", "071420": "Sweet potatoes", "071410": "Cassava", "071430": "Yams", "071490": "Arrow roots", "070610": "Carrots", "070490": "Cabbage / kale", "070970": "Spinach", "070511": "Lettuce", "070410": "Broccoli / cauliflower", "070700": "Cucumber", "070930": "Courgette / eggplant", "070960": "Peppers / chillies", "070999": "Okra / herbs", "070390": "Leeks / chives", "070940": "Celery", "070951": "Mushrooms", "091010": "Ginger", "091030": "Turmeric", "090421": "Chilli powder", "121190": "Herbs / moringa", "091040": "Thyme", "520100": "Cotton", "520512": "Cotton yarn", "520811": "Cotton fabric", "530500": "Sisal", "560721": "Sisal twine", "510111": "Wool", "500100": "Silk", "530310": "Jute", "610910": "T-shirts, cotton", "620342": "Trousers, cotton", "620520": "Shirts", "620440": "Dresses", "620450": "Skirts", "620193": "Jackets", "611020": "Sweaters", "610711": "Underwear", "611595": "Socks", "640399": "Footwear, leather", "640299": "Sandals", "420221": "Bags / handbags", "410799": "Leather", "410120": "Hides", "410210": "Skins", "020130": "Beef", "020450": "Goat meat", "020422": "Sheep meat", "020410": "Lamb", "020329": "Pork", "020712": "Chicken", "040721": "Eggs", "040110": "Milk", "040210": "Milk powder", "040510": "Butter", "040690": "Cheese", "040310": "Yoghurt", "721420": "Steel bars", "760110": "Aluminium", "252310": "Cement", "700529": "Glass", "390110": "Plastics", "392330": "Plastic bottles", "392321": "Plastic bags", "480255": "Paper", "480810": "Cardboard", "340111": "Soap", "340250": "Detergent", "320890": "Paint", "310520": "Fertilizer", "380891": "Pesticides", "300490": "Medicines", "330499": "Cosmetics", "330129": "Essential oils", "330300": "Perfume", "940360": "Wooden furniture", "440799": "Wood / timber", "441231": "Plywood", "440200": "Charcoal", "710812": "Gold", "283620": "Soda ash", "252910": "Fluorspar", "250100": "Salt", "252100": "Limestone", "251511": "Marble", "251611": "Granite", "240110": "Tobacco", "240220": "Cigarettes", "220300": "Beer", "220421": "Wine", "220830": "Spirits / whisky", "220860": "Vodka", "220110": "Water", "220210": "Soda / soft drinks", "230990": "Animal feed", "230910": "Pet food", "151190": "Vegetable / palm oil", "151211": "Sunflower oil", "151521": "Maize oil", "200811": "Peanut butter", "120242": "Groundnuts", "120190": "Soya", "120600": "Sunflower seeds", "120730": "Castor seeds", "180100": "Cocoa", "180631": "Chocolate", "170490": "Sugar confectionery", "190531": "Biscuits", "190590": "Bread", "190219": "Pasta", "190230": "Noodles", "200551": "Canned beans", "200599": "Canned vegetables", "200799": "Jam", "200110": "Pickles", "841981": "Machinery", "850760": "Batteries", "854442": "Cables", "401110": "Tyres", "870899": "Motor parts", "871200": "Bicycles"}
 
+# ===== Local Sales - Real fees, single source of truth =====
+# Change rates ONLY here. HTML loads from /api/local-sales/fees, no hardcodes in HTML.
+# Source: Jumia Kenya 2026 commission sheet, commissions include 16% VAT.
+# Verify in Jumia Vendor Center - rates change by campaign / sub-category.
+# This table covers COMMISSION ONLY. It does NOT include fulfilment, shipping contribution,
+# or optional boosting. If you use Jumia Express, add those costs to your cost first.
+LOCAL_SALES_FEES_META = {
+    "source": "Jumia Kenya 2026 commission sheet, incl. 16% VAT. Verify in Jumia Vendor Center.",
+    "currency": "KES",
+    "last_updated": "2026-11-28",
+    "note": "Commission only. Add Jumia Express fulfilment / shipping if you use it. Jiji listing = 0%, boosting is optional paid.",
+}
+LOCAL_SALES_FEES = [
+    {"id": "phones", "label": "Mobile phones / smartphones", "jumia": 0.06, "jiji": 0.0, "whatsapp": 0.0},
+    {"id": "computing_tv", "label": "TVs, laptops, desktops, monitors", "jumia": 0.08, "jiji": 0.0, "whatsapp": 0.0},
+    {"id": "tablets", "label": "Tablets", "jumia": 0.10, "jiji": 0.0, "whatsapp": 0.0},
+    {"id": "appliances_big", "label": "Large appliances - fridges, washers, cookers", "jumia": 0.10, "jiji": 0.0, "whatsapp": 0.0},
+    {"id": "appliances_small", "label": "Small appliances", "jumia": 0.12, "jiji": 0.0, "whatsapp": 0.0},
+    {"id": "audio_hifi", "label": "Audio and hi-fi", "jumia": 0.12, "jiji": 0.0, "whatsapp": 0.0},
+    {"id": "gaming", "label": "Gaming consoles", "jumia": 0.12, "jiji": 0.0, "whatsapp": 0.0},
+    {"id": "fashion", "label": "Fashion - clothes, shoes, fashion accessories, bags", "jumia": 0.15, "jiji": 0.0, "whatsapp": 0.0},
+    {"id": "accessories_phone_pc", "label": "Phone and computer accessories", "jumia": 0.15, "jiji": 0.0, "whatsapp": 0.0},
+    {"id": "makeup_tools", "label": "Make-up tools, hair tools, beauty appliances", "jumia": 0.15, "jiji": 0.0, "whatsapp": 0.0},
+    {"id": "furniture", "label": "Furniture", "jumia": 0.16, "jiji": 0.0, "whatsapp": 0.0},
+    {"id": "kids_baby", "label": "Kids and baby", "jumia": 0.16, "jiji": 0.0, "whatsapp": 0.0},
+    {"id": "health_beauty", "label": "Health and beauty, make-up, hair extensions", "jumia": 0.18, "jiji": 0.0, "whatsapp": 0.0},
+    {"id": "home_kitchen", "label": "Home and kitchen", "jumia": 0.18, "jiji": 0.0, "whatsapp": 0.0},
+    {"id": "sporting", "label": "Sporting goods", "jumia": 0.18, "jiji": 0.0, "whatsapp": 0.0},
+    {"id": "toys", "label": "Toys and games", "jumia": 0.18, "jiji": 0.0, "whatsapp": 0.0},
+    {"id": "automotive", "label": "Automotive", "jumia": 0.18, "jiji": 0.0, "whatsapp": 0.0},
+    {"id": "grocery", "label": "Grocery - e.g. Coffee, Tea, Honey, Dried Fruit", "jumia": 0.20, "jiji": 0.0, "whatsapp": 0.0},
+    {"id": "books_media", "label": "Books, movies and music", "jumia": 0.20, "jiji": 0.0, "whatsapp": 0.0},
+    {"id": "pet", "label": "Pet supplies", "jumia": 0.20, "jiji": 0.0, "whatsapp": 0.0},
+    {"id": "musical", "label": "Musical instruments", "jumia": 0.20, "jiji": 0.0, "whatsapp": 0.0},
+    {"id": "crafts_other", "label": "Crafts / Other - baskets, soap, handmade - use closest category above", "jumia": 0.18, "jiji": 0.0, "whatsapp": 0.0},
+]
+
 async def _get_user(request: Request, db: Session):
     try:
         from app.modules.auth.dependencies import get_current_user
@@ -98,9 +135,6 @@ def _fmt_date(dt):
 def _comtrade_live(hs: str, year: int):
     try:
         with httpx.Client(timeout=30) as c:
-            # FIX: Preview API rejects partnerCode="all" with 400. Omit partnerCode = breakdown by every partner.
-            # Do NOT send partnerCode=0, that returns World total only, which we filter out.
-            # FIX: Retry once on 429, preview API throttles fast back-to-back calls.
             for attempt in range(2):
                 r = c.get("https://comtradeapi.un.org/public/v1/preview/C/A/HS", params={"reporterCode": "404", "period": str(year), "flowCode": "X", "cmdCode": hs, "breakdownMode": "classic", "includeDesc": "true"})
                 logger.warning(f"COMTRADE hs={hs} year={year} attempt={attempt} status={r.status_code} len={len(r.text)}")
@@ -137,7 +171,6 @@ def _country_match(partner: str, country: str) -> bool:
     if not country:
         return True
     c = country.lower().strip()
-    # FIX: Continent expands to list, e.g. europe -> Germany, France, Italy...
     if c in CONTINENTS:
         allowed = [x.lower() for x in CONTINENTS[c]]
         pl = partner.lower()
@@ -149,7 +182,6 @@ def _build_export_rows(q: str, country: str):
     if not hs:
         return [], None, f"No HS code for '{q}'. Try: tea, coffee, avocado, flowers, macadamia, cotton", False
     d24, err = _comtrade_live(hs, 2024)
-    # FIX: Wait 5s before 2nd call, preview API 429s on fast back-to-back calls
     time.sleep(5)
     d23, _ = _comtrade_live(hs, 2023)
     if err:
@@ -278,6 +310,10 @@ async def local_sales_page(request: Request, db: Session = Depends(get_session))
     current_user = await _get_user(request, db)
     return templates.TemplateResponse("local_sales.html", {"request": request, "current_user": current_user, "user": current_user})
 
+@router.get("/api/local-sales/fees")
+async def local_sales_fees():
+    return {"ok": True, **LOCAL_SALES_FEES_META, "categories": LOCAL_SALES_FEES}
+
 @router.get("/api/prices")
 async def get_prices(product: str = None, county: str = None, db: Session = Depends(get_session)):
     q = select(MarketMetric).order_by(desc(MarketMetric.created_at))
@@ -344,7 +380,6 @@ async def get_buyers(request: Request, q: str = None, hs: str = None, country: s
         except Exception:
             pass
     result = await find_buyers(product, hs_code, country_clean)
-    # FIX: Volza key removed, so do NOT gate cache on volza.available. Cache for any logged-in user.
     if user_id:
         try:
             db.add(BuyerSearchCache(user_id=user_id, product=product.lower(), hs=hs_code, country=country_clean, result_json=json.dumps(result)))
