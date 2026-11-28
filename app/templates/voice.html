@@ -7,10 +7,42 @@
     <span class="text-sm bg-teal-100 text-teal-700 px-3 py-1 rounded-full">Google News + Market Reports</span>
   </div>
   <p class="text-gray-500 mb-2">What people are saying about <b>{{ query or (current_user.sector if current_user and current_user.sector else 'your sector') }}</b> - from Google News RSS + Market Reports. No Facebook / X scraping.</p>
-  <form method="get" action="/voice/" class="flex gap-2 mb-4">
-    <input name="q" value="{{ query or '' }}" placeholder="Search topic - e.g. coffee, milk, maize" class="border rounded px-3 py-2 w-full text-sm">
-    <button class="bg-[#0A1F44] text-white px-4 py-2 rounded text-sm">Search</button>
-  </form>
+
+  <!-- 1. MULTI-BRAND / MULTI-COUNTRY + DATE RANGE + LANGUAGE -->
+  <div class="bg-white rounded-lg border p-4 mb-4">
+    <h3 class="font-bold">Search & Compare - Multi-brand / Multi-country</h3>
+    <form method="get" action="/voice/" class="grid md:grid-cols-2 gap-2 mt-3">
+      <input name="q" value="{{ query or '' }}" placeholder="Search topic - e.g. coffee, milk, Safaricom" class="border rounded px-3 py-2 w-full text-sm">
+      <select name="country" class="border rounded px-3 py-2 text-sm">
+        <option value="KE">Kenya (KE)</option><option value="UG">Uganda (UG)</option><option value="TZ">Tanzania (TZ)</option><option value="NG">Nigeria (NG)</option>
+      </select>
+      <select name="language" class="border rounded px-3 py-2 text-sm">
+        <option value="all">All languages</option><option value="en">English</option><option value="sw">Swahili</option><option value="sheng">Sheng</option><option value="fr">French</option>
+      </select>
+      <div class="flex gap-2">
+        <input type="date" name="start" class="border rounded px-3 py-2 w-full text-sm">
+        <input type="date" name="end" class="border rounded px-3 py-2 w-full text-sm">
+      </div>
+      <button class="bg-[#0A1F44] text-white px-4 py-2 rounded text-sm md:col-span-2">Search / Apply Filters</button>
+    </form>
+
+    <div class="border-t mt-4 pt-3">
+      <h4 class="font-bold text-sm">Create Tracker - e.g. Safaricom vs Airtel vs M-Pesa</h4>
+      <form onsubmit="createTracker(event)" class="grid md:grid-cols-2 gap-2 mt-2">
+        <input id="tr-name" required placeholder="Tracker name - e.g. Telcos KE" class="border rounded px-3 py-2 w-full text-sm">
+        <input id="tr-keywords" required placeholder="Keywords comma-separated - Safaricom, Airtel, M-Pesa" class="border rounded px-3 py-2 w-full text-sm">
+        <input id="tr-countries" placeholder="Countries - KE,UG,TZ,NG" value="KE" class="border rounded px-3 py-2 w-full text-sm">
+        <select id="tr-lang" class="border rounded px-3 py-2 text-sm">
+          <option value="all">All languages</option><option value="en">English</option><option value="sw">Swahili</option><option value="sheng">Sheng</option><option value="fr">French</option>
+        </select>
+        <button class="bg-teal-700 text-white px-4 py-2 rounded text-sm md:col-span-2">Create Tracker</button>
+      </form>
+      <p id="tr-msg" class="text-xs text-green-700 mt-1"></p>
+      <div id="tr-list" class="text-xs mt-2"></div>
+      <div id="tr-compare" class="text-xs mt-2"></div>
+      <button onclick="loadTrackers()" class="text-xs underline mt-2">Load my trackers</button>
+    </div>
+  </div>
 
   {% set _pos = sentiment_counts.positive if sentiment_counts is defined and sentiment_counts else 0 %}
   {% set _neu = sentiment_counts.neutral if sentiment_counts is defined and sentiment_counts else 0 %}
@@ -28,6 +60,68 @@
     <div class="bg-red-50 p-4 rounded-xl text-center">
       <p class="text-3xl font-bold text-red-600">{{ _neg|int }}</p>
       <p class="text-sm text-gray-600">Negative{% if _total %} ({{ ((_neg|float / _total) * 100)|round|int }}%){% endif %}</p>
+    </div>
+  </div>
+
+  <!-- 5. PROOF + DATA QUALITY + METHODOLOGY -->
+  <div class="bg-blue-50 border rounded-lg p-4 mb-4">
+    <h3 class="font-bold text-sm">Proof & Data Quality</h3>
+    <p class="text-xs text-gray-600 mt-1">Every mention below has: <b>source link, date, platform, author</b>.
+    <span class="bg-green-100 px-1 rounded">Verified Source: Google News RSS</span> = real headline, real link.
+    <span class="bg-yellow-100 px-1 rounded">User Submitted</span> = crowdsourced market report.</p>
+    <p class="text-xs text-gray-600 mt-1"><b>Methodology:</b> Sentiment is rule-based lexicon - English + Swahili/Sheng words (poa, safi, mbaya, expensive, fair). No LLM on every load. If we have 0 mentions, we show 0 - we never invent data.</p>
+    <div class="flex flex-wrap gap-2 mt-2">
+      <a href="/voice/export/csv?q={{ query or '' }}" class="bg-[#0A1F44] text-white px-3 py-1 rounded text-xs">Export CSV / Excel</a>
+      <a href="/voice/export/pdf?q={{ query or '' }}" class="bg-white border px-3 py-1 rounded text-xs">Weekly Pulse PDF</a>
+      <input id="white-logo" placeholder="Your logo URL for white-label PDF - https://..." class="border rounded px-2 py-1 text-xs w-full md:w-72">
+      <button onclick="exportWhiteLabel()" class="bg-white border px-3 py-1 rounded text-xs">PDF with My Logo</button>
+    </div>
+  </div>
+
+  <!-- 4. ALERTS + CRISIS DETECTION -->
+  <div class="bg-red-50 border rounded-lg p-4 mb-4">
+    <h3 class="font-bold text-sm">Alerts & Crisis Detection</h3>
+    <p class="text-xs text-gray-600 mt-1">Spike: Negative &gt; 50% + Keyword: boycott, scam, poison, outage, fraud. Sends to your Slack / Teams webhook if connected.</p>
+    <div class="flex gap-2 mt-2">
+      <button onclick="checkAlerts()" class="bg-red-600 text-white px-3 py-1 rounded text-xs">Check Alerts for "{{ query or '' }}"</button>
+      <button onclick="loadAlerts()" class="bg-white border px-3 py-1 rounded text-xs">View Past Alerts</button>
+    </div>
+    <p id="alert-msg" class="text-xs mt-2"></p>
+    <div id="alert-list" class="text-xs mt-2 space-y-1"></div>
+  </div>
+
+  <!-- 2 + 6. TEAMS + API + WEBHOOK + AUDIT -->
+  <div class="bg-white rounded-lg border p-4 mb-6">
+    <h3 class="font-bold">Teams, API & Integrations - For Big Orgs</h3>
+    <div class="grid md:grid-cols-2 gap-4 mt-3 text-sm">
+      <div>
+        <h4 class="font-bold text-xs">Add Team Member</h4>
+        <p class="text-xs text-gray-500">Admin: add users + billing. Analyst: create trackers + export. Viewer: view only.</p>
+        <form onsubmit="addTeam(event)" class="flex gap-2 mt-2">
+          <input id="team-user-id" type="number" required placeholder="Member User ID" class="border rounded px-2 py-1 w-full text-xs">
+          <select id="team-role" class="border rounded px-2 py-1 text-xs"><option value="viewer">Viewer</option><option value="analyst">Analyst</option><option value="admin">Admin</option></select>
+          <button class="bg-[#0A1F44] text-white px-3 py-1 rounded text-xs">Add</button>
+        </form>
+        <p id="team-msg" class="text-xs text-green-700 mt-1"></p>
+        <button onclick="loadAudit()" class="text-xs underline mt-2">View Audit Log - Who exported what, when</button>
+        <div id="audit-list" class="text-xs mt-1 space-y-1"></div>
+      </div>
+      <div>
+        <h4 class="font-bold text-xs">API Key for PowerBI / Tableau</h4>
+        <form onsubmit="createApiKey(event)" class="flex gap-2 mt-2">
+          <input id="api-name" placeholder="Name - e.g. PowerBI" value="PowerBI" class="border rounded px-2 py-1 w-full text-xs">
+          <button class="bg-[#0A1F44] text-white px-3 py-1 rounded text-xs">Create Key</button>
+        </form>
+        <p id="api-msg" class="text-xs break-words mt-1"></p>
+        <p class="text-xs text-gray-500 mt-1">Use: <code>GET /voice/api/v1/pulse?keyword=coffee&country=KE</code> with header <code>X-API-Key</code></p>
+        <h4 class="font-bold text-xs mt-3">Slack / Teams Webhook</h4>
+        <form onsubmit="addWebhook(event)" class="flex gap-2 mt-2">
+          <input id="wh-url" required placeholder="https://hooks.slack.com/..." class="border rounded px-2 py-1 w-full text-xs">
+          <select id="wh-channel" class="border rounded px-2 py-1 text-xs"><option value="slack">Slack</option><option value="teams">Teams</option><option value="whatsapp">WhatsApp</option></select>
+          <button class="bg-[#0A1F44] text-white px-3 py-1 rounded text-xs">Save</button>
+        </form>
+        <p id="wh-msg" class="text-xs text-green-700 mt-1"></p>
+      </div>
     </div>
   </div>
 
@@ -55,7 +149,8 @@
     {% set _author_raw = p.author if p.author is defined and p.author else 'Unknown' %}
     {% set author = _author_raw.name if _author_raw is mapping and _author_raw.name is defined else (_author_raw if _author_raw is string else 'Unknown') %}
     {% set _platform_label = p.platform if p.platform is defined and p.platform else (p.source if p.source is defined and p.source else 'Market Report') %}
-    {% set _link = p.url if p.url is defined and p.url else (p.link if p.link is defined and p.link else '') %}
+    {% set _link = p.url if p.url is defined and p.url else (p.link if p.link is defined and p.link else (p.source_url if p.source_url is defined and p.source_url else '')) %}
+    {% set _is_verified = 'google' in platform %}
     <div class="bg-white p-5 rounded-xl shadow-sm border">
       <div class="flex justify-between items-start mb-2">
         <div class="flex items-center gap-2">
@@ -64,6 +159,8 @@
           {% elif 'reddit' in platform %}<span class="font-bold">💬</span>
           {% else %}<span class="text-gray-500 font-bold">📣</span>{% endif %}
           <b class="text-[#0A1F44]">{{ _platform_label | title }}</b>
+          {% if _is_verified %}<span class="bg-green-100 text-green-700 text-xs px-1 rounded">Verified Source: Google News RSS</span>
+          {% else %}<span class="bg-yellow-100 text-yellow-700 text-xs px-1 rounded">User Submitted</span>{% endif %}
         </div>
         {% if sentiment == 'positive' %}<span class="bg-green-100 text-green-700 text-xs font-bold px-2 py-1 rounded">POSITIVE</span>
         {% elif sentiment == 'negative' %}<span class="bg-red-100 text-red-700 text-xs font-bold px-2 py-1 rounded">NEGATIVE</span>
@@ -79,7 +176,7 @@
     <div class="bg-white p-10 rounded-xl text-center text-gray-500">
       <p class="text-4xl mb-2">🔍</p>
       <p>No real mentions found for {{ query or 'this topic' }} yet.</p>
-      <p class="text-xs mt-2">Submit a market report above, or try another search like coffee, milk, maize.</p>
+      <p class="text-xs mt-2">We show 0 when there is 0 - we never invent data. Submit a market report above, or try another search like coffee, milk, maize.</p>
     </div>
     {% endfor %}
   </div>
@@ -95,6 +192,79 @@ async function submitReport(e){
   const d = await r.json();
   document.getElementById('rp-msg').innerText = d.ok ? 'Thanks! Saved as ' + d.sentiment + '. Refresh to see it.' : ('Error: ' + (d.error || 'failed'));
   if(d.ok) document.getElementById('rp-content').value='';
+}
+async function createTracker(e){
+  e.preventDefault();
+  const fd = new FormData();
+  fd.append('name', document.getElementById('tr-name').value);
+  fd.append('keywords', document.getElementById('tr-keywords').value);
+  fd.append('countries', document.getElementById('tr-countries').value);
+  fd.append('language', document.getElementById('tr-lang').value);
+  const r = await fetch('/voice/trackers', {method:'POST', body: fd});
+  const d = await r.json();
+  document.getElementById('tr-msg').innerText = d.ok ? 'Tracker created: ' + d.tracker.name : ('Error: ' + (d.error || 'failed'));
+  if(d.ok) loadTrackers();
+}
+async function loadTrackers(){
+  const r = await fetch('/voice/trackers');
+  const d = await r.json();
+  const el = document.getElementById('tr-list');
+  if(!d.trackers || !d.trackers.length){ el.innerHTML = 'No trackers yet.'; return; }
+  el.innerHTML = d.trackers.map(t => `<div><b>${t.name}</b> - ${t.keywords} | ${t.countries} <button onclick="compareTracker(${t.id})" class="underline">Compare</button></div>`).join('');
+}
+async function compareTracker(id){
+  const r = await fetch('/voice/compare?tracker_id=' + id);
+  const d = await r.json();
+  const el = document.getElementById('tr-compare');
+  if(!d.compare){ el.innerText = 'Compare failed'; return; }
+  el.innerHTML = Object.values(d.compare).map(c => `<div><b>${c.keyword} | ${c.country}</b> - Pos ${c.positive} / Neu ${c.neutral} / Neg ${c.negative} / Total ${c.total}</div>`).join('');
+}
+function exportWhiteLabel(){
+  const logo = document.getElementById('white-logo').value;
+  const q = new URLSearchParams(window.location.search).get('q') || '';
+  window.open('/voice/export/pdf?q=' + encodeURIComponent(q) + '&logo_url=' + encodeURIComponent(logo), '_blank');
+}
+async function checkAlerts(){
+  const q = new URLSearchParams(window.location.search).get('q') || 'Research';
+  const r = await fetch('/voice/alerts/check?q=' + encodeURIComponent(q));
+  const d = await r.json();
+  document.getElementById('alert-msg').innerText = d.alerts && d.alerts.length ? d.alerts.join(' | ') : 'No alerts - no spike, no crisis keywords found.';
+}
+async function loadAlerts(){
+  const r = await fetch('/voice/alerts');
+  const d = await r.json();
+  document.getElementById('alert-list').innerHTML = (d.alerts || []).map(a => `<div><b>[${a.type}]</b> ${a.message}</div>`).join('') || 'No past alerts.';
+}
+async function addTeam(e){
+  e.preventDefault();
+  const fd = new FormData();
+  fd.append('member_user_id', document.getElementById('team-user-id').value);
+  fd.append('role', document.getElementById('team-role').value);
+  const r = await fetch('/voice/team/add', {method:'POST', body: fd});
+  const d = await r.json();
+  document.getElementById('team-msg').innerText = d.ok ? 'Added as ' + d.role : ('Error: ' + (d.error || 'failed'));
+}
+async function loadAudit(){
+  const r = await fetch('/voice/audit');
+  const d = await r.json();
+  document.getElementById('audit-list').innerHTML = (d.audit || []).slice(0,10).map(a => `<div>${a.created_at} - <b>${a.action}</b> - ${a.detail}</div>`).join('') || 'No audit yet.';
+}
+async function createApiKey(e){
+  e.preventDefault();
+  const fd = new FormData();
+  fd.append('name', document.getElementById('api-name').value);
+  const r = await fetch('/voice/api-keys', {method:'POST', body: fd});
+  const d = await r.json();
+  document.getElementById('api-msg').innerText = d.ok ? 'Your key (copy now, show once): ' + d.key : ('Error: ' + (d.error || 'failed'));
+}
+async function addWebhook(e){
+  e.preventDefault();
+  const fd = new FormData();
+  fd.append('url', document.getElementById('wh-url').value);
+  fd.append('channel', document.getElementById('wh-channel').value);
+  const r = await fetch('/voice/webhooks', {method:'POST', body: fd});
+  const d = await r.json();
+  document.getElementById('wh-msg').innerText = d.ok ? 'Webhook saved for ' + d.channel : 'Failed';
 }
 </script>
 {% endblock %}
