@@ -18,11 +18,13 @@ class Source(str, enum.Enum):
     jumia = "jumia"
     naivas = "naivas"
     google = "google"
+    google_news = "google_news"
+    market_report = "market_report"
+    manual = "manual"
     twitter = "twitter"
     x = "x"
     tiktok = "tiktok"
     facebook = "facebook"
-    manual = "manual"
 
 class ConsumerVoiceFeedback(SQLModel, table=True):
     __tablename__ = "consumer_voice_feedback"
