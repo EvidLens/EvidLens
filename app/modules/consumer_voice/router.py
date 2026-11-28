@@ -3,7 +3,7 @@ from fastapi.templating import Jinja2Templates
 from fastapi.responses import HTMLResponse, JSONResponse
 from sqlmodel import Session, select, desc
 from pydantic import BaseModel
-from typing import List, Optional
+from typing import Optional
 import logging
 import re
 import html
@@ -12,7 +12,8 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 
-from app.core.models import ConsumerFeedback, User
+from .models import ConsumerFeedback, Sentiment, Source
+from app.core.models import User
 from app.core.db import get_session as get_db
 from app.core.guards import require_module, consume_credits, get_current_user
 
@@ -20,7 +21,7 @@ router = APIRouter(prefix="/voice", tags=["Consumer Voice"])
 templates = Jinja2Templates(directory="app/templates")
 logger = logging.getLogger("evidlens.voice")
 
-# --- RULE-BASED SENTIMENT: English + Swahili / Sheng. No LLM, no transformers, no VADER ---
+# --- RULE-BASED SENTIMENT: English + Swahili / Sheng. No transformers, no VADER ---
 POSITIVE_WORDS = {
     "good", "great", "excellent", "amazing", "love", "loved", "best", "happy",
     "affordable", "cheap", "fair", "fresh", "quality", "poa", "safi", "sawa",
@@ -57,7 +58,14 @@ def clean_text(s: str) -> str:
     s = re.sub(r"<[^>]+>", "", s)
     return s.strip()
 
+def _enum_val(v):
+    # Sentiment / Source enums -> "positive" / "google", plain strings pass through
+    if v is None:
+        return ""
+    return getattr(v, "value", v)
+
 # --- GOOGLE NEWS RSS: free, legal, real headlines + real links + real dates ---
+# NOTE: NOT saved to DB - kept in-memory only, so source_url unique constraint never breaks
 def fetch_google_news(query: str, limit: int = 15):
     out = []
     try:
@@ -85,57 +93,57 @@ def fetch_google_news(query: str, limit: int = 15):
             out.append({
                 "id": None, "text": title, "content": title, "feedback": title,
                 "sentiment": sentiment, "sentiment_label": sentiment,
-                "author": source or "Google News", "source": "Google News",
-                "platform": "Google News", "sector": "", "county": "",
-                "product_or_topic": query, "created_at": dt, "score": score,
-                "url": link, "link": link,
+                "author": source or "Google News", "source": "google", "platform": "Google News",
+                "sector": "", "county": "", "product_or_topic": query,
+                "created_at": dt, "score": score, "sentiment_score": score,
+                "url": link, "link": link, "source_url": link,
             })
     except Exception as e:
         logger.warning(f"Google News RSS failed for '{query}': {e}")
     return out
 
-def _normalize_feedback(f):
-    text = getattr(f, "text", None) or getattr(f, "content", None) or getattr(f, "feedback", None) or getattr(f, "message", None) or ""
-    stored = (getattr(f, "sentiment", None) or "").upper() if getattr(f, "sentiment", None) else ""
-    # NEVER trust stored seed sentiment blindly - re-classify with lexicon if empty or from seed author
-    author = getattr(f, "author", None) or getattr(f, "username", None) or getattr(f, "source", None) or "Community Post"
-    is_seed = str(author).strip().lower() in ["kenya consumer", "consumer", "@kenya consumer"]
-    if stored in ("POSITIVE", "NEGATIVE", "NEUTRAL") and not is_seed:
-        sentiment = stored
-        score = None
-    else:
-        sentiment, score = classify_lexicon(text)
-    if is_seed:
-        author = "Community Post"
-    return {
-        "id": getattr(f, "id", None),
-        "text": text, "content": text, "feedback": text,
-        "sentiment": sentiment, "sentiment_label": sentiment,
-        "author": author,
-        "source": getattr(f, "source", "") or "Market Report",
-        "platform": getattr(f, "source", "") or "Market Report",
-        "sector": getattr(f, "sector", "") or "",
-        "county": getattr(f, "county", "") or "",
-        "product_or_topic": getattr(f, "product_or_topic", "") or getattr(f, "product", "") or "",
-        "created_at": getattr(f, "created_at", None),
-        "score": score,
-        "url": getattr(f, "url", "") or "",
-        "link": getattr(f, "url", "") or "",
-    }
-
 def _is_seed_row(f) -> bool:
     author = str(getattr(f, "author", "") or "").strip().lower()
-    text = str(getattr(f, "text", "") or getattr(f, "content", "") or "").strip()
-    # Exact seed phrases from your screenshot
+    text = str(getattr(f, "content", "") or "").strip().lower()
     seed_texts = {
         "new supermarket opening in nyeri town",
         "milk prices up in nairobi",
         "maize prices in nyeri are fair this week",
     }
-    return author in ["kenya consumer", "consumer", "@kenya consumer"] or text.lower() in seed_texts
+    return author in ["kenya consumer", "consumer", "@kenya consumer"] or text in seed_texts
+
+def _normalize_feedback(f):
+    text = getattr(f, "content", "") or ""
+    stored_raw = getattr(f, "sentiment", None)
+    stored = _enum_val(stored_raw).upper() if stored_raw else ""
+    author = getattr(f, "author", None) or "Community Post"
+    is_seed = _is_seed_row(f)
+    if stored in ("POSITIVE", "NEGATIVE", "NEUTRAL") and not is_seed:
+        sentiment = stored
+        score = getattr(f, "sentiment_score", None)
+    else:
+        sentiment, score = classify_lexicon(text)
+    if is_seed:
+        author = "Community Post"
+    src = _enum_val(getattr(f, "source", None)) or "manual"
+    # Display label: google -> Google News, manual -> Market Report
+    platform = "Google News" if src == "google" else ("Market Report" if src in ("manual", "market_report") else src)
+    return {
+        "id": getattr(f, "id", None),
+        "text": text, "content": text, "feedback": text,
+        "sentiment": sentiment, "sentiment_label": sentiment,
+        "author": author,
+        "source": src, "platform": platform,
+        "sector": getattr(f, "sector", "") or "",
+        "county": getattr(f, "county", "") or "",
+        "product_or_topic": getattr(f, "product_or_topic", "") or "",
+        "created_at": getattr(f, "created_at", None),
+        "score": score, "sentiment_score": score,
+        "url": getattr(f, "source_url", "") or "", "link": getattr(f, "source_url", "") or "",
+        "source_url": getattr(f, "source_url", "") or "",
+    }
 
 def get_combined_feedback(db: Session, sector: Optional[str], county: Optional[str], topic: str):
-    # 1. DB: crowdsourced / your own form only. Seed rows are filtered OUT, never shown.
     feedback = []
     try:
         stmt = select(ConsumerFeedback).order_by(desc(ConsumerFeedback.created_at)).limit(100)
@@ -154,17 +162,14 @@ def get_combined_feedback(db: Session, sector: Optional[str], county: Optional[s
             db.rollback()
         except Exception:
             pass
-    # 2. Google News RSS: real, live. Filter by topic if user searched.
     q = (topic or sector or "Research").strip() or "Research"
     news = fetch_google_news(q, limit=15)
-    # Dedupe by text
-    seen = { (x["text"] or "").lower().strip()[:120] for x in feedback }
+    seen = {(x["text"] or "").lower().strip()[:120] for x in feedback}
     for n in news:
         k = (n["text"] or "").lower().strip()[:120]
         if k and k not in seen:
             seen.add(k)
             feedback.append(n)
-    # Newest first
     feedback.sort(key=lambda x: x.get("created_at") or datetime.min, reverse=True)
     return feedback[:30]
 
@@ -196,7 +201,6 @@ async def voice_page(request: Request, sector: Optional[str] = Query(None), coun
     topic = (q or sector or (current_user.sector if current_user and getattr(current_user, "sector", None) else "") or "Research")
     sector_filter = sector or (current_user.sector if current_user and getattr(current_user, "sector", None) else None)
     feedback = get_combined_feedback(db, sector_filter, county, topic)
-    # Counts from SAME list shown below - fixes 0/0/0 bug
     positive = len([x for x in feedback if x["sentiment"] == "POSITIVE"])
     neutral = len([x for x in feedback if x["sentiment"] == "NEUTRAL"])
     negative = len([x for x in feedback if x["sentiment"] == "NEGATIVE"])
@@ -219,16 +223,26 @@ def pulse_api(q: str = "Research", sector: Optional[str] = None, county: Optiona
     return {"query": q, "counts": {"positive": positive, "neutral": neutral, "negative": negative}, "total": len(feedback), "items": items}
 
 @router.post("/api/report")
-def report_mention(request: Request, content: str = Form(...), county: str = Form("Nyeri"), author: str = Form("Market reporter"), sector: str = Form(""), db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def report_mention(request: Request, content: str = Form(...), county: str = Form("Nyeri"), author: str = Form("Market reporter"), sector: str = Form(""), product_or_topic: str = Form("General"), db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     text = (content or "").strip()
     if not text or len(text) < 5:
         return JSONResponse({"ok": False, "error": "Write what you heard, at least 5 characters."}, status_code=400)
-    sentiment, _ = classify_lexicon(text)
+    sentiment_str, score = classify_lexicon(text)
     try:
-        m = ConsumerFeedback(text=text[:500], content=text[:500], author=(author or "Market reporter")[:100], source="Market Report", sentiment=sentiment, sector=(sector or (user.sector if user and getattr(user, "sector", None) else ""))[:100], county=(county or "Nyeri")[:100], product_or_topic="")
+        m = ConsumerFeedback(
+            sector=(sector or (user.sector if user and getattr(user, "sector", None) else "") or "General"),
+            county=(county or "Nyeri")[:100],
+            product_or_topic=(product_or_topic or "General")[:200],
+            source=Source.manual,
+            source_url=None,
+            author=(author or "Market reporter")[:100],
+            content=text[:500],
+            sentiment=Sentiment(sentiment_str.lower()),
+            sentiment_score=score,
+        )
         db.add(m)
         db.commit()
-        return {"ok": True, "sentiment": sentiment}
+        return {"ok": True, "sentiment": sentiment_str}
     except Exception as e:
         logger.exception(f"Report save failed: {e}")
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
