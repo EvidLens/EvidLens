@@ -63,6 +63,8 @@ from app.modules.api import meta
 from app.core import billing
 from app.modules.workspaces.router import router as workspaces_router
 from app.modules.consumer_voice.enterprise import router as pulse_enterprise_router
+from app.modules.consumer_voice.scheduled_reports import start_scheduler
+start_scheduler()
 load_dotenv()
 UTC = timezone.utc
 scheduler = AsyncIOScheduler(
