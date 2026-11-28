@@ -1146,6 +1146,15 @@ def root(
             "count": export_count
         }
     )
+        modules.append(
+        {
+            "key": "Business OS",
+            "name": "Local Sales",
+            "route": "/market/local-sales",
+            "icon": "🛒",
+            "count": export_count
+        }
+    )
     modules.append(
         {
             "key": "Core OS",
