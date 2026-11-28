@@ -14,20 +14,21 @@
     <meta name="apple-mobile-web-app-title" content="EvidLens">
     <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
     <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="stylesheet" href="/static/css/style.css?v=2.0.0">
-    <link rel="icon" href="/static/logo.png?v=2.0.0">
+    <link rel="stylesheet" href="/static/css/style.css?v=2.0.1">
+    <link rel="icon" href="/static/logo.png?v=2.0.1">
     {% block head %}{% endblock %}
 </head>
 <body class="bg-gray-50 min-h-screen flex flex-col font-sans antialiased">
     <header class="bg-[#0A1F44] text-white h-16 flex items-center px-4 md:px-6 shadow-md justify-between sticky top-0 z-50">
         <a href="/" class="flex items-center gap-2">
-            <img src="/static/logo.png?v=2.0.0" alt="EvidLens Logo" class="h-10 w-10 object-contain bg-white rounded-full p-1">
+            <img src="/static/logo.png?v=2.0.1" alt="EvidLens Logo" class="h-10 w-10 object-contain bg-white rounded-full p-1">
             <span class="font-bold text-xl tracking-tight">EvidLens</span>
             <span class="hidden md:inline text-[11px] bg-white/10 px-2 py-1 rounded-full text-white/80">Kenya's Decision Intelligence</span>
         </a>
         <nav class="hidden lg:flex items-center gap-5 text-sm font-medium">
             <a href="/ai" class="hover:text-teal-300">Ask Lens</a>
             <a href="/market/demand" class="hover:text-teal-300">Demand Radar</a>
+            <a href="/market/export" class="hover:text-teal-300">Export Navigator</a>
             <a href="/voice" class="hover:text-teal-300">Consumer Pulse</a>
             <a href="/policy" class="hover:text-teal-300">Policy Watch</a>
             <a href="/reports/funding" class="hover:text-teal-300">Funding Radar</a>
@@ -58,6 +59,7 @@
     <div id="mobile-menu" class="hidden lg:hidden bg-[#0A1F44] text-white px-6 py-4 flex flex-col gap-3 text-sm font-medium">
         <a href="/ai">🤖 Ask Lens</a>
         <a href="/market/demand">📊 Demand Radar</a>
+        <a href="/market/export">🌍 Export Navigator</a>
         <a href="/voice">🎙️ Consumer Pulse</a>
         <a href="/policy">📜 Policy Watch</a>
         <a href="/reports/funding">💰 Funding Radar</a>
@@ -82,7 +84,7 @@
         <p class="mt-2 opacity-60">© 2026 EvidLens. All rights reserved.</p>
     </footer>
     <div id="chatbot-container"></div>
-    <script src="/static/js/app.js?v=2.0.0"></script>
+    <script src="/static/js/app.js?v=2.0.1"></script>
     <script>
     // PWA - Real App Install
     let deferredPrompt = null;
