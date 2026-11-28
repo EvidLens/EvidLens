@@ -62,6 +62,7 @@ from app.modules.api import data
 from app.modules.api import meta
 from app.core import billing
 from app.modules.workspaces.router import router as workspaces_router
+from app.modules.consumer_voice.enterprise import router as pulse_enterprise_router
 load_dotenv()
 UTC = timezone.utc
 scheduler = AsyncIOScheduler(
@@ -742,6 +743,7 @@ app.include_router(storage_router)
 app.include_router(billing.router)
 app.include_router(data.router)
 app.include_router(meta.router)
+app.include_router(pulse_enterprise_router)
 @app.get("/privacy", response_class=HTMLResponse)
 def privacy_page(request: Request):
     return templates.TemplateResponse(
