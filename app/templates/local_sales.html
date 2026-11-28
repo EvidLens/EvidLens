@@ -10,7 +10,6 @@
     <h2 class="font-bold">1. Price Calculator - Any Product</h2>
     <div class="grid md:grid-cols-2 gap-2 mt-3">
       <input id="ls-product" placeholder="Product - e.g. Honey, Tea, Dried Mango, Soap" class="border rounded px-3 py-2 w-full">
-      <!-- NO hardcoded options - loaded from /api/local-sales/fees -->
       <select id="ls-cat" class="border rounded px-3 py-2 w-full"><option value="">Loading categories...</option></select>
       <input id="ls-cost" type="number" placeholder="Your cost per 1 pack / 1 piece - KES" class="border rounded px-3 py-2 w-full">
       <input id="ls-target" type="number" placeholder="Profit you want per pack - KES (e.g. 300)" class="border rounded px-3 py-2 w-full">
@@ -39,6 +38,11 @@
 
     <button onclick="calcGeneric()" class="bg-[#0A1F44] text-white px-4 py-2 rounded mt-3">Suggest Safe Price</button>
     <div id="ls-result" class="text-sm mt-3"></div>
+    <div id="ls-share" class="hidden mt-3 flex flex-wrap gap-2">
+      <button onclick="shareWhatsApp()" class="bg-green-600 text-white px-3 py-2 rounded text-sm">Share on WhatsApp</button>
+      <button onclick="copyInstagram()" class="bg-pink-600 text-white px-3 py-2 rounded text-sm">Copy for Instagram</button>
+      <span id="ls-copy-msg" class="text-xs text-green-700 self-center"></span>
+    </div>
   </div>
 
   <div class="grid md:grid-cols-3 gap-4 mt-4">
@@ -58,7 +62,9 @@
       <h3 class="font-bold">💬 WhatsApp / Instagram</h3>
       <p class="text-sm text-gray-600 mt-1">Best for: Repeat buyers, offices, cafes, churches. Highest margin.</p>
       <p class="text-sm mt-2">Post photo + price list + M-Pesa Till. Buyer orders direct.</p>
-      <span class="inline-block mt-3 bg-gray-100 px-3 py-2 rounded text-sm">Local only - not export</span>
+      <button onclick="shareWhatsApp()" class="inline-block mt-3 bg-green-600 text-white px-3 py-2 rounded text-sm">Share on WhatsApp</button>
+      <button onclick="copyInstagram()" class="inline-block mt-3 bg-pink-600 text-white px-3 py-2 rounded text-sm">Copy for Instagram</button>
+      <p class="text-xs text-gray-500 mt-2">Tip: Calculate price first above, then share. If you share without calculating, it shares a blank template you can fill.</p>
     </div>
   </div>
 
@@ -76,6 +82,7 @@
 </div>
 <script>
 let LS_FEES = [];
+let LS_LAST = null;
 async function loadFees(){
   try{
     const r = await fetch('/market/api/local-sales/fees');
@@ -122,9 +129,41 @@ function calcGeneric(){
     profit = after - cost;
     note = 'On ' + channel + ' - 0% commission, you keep full price.';
   }
+  LS_LAST = { product: product, size: size, price: price, channel: channel };
   el.innerHTML = '<p class="font-bold">'+product+' - Pack size: '+size+'</p>'
     + '<p>Sell at: <b>KES '+price+'</b> | After fees: <b>KES '+after.toFixed(0)+'</b> | Your profit: <b>KES '+profit.toFixed(0)+'</b></p>'
     + '<p class="text-gray-600">'+note+' List at KES '+price+' or higher, not lower.</p>';
+  document.getElementById('ls-share').classList.remove('hidden');
+  document.getElementById('ls-copy-msg').innerText = '';
+}
+function buildShareText(){
+  if(LS_LAST){
+    return 'Fresh ' + LS_LAST.product + ' - ' + LS_LAST.size + ' now available! Price: KES ' + LS_LAST.price + '. Order on WhatsApp. Delivery / pickup in Nyeri / Nairobi. DM to order!';
+  }
+  const product = (document.getElementById('ls-product').value||'Your product').trim() || 'Your product';
+  return 'Fresh ' + product + ' now available! DM to order. Delivery / pickup in Nyeri / Nairobi.';
+}
+function shareWhatsApp(){
+  const text = buildShareText();
+  window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
+}
+async function copyInstagram(){
+  const text = buildShareText() + ' #Kenya #Nyeri #Nairobi #MadeInKenya #SupportLocal';
+  try{
+    await navigator.clipboard.writeText(text);
+    document.getElementById('ls-copy-msg').innerText = 'Copied! Paste it in Instagram.';
+    const shareEl = document.getElementById('ls-share');
+    if(shareEl) shareEl.classList.remove('hidden');
+  }catch(e){
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+    document.getElementById('ls-copy-msg').innerText = 'Copied! Paste it in Instagram.';
+  }
+  window.open('https://www.instagram.com/', '_blank');
 }
 </script>
 {% endblock %}
