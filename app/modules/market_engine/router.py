@@ -3,7 +3,7 @@ from fastapi.templating import Jinja2Templates
 from fastapi.responses import HTMLResponse
 from sqlmodel import Session, select, desc
 from datetime import datetime, timedelta, timezone
-import logging, httpx, math, json
+import logging, httpx, math, json, time
 from pydantic import BaseModel
 
 from app.core.db import get_session
@@ -14,6 +14,19 @@ router = APIRouter(prefix="/market", tags=["Market"])
 templates = Jinja2Templates(directory="app/templates")
 UTC = timezone.utc
 logger = logging.getLogger("evidlens.market")
+
+# FIX: Continent -> country list, so country=europe / africa / asia actually works
+CONTINENTS = {
+    "europe": ["Germany", "France", "Italy", "Spain", "Netherlands", "Belgium", "United Kingdom", "UK", "Switzerland", "Sweden", "Denmark", "Norway", "Finland", "Poland", "Austria", "Ireland", "Portugal", "Greece", "Czechia", "Hungary", "Romania", "Bulgaria", "Croatia", "Slovakia", "Slovenia", "Lithuania", "Latvia", "Estonia", "Luxembourg", "Malta", "Cyprus"],
+    "eu": ["Germany", "France", "Italy", "Spain", "Netherlands", "Belgium", "Austria", "Ireland", "Portugal", "Greece", "Czechia", "Hungary", "Romania", "Bulgaria", "Croatia", "Slovakia", "Slovenia", "Lithuania", "Latvia", "Estonia", "Luxembourg", "Malta", "Cyprus", "Poland", "Sweden", "Denmark", "Finland"],
+    "africa": ["South Africa", "Egypt", "Nigeria", "Ethiopia", "Uganda", "Tanzania", "Rwanda", "Sudan", "South Sudan", "Somalia", "Djibouti", "Morocco", "Algeria", "Tunisia", "Libya", "Ghana", "Kenya", "Zambia", "Zimbabwe", "Botswana", "Namibia", "Angola", "Mozambique", "Malawi", "Madagascar", "Mauritius", "Senegal", "Côte d'Ivoire", "Cameroon", "Democratic Republic of the Congo", "Congo", "Eswatini", "Lesotho"],
+    "asia": ["China", "Japan", "India", "South Korea", "Korea", "Singapore", "Malaysia", "Indonesia", "Thailand", "Vietnam", "Philippines", "Bangladesh", "Pakistan", "Sri Lanka", "Nepal", "Hong Kong", "Taiwan", "United Arab Emirates", "Saudi Arabia", "Qatar", "Kuwait", "Oman", "Bahrain", "Jordan", "Lebanon", "Israel", "Turkey", "Turkiye", "Iran", "Iraq", "Kazakhstan", "Uzbekistan"],
+    "middle east": ["United Arab Emirates", "Saudi Arabia", "Qatar", "Kuwait", "Oman", "Bahrain", "Jordan", "Lebanon", "Israel", "Turkey", "Turkiye", "Iran", "Iraq", "Yemen", "Syria"],
+    "america": ["USA", "United States", "Canada", "Mexico", "Brazil", "Argentina", "Chile", "Colombia", "Peru", "Ecuador", "Venezuela", "Bolivia", "Paraguay", "Uruguay", "Panama", "Costa Rica", "Guatemala", "Dominican Republic", "Cuba", "Jamaica", "Trinidad and Tobago"],
+    "north america": ["USA", "United States", "Canada", "Mexico"],
+    "south america": ["Brazil", "Argentina", "Chile", "Colombia", "Peru", "Ecuador", "Venezuela", "Bolivia", "Paraguay", "Uruguay"],
+    "oceania": ["Australia", "New Zealand", "Fiji", "Papua New Guinea"],
+}
 
 HS_LIVE = {
  "tea": "090230", "black tea": "090230", "green tea": "090210", "tea extracts": "210120",
@@ -85,8 +98,16 @@ def _fmt_date(dt):
 def _comtrade_live(hs: str, year: int):
     try:
         with httpx.Client(timeout=30) as c:
-            r = c.get("https://comtradeapi.un.org/public/v1/preview/C/A/HS", params={"reporterCode": "404", "period": str(year), "flowCode": "X", "partnerCode": "all", "partner2Code": "0", "customsCode": "C00", "motCode": "0", "breakdownMode": "classic", "includeDesc": "true", "cmdCode": hs})
-            logger.warning(f"COMTRADE hs={hs} year={year} status={r.status_code} len={len(r.text)}")
+            # FIX: Preview API rejects partnerCode="all" with 400. Omit partnerCode = breakdown by every partner.
+            # Do NOT send partnerCode=0, that returns World total only, which we filter out.
+            # FIX: Retry once on 429, preview API throttles fast back-to-back calls.
+            for attempt in range(2):
+                r = c.get("https://comtradeapi.un.org/public/v1/preview/C/A/HS", params={"reporterCode": "404", "period": str(year), "flowCode": "X", "cmdCode": hs, "breakdownMode": "classic", "includeDesc": "true"})
+                logger.warning(f"COMTRADE hs={hs} year={year} attempt={attempt} status={r.status_code} len={len(r.text)}")
+                if r.status_code == 429 and attempt == 0:
+                    time.sleep(5)
+                    continue
+                break
             if r.status_code != 200:
                 return {}, f"Comtrade {r.status_code}: {r.text[:300]}"
             out = {}
@@ -112,11 +133,24 @@ def _resolve_hs(q: str):
             return v
     return None
 
+def _country_match(partner: str, country: str) -> bool:
+    if not country:
+        return True
+    c = country.lower().strip()
+    # FIX: Continent expands to list, e.g. europe -> Germany, France, Italy...
+    if c in CONTINENTS:
+        allowed = [x.lower() for x in CONTINENTS[c]]
+        pl = partner.lower()
+        return any(pl == a or a in pl or pl in a for a in allowed)
+    return c in partner.lower()
+
 def _build_export_rows(q: str, country: str):
     hs = _resolve_hs(q)
     if not hs:
         return [], None, f"No HS code for '{q}'. Try: tea, coffee, avocado, flowers, macadamia, cotton", False
     d24, err = _comtrade_live(hs, 2024)
+    # FIX: Wait 5s before 2nd call, preview API 429s on fast back-to-back calls
+    time.sleep(5)
     d23, _ = _comtrade_live(hs, 2023)
     if err:
         return [], None, f"Comtrade failed: {err}. Try again in 1 min.", False
@@ -125,7 +159,7 @@ def _build_export_rows(q: str, country: str):
     prod_name = HS_NAMES.get(hs, q)
     exports = []
     for partner, d in d24.items():
-        if country and country.lower() not in partner.lower():
+        if not _country_match(partner, country):
             continue
         v24 = d["value"]
         v23 = d23.get(partner, {}).get("value", 0)
