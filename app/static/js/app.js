@@ -237,16 +237,23 @@
   };
 
   // ===== EXPORT NAVIGATOR - PRODUCTION - Real UN Comtrade only, no dummy =====
-  EvidLens.exportSearch = async function (q, resultsEl, btn) {
+  EvidLens.exportSearch = async function (q, resultsEl, btn, country) {
     if (!resultsEl) return [];
     if (!q) { EvidLens.toast('Type a product first', 'error'); return []; }
     const oldText = btn ? btn.textContent : '';
     if (btn) { btn.disabled = true; btn.textContent = 'Searching...'; }
     resultsEl.innerHTML = '<p class="text-gray-500 text-sm py-4">Loading live from UN Comtrade for: ' + EvidLens.escape(q) + '...</p>';
     try {
-      const res = await EvidLens.apiJSON('/market/api/export?q=' + encodeURIComponent(q), { timeout: 60000 });
+      const url = '/market/api/export?q=' + encodeURIComponent(q) + (country ? '&country=' + encodeURIComponent(country) : '');
+      const res = await EvidLens.apiJSON(url, { timeout: 60000 });
       const data = res.data || {};
+      console.log('[Export] status', res.status, 'data', data);
       const rows = data.results || data.data || data.rows || (Array.isArray(data) ? data : []);
+      // FIX: Show real backend error first, not generic "No records"
+      if (data.error) {
+        resultsEl.innerHTML = '<p class="text-red-600 text-sm py-4">Backend: ' + EvidLens.escape(data.error) + ' (status ' + res.status + '). Try again in 1 min, or check Render Logs for COMTRADE.</p>';
+        return [];
+      }
       if (!res.ok) {
         resultsEl.innerHTML = '<p class="text-red-600 text-sm py-4">Comtrade failed (' + res.status + '): ' + EvidLens.escape(data.error || data.detail || 'Backend error') + '</p>';
         return [];
@@ -256,13 +263,19 @@
         return [];
       }
       resultsEl.innerHTML = '<h3 class="font-bold py-2">Live results for ' + EvidLens.escape(q) + ' — ' + rows.length + ' markets</h3>'
-        + '<div class="overflow-x-auto"><table class="w-full text-sm"><thead><tr class="text-left border-b-2"><th class="py-2">Market</th><th class="py-2">Year</th><th class="py-2">Trade Value (USD)</th><th class="py-2">Quantity</th></tr></thead><tbody>'
+        + '<div class="overflow-x-auto"><table class="w-full text-sm"><thead><tr class="text-left border-b-2"><th class="py-2">Market</th><th class="py-2">Score</th><th class="py-2">Value ($M)</th><th class="py-2">Growth</th><th class="py-2">$/kg</th><th class="py-2"></th></tr></thead><tbody>'
         + rows.map(function (r) {
-          const partner = r.partner || r.partnerDesc || r.Partner || '-';
-          const value = r.value ?? r.primaryValue ?? r.PrimaryValue ?? r.TradeValue ?? 0;
-          const year = r.year || r.period || r.Period || '';
-          const qty = r.qty ?? r.quantity ?? r.Quantity ?? r.netWgt ?? null;
-          return '<tr class="border-b"><td class="py-2">' + EvidLens.escape(partner) + '</td><td class="py-2">' + EvidLens.escape(year) + '</td><td class="py-2">$' + EvidLens.formatNumber(value) + '</td><td class="py-2">' + (qty == null ? '—' : EvidLens.formatNumber(qty)) + '</td></tr>';
+          const partner = r.partner || r.partnerDesc || r.country || r.destination || '-';
+          const valueM = r.value_m != null ? r.value_m : ((r.value ?? r.primaryValue ?? r.value_usd ?? 0) / 1000000);
+          const year = r.year || r.period || 2024;
+          const qty = r.qty ?? r.quantity ?? null;
+          const hs = r.hs || '';
+          const score = r.opportunity_score != null ? r.opportunity_score : (r.score != null ? r.score : '');
+          const growth = r.growth != null ? r.growth + '%' : 'Unknown';
+          const unit = r.unit_value != null ? '$' + r.unit_value : 'Unknown';
+          const safeQ = String(q).replace(/'/g, '');
+          const safePartner = String(partner).replace(/'/g, '');
+          return '<tr class="border-b"><td class="py-2 font-semibold">' + EvidLens.escape(partner) + '<div class="text-xs text-gray-400">HS ' + EvidLens.escape(hs) + ' • ' + EvidLens.escape(year) + '</div></td><td class="py-2 font-bold">' + EvidLens.escape(score) + '</td><td class="py-2 font-bold">$' + EvidLens.escape(Number(valueM).toFixed(2)) + 'M</td><td class="py-2">' + EvidLens.escape(growth) + '</td><td class="py-2">' + EvidLens.escape(unit) + '</td><td class="py-2 text-right"><button onclick="window.findBuyers && window.findBuyers(\'' + EvidLens.escape(safeQ) + '\',\'' + EvidLens.escape(hs) + '\',\'' + EvidLens.escape(safePartner) + '\')" class="bg-[#0A1F44] text-white px-2 py-1 rounded text-xs">Find Buyers</button></td></tr>';
         }).join('')
         + '</tbody></table></div><p class="text-gray-400 text-xs py-2">Source: UN Comtrade live via backend. No preview / dummy data.</p>';
       return rows;
@@ -328,31 +341,27 @@
       btn.addEventListener('click', function () { EvidLens.downloadReport(btn.getAttribute('data-download-report')); });
     });
 
-    // EXPORT NAVIGATOR - bind Search Live button (by text, not ID, so it works with your HTML)
-    const exportBtn = [...document.querySelectorAll('button')].find(function (b) { return b.textContent.includes('Search Live'); });
-    if (exportBtn) {
-      exportBtn.addEventListener('click', function (e) {
+    // EXPORT NAVIGATOR - FIX: Single binding, use FormData, do NOT guess input by placeholder
+    const exportForm = document.querySelector('form[action="/market/export"]') || document.querySelector('[data-export-form]');
+    if (exportForm && !exportForm.dataset.bound) {
+      exportForm.dataset.bound = '1';
+      exportForm.addEventListener('submit', function (e) {
         e.preventDefault();
-        const input = document.getElementById('exportQuery')
-          || document.querySelector('input[placeholder*="Coffee" i], input[placeholder*="product" i]')
-          || document.querySelector('input[type="text"], input[type="search"], input:not([type])');
-        const q = input ? input.value.trim() : '';
-        const resultsEl = document.getElementById('exportResults')
-          || [...document.querySelectorAll('div')].find(function (d) { return d.textContent.includes('Search to query'); })
-          || document.querySelector('main');
-        EvidLens.exportSearch(q, resultsEl, exportBtn);
+        const fd = new FormData(exportForm);
+        const q = (fd.get('q') || fd.get('query') || fd.get('product') || '').toString().trim();
+        const country = (fd.get('country') || '').toString().trim();
+        // FIX: Use #exportResults if present, else create a div after the form - never replace <main>
+        let resultsEl = document.getElementById('exportResults');
+        if (!resultsEl) {
+          resultsEl = document.createElement('div');
+          resultsEl.id = 'exportResults';
+          resultsEl.className = 'mt-6';
+          exportForm.parentNode.insertBefore(resultsEl, exportForm.nextSibling);
+        }
+        const btn = exportForm.querySelector('button[type="submit"], button');
+        EvidLens.exportSearch(q, resultsEl, btn, country);
       });
     }
-    // Also support a form with data-export-form
-    document.querySelectorAll('[data-export-form]').forEach(function (form) {
-      form.addEventListener('submit', function (e) {
-        e.preventDefault();
-        const fd = new FormData(form);
-        const q = fd.get('q') || fd.get('query') || fd.get('product') || '';
-        const resultsEl = document.getElementById('exportResults') || document.querySelector('main');
-        EvidLens.exportSearch(String(q).trim(), resultsEl, form.querySelector('button[type="submit"]'));
-      });
-    });
   });
 
 })();
