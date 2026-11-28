@@ -273,6 +273,11 @@ async def export_page(request: Request, q: str = None, country: str = None, coun
     current_user = await _get_user(request, db)
     return templates.TemplateResponse("market_export.html", {"request": request, "exports": exports, "data": exports, "has_data": len(exports) > 0, "q": q, "country": country, "county": county, "source": source, "error": error, "live": live, "current_user": current_user, "user": current_user})
 
+@router.get("/local-sales", response_class=HTMLResponse)
+async def local_sales_page(request: Request, db: Session = Depends(get_session)):
+    current_user = await _get_user(request, db)
+    return templates.TemplateResponse("local_sales.html", {"request": request, "current_user": current_user, "user": current_user})
+
 @router.get("/api/prices")
 async def get_prices(product: str = None, county: str = None, db: Session = Depends(get_session)):
     q = select(MarketMetric).order_by(desc(MarketMetric.created_at))
