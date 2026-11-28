@@ -1,17 +1,27 @@
+# app/modules/market_engine/export_navigator.py - FULL FINAL
 # Export Navigator - LIVE ONLY. No seed. No curated values. No fake numbers.
 # Source: UN Comtrade Public Preview API (no key needed for preview) + keyed API if COMTRADE_KEY set.
 # If Comtrade returns nothing, API returns empty + error. It NEVER invents a value.
-import os, math
+# FIX: This file NO LONGER defines /market/export or /market/api/export.
+# Those live ONLY in router.py. This file only defines /api/export/opportunities + /api/export/search.
+import os, math, logging
 import httpx
 from fastapi import APIRouter, Request
 from fastapi.templating import Jinja2Templates
 
 router = APIRouter()
 templates = Jinja2Templates(directory="app/templates", auto_reload=True)
+logger = logging.getLogger("evidlens.market")
 
 COMTRADE_KEY = os.getenv("COMTRADE_KEY", "")
 PUBLIC_URL = "https://comtradeapi.un.org/public/v1/preview/C/A/HS"
 KEYED_URL = "https://comtradeapi.un.org/data/v1/get/C/A/HS"
+
+# FIX: Added so export_etl.py import does not crash. Empty = no fake values.
+COUNTRY_CODES = {}
+DISTANCE_KM = {}
+TARIFFS = {}
+SEED_FLOWS = {}
 
 HS_CATALOGUE = {
  "090230": ("Black Tea", "Kericho,Nandi,Nyeri,Muranga"),
@@ -54,6 +64,14 @@ HS_CATALOGUE = {
 }
 NAME_TO_HS = {v[0].lower(): k for k, v in HS_CATALOGUE.items()}
 
+# FIX: Explicit aliases so "coffee", "tea", "avocado" never return None
+ALIASES = {
+    "coffee": "090111", "tea": "090230", "black tea": "090230", "green tea": "090230",
+    "avocado": "080440", "avocados": "080440", "flowers": "060319", "cut flowers": "060319",
+    "roses": "060311", "macadamia": "080261", "pineapple": "080430", "mango": "080450",
+    "french beans": "070820", "honey": "040900", "maize": "100590", "sugar": "170199",
+}
+
 def _norm(v, lo, hi):
     if v is None: return None
     return max(0, min(100, (v - lo) / (hi - lo) * 100)) if hi != lo else 50
@@ -78,26 +96,36 @@ async def fetch_comtrade_live(hs: str, year: int):
     headers = {"Ocp-Apim-Subscription-Key": COMTRADE_KEY} if COMTRADE_KEY else {}
     try:
         async with httpx.AsyncClient(timeout=30) as c:
-            # FIX: partnerCode="all" - "0" means World only, which was then filtered out
             r = await c.get(url, params={"reporterCode": "404", "period": str(year), "flowCode": "X", "partnerCode": "all", "partner2Code": "0", "customsCode": "C00", "motCode": "0", "breakdownMode": "classic", "includeDesc": "true", "cmdCode": hs}, headers=headers)
+            logger.warning(f"COMTRADE-NAV hs={hs} year={year} status={r.status_code} len={len(r.text)}")
             if r.status_code != 200:
-                return {}, f"Comtrade {r.status_code}: {r.text[:200]}"
+                return {}, f"Comtrade {r.status_code}: {r.text[:300]}"
             data = r.json().get("data", [])
             out = {}
             for row in data:
-                partner = row.get("partnerDesc", "")
+                partner = (row.get("partnerDesc") or "").strip()
                 if partner in ("World", "Kenya", "", "Unspecified"): continue
                 out[partner] = {"value_usd": float(row.get("primaryValue") or 0), "qty_kg": float(row.get("netWgt") or 0), "partner_code": row.get("partnerCode")}
+            logger.warning(f"COMTRADE-NAV hs={hs} year={year} partners={len(out)}")
             return out, None
     except Exception as e:
+        logger.exception(f"COMTRADE-NAV hs={hs} failed: {e}")
         return {}, str(e)
 
 def resolve_hs(product: str):
     if not product: return None
     p = product.lower().strip()
+    # 1. Direct HS code
     if p in HS_CATALOGUE: return p
+    # 2. Alias - coffee -> 090111, tea -> 090230, etc. This fixes the "No HS" bug.
+    if p in ALIASES: return ALIASES[p]
+    # 3. Exact name match
+    for name, hs in NAME_TO_HS.items():
+        if p == name: return hs
+    # 4. Substring match - "coffee" in "coffee, not roasted"
     for name, hs in NAME_TO_HS.items():
         if p in name or name in p: return hs
+    # 5. Word match
     for name, hs in NAME_TO_HS.items():
         if any(w in name for w in p.split() if len(w) > 3): return hs
     return None
@@ -142,25 +170,11 @@ async def api_opportunities(product: str = "", destination: str = "", county: st
     total = len(out); start = (page-1)*limit; end = start+limit
     return {"opportunities": out[start:end], "total": total, "page": page, "limit": limit, "has_more": end < total, "count": len(out[start:end]), "scored": total, "destinations": len(set(o["destination"] for o in out)), "hs": hs, "hs_name": name, "source": "UN Comtrade Live (2024 + 2023 for growth) - Kenya Reporter 404 - https://comtradeapi.un.org", "live": True, "error": None}
 
-# FIX: Frontend calls /market/api/export?q=coffee - this endpoint did not exist, so it got 404 / empty row
-@router.get("/market/api/export")
-async def api_export_frontend(q: str = "", product: str = "", destination: str = "", county: str = ""):
-    query = (q or product or "").strip()
-    if not query:
-        return {"ok": False, "error": "Missing query ?q=", "results": []}
-    out, err = await _build_opportunities(query, destination, county)
-    if out is None:
-        return {"ok": False, "error": err, "query": query, "results": []}
-    # Frontend expects results[] with partner / value / year / qty
-    results = [{"partner": o["partner"], "partnerDesc": o["partner"], "value": o["value_usd"], "primaryValue": o["value_usd"], "qty": o["qty"], "quantity": o["qty"], "year": 2024, "period": 2024, "hs": o["hs"], "score": o["score"], "band": o["band"], "growth": o["growth"]} for o in sorted(out, key=lambda x: x["value_usd"], reverse=True)]
-    return {"ok": True, "query": query, "hs": results[0]["hs"] if results else None, "results": results, "count": len(results)}
-
 @router.get("/api/export/search")
 def search_products(q: str = ""):
     q = q.lower().strip()
     out = [{"hs": hs, "name": v[0], "counties": v[1]} for hs, v in HS_CATALOGUE.items() if q in v[0].lower() or q in hs]
     return {"results": out[:50], "total": len(out)}
 
-@router.get("/market/export")
-def export_page(request: Request):
-    return templates.TemplateResponse("export.html", {"request": request})
+# DELETED: @router.get("/market/api/export") and @router.get("/market/export")
+# Those now live ONLY in router.py. Do not add them back here, or /market/export will show empty.
