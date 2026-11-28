@@ -42,8 +42,6 @@
     return String(s ?? '').replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
   };
 
-  // FIX: For data-attributes, we must NOT use escape() which turns ' into &#39; and " into &quot;
-  // Use encodeURIComponent instead, decode on click.
   EvidLens.attr = function (s) {
     return encodeURIComponent(String(s ?? ''));
   };
@@ -331,7 +329,6 @@
           const score = r.opportunity_score != null ? r.opportunity_score : (r.score != null ? r.score : '');
           const growth = r.growth != null ? r.growth + '%' : 'Unknown';
           const unit = r.unit_value != null ? '$' + r.unit_value : 'Unknown';
-          // FIX: No onclick with quotes. Use data-attributes + encodeURIComponent, decode on click.
           return '<tr class="border-b"><td class="py-2 font-semibold">' + EvidLens.escape(partner) + '<div class="text-xs text-gray-400">HS ' + EvidLens.escape(hs) + ' • ' + EvidLens.escape(year) + '</div></td><td class="py-2 font-bold">' + EvidLens.escape(score) + '</td><td class="py-2 font-bold">$' + EvidLens.escape(Number(valueM).toFixed(2)) + 'M</td><td class="py-2">' + EvidLens.escape(growth) + '</td><td class="py-2">' + EvidLens.escape(unit) + '</td><td class="py-2 text-right"><button type="button" data-buyer-btn="1" data-q="' + EvidLens.attr(q) + '" data-hs="' + EvidLens.attr(hs) + '" data-country="' + EvidLens.attr(partner) + '" class="bg-[#0A1F44] text-white px-2 py-1 rounded text-xs">Find Buyers</button></td></tr>';
         }).join('')
         + '</tbody></table></div><p class="text-gray-400 text-xs py-2">Source: UN Comtrade live via backend. No preview / dummy data.</p>';
@@ -345,7 +342,7 @@
   };
 
   document.addEventListener('DOMContentLoaded', function () {
-    // FIX: Delegated click for Find Buyers - works for rows added later by JS, no onclick quotes
+    // FIX: Delegated click for Find Buyers + KEPROBA - no redirect, no onclick quotes
     document.addEventListener('click', function (e) {
       const btn = e.target.closest('[data-buyer-btn="1"]');
       if (btn) {
@@ -359,9 +356,46 @@
       const kBtn = e.target.closest('[data-keproba-btn="1"]');
       if (kBtn) {
         e.preventDefault();
+        // FIX: Do NOT redirect to /market/export?keproba=1 - that wipes buyer results.
+        // Show inline form in #buyerResults and POST, stay on same page.
         const q2 = decodeURIComponent(kBtn.getAttribute('data-q') || '');
+        const hs2 = decodeURIComponent(kBtn.getAttribute('data-hs') || '');
         const country2 = decodeURIComponent(kBtn.getAttribute('data-country') || '');
-        window.location.href = '/market/export?keproba=1&q=' + encodeURIComponent(q2) + '&country=' + encodeURIComponent(country2);
+        const box = document.getElementById('buyerResults');
+        if (!box) return;
+        box.innerHTML = '<h3 class="font-bold text-lg">Request via KEPROBA - ' + EvidLens.escape(q2) + ' to ' + EvidLens.escape(country2) + '</h3>'
+          + '<p class="text-gray-500 text-sm py-2">KEPROBA / Make It Kenya will forward your profile to vetted buyers. Fill this, we save it as a pending request.</p>'
+          + '<div class="grid gap-2 mt-3"><input id="keproba-company" placeholder="Your company name" class="border rounded px-3 py-2 w-full">'
+          + '<input id="keproba-email" type="email" placeholder="Your email" class="border rounded px-3 py-2 w-full">'
+          + '<input id="keproba-volume" placeholder="Volume e.g. 10 MT / month" class="border rounded px-3 py-2 w-full">'
+          + '<textarea id="keproba-msg" placeholder="Message to buyer - e.g. We export AA grade, Nyeri, certified" class="border rounded px-3 py-2 w-full"></textarea>'
+          + '<button type="button" id="keproba-submit" class="bg-[#0A1F44] text-white px-3 py-2 rounded">Send Request</button>'
+          + '<div id="keproba-result" class="text-sm"></div></div>';
+        document.getElementById('keproba-submit').addEventListener('click', async function () {
+          const resEl = document.getElementById('keproba-result');
+          const payload = {
+            company: document.getElementById('keproba-company').value.trim(),
+            product: q2,
+            hs: hs2,
+            country: country2,
+            volume: document.getElementById('keproba-volume').value.trim(),
+            message: document.getElementById('keproba-msg').value.trim(),
+            user_email: document.getElementById('keproba-email').value.trim()
+          };
+          if (!payload.product || !payload.user_email) { resEl.innerHTML = '<p class="text-red-600">Product + email required.</p>'; return; }
+          resEl.innerHTML = '<p class="text-gray-500">Sending...</p>';
+          try {
+            const r = await EvidLens.apiJSON('/market/api/buyers/keproba-request', { method: 'POST', body: JSON.stringify(payload) });
+            if (r.data && r.data.ok) {
+              resEl.innerHTML = '<p class="text-green-700 font-bold">Saved. Request ID #' + EvidLens.escape(r.data.id) + '. Forward this to KEPROBA / Make It Kenya with your company profile.</p>';
+            } else {
+              resEl.innerHTML = '<p class="text-red-600">' + EvidLens.escape((r.data && r.data.error) || 'Failed. Login and try again.') + '</p>';
+            }
+          } catch (err) {
+            resEl.innerHTML = '<p class="text-red-600">Error: ' + EvidLens.escape(String(err.message || err)) + '</p>';
+          }
+        });
+        return;
       }
     });
 
