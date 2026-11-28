@@ -64,6 +64,8 @@ from app.core import billing
 from app.modules.workspaces.router import router as workspaces_router
 from app.modules.consumer_voice.enterprise import router as pulse_enterprise_router
 from app.modules.consumer_voice.scheduled_reports import start_scheduler
+from app.modules.consumer_voice.scheduled_reports import send_weekly_pulse
+send_weekly_pulse()
 start_scheduler()
 load_dotenv()
 UTC = timezone.utc
