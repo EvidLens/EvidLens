@@ -59,18 +59,100 @@ def clean_text(s: str) -> str:
     return s.strip()
 
 def _enum_val(v):
-    # Sentiment / Source enums -> "positive" / "google", plain strings pass through
     if v is None:
         return ""
     return getattr(v, "value", v)
 
-# --- GOOGLE NEWS RSS: free, legal, real headlines + real links + real dates ---
-# NOTE: NOT saved to DB - kept in-memory only, so source_url unique constraint never breaks
-def fetch_google_news(query: str, limit: int = 15):
+# --- ALL COUNTRIES: Africa (54) + Major World. Fallback below makes ANY code work ---
+COUNTRY_MAP = {
+    "KE": {"gl": "KE", "hl": "en-KE", "ceid": "KE:en"},
+    "UG": {"gl": "UG", "hl": "en-UG", "ceid": "UG:en"},
+    "TZ": {"gl": "TZ", "hl": "en-TZ", "ceid": "TZ:en"},
+    "RW": {"gl": "RW", "hl": "en-RW", "ceid": "RW:en"},
+    "BI": {"gl": "BI", "hl": "en-BI", "ceid": "BI:en"},
+    "ET": {"gl": "ET", "hl": "en-ET", "ceid": "ET:en"},
+    "ER": {"gl": "ER", "hl": "en-ER", "ceid": "ER:en"},
+    "DJ": {"gl": "DJ", "hl": "fr-DJ", "ceid": "DJ:fr"},
+    "SO": {"gl": "SO", "hl": "en-SO", "ceid": "SO:en"},
+    "SS": {"gl": "SS", "hl": "en-SS", "ceid": "SS:en"},
+    "SD": {"gl": "SD", "hl": "en-SD", "ceid": "SD:en"},
+    "ZA": {"gl": "ZA", "hl": "en-ZA", "ceid": "ZA:en"},
+    "ZW": {"gl": "ZW", "hl": "en-ZW", "ceid": "ZW:en"},
+    "ZM": {"gl": "ZM", "hl": "en-ZM", "ceid": "ZM:en"},
+    "MW": {"gl": "MW", "hl": "en-MW", "ceid": "MW:en"},
+    "MZ": {"gl": "MZ", "hl": "pt-MZ", "ceid": "MZ:pt"},
+    "BW": {"gl": "BW", "hl": "en-BW", "ceid": "BW:en"},
+    "NA": {"gl": "NA", "hl": "en-NA", "ceid": "NA:en"},
+    "LS": {"gl": "LS", "hl": "en-LS", "ceid": "LS:en"},
+    "SZ": {"gl": "SZ", "hl": "en-SZ", "ceid": "SZ:en"},
+    "AO": {"gl": "AO", "hl": "pt-AO", "ceid": "AO:pt"},
+    "MG": {"gl": "MG", "hl": "fr-MG", "ceid": "MG:fr"},
+    "MU": {"gl": "MU", "hl": "en-MU", "ceid": "MU:en"},
+    "SC": {"gl": "SC", "hl": "en-SC", "ceid": "SC:en"},
+    "KM": {"gl": "KM", "hl": "fr-KM", "ceid": "KM:fr"},
+    "NG": {"gl": "NG", "hl": "en-NG", "ceid": "NG:en"},
+    "GH": {"gl": "GH", "hl": "en-GH", "ceid": "GH:en"},
+    "CI": {"gl": "CI", "hl": "fr-CI", "ceid": "CI:fr"},
+    "SN": {"gl": "SN", "hl": "fr-SN", "ceid": "SN:fr"},
+    "ML": {"gl": "ML", "hl": "fr-ML", "ceid": "ML:fr"},
+    "BF": {"gl": "BF", "hl": "fr-BF", "ceid": "BF:fr"},
+    "NE": {"gl": "NE", "hl": "fr-NE", "ceid": "NE:fr"},
+    "GN": {"gl": "GN", "hl": "fr-GN", "ceid": "GN:fr"},
+    "LR": {"gl": "LR", "hl": "en-LR", "ceid": "LR:en"},
+    "SL": {"gl": "SL", "hl": "en-SL", "ceid": "SL:en"},
+    "TG": {"gl": "TG", "hl": "fr-TG", "ceid": "TG:fr"},
+    "BJ": {"gl": "BJ", "hl": "fr-BJ", "ceid": "BJ:fr"},
+    "GM": {"gl": "GM", "hl": "en-GM", "ceid": "GM:en"},
+    "GW": {"gl": "GW", "hl": "pt-GW", "ceid": "GW:pt"},
+    "CV": {"gl": "CV", "hl": "pt-CV", "ceid": "CV:pt"},
+    "MR": {"gl": "MR", "hl": "fr-MR", "ceid": "MR:fr"},
+    "EG": {"gl": "EG", "hl": "ar-EG", "ceid": "EG:ar"},
+    "MA": {"gl": "MA", "hl": "fr-MA", "ceid": "MA:fr"},
+    "DZ": {"gl": "DZ", "hl": "fr-DZ", "ceid": "DZ:fr"},
+    "TN": {"gl": "TN", "hl": "fr-TN", "ceid": "TN:fr"},
+    "LY": {"gl": "LY", "hl": "ar-LY", "ceid": "LY:ar"},
+    "CM": {"gl": "CM", "hl": "fr-CM", "ceid": "CM:fr"},
+    "TD": {"gl": "TD", "hl": "fr-TD", "ceid": "TD:fr"},
+    "CG": {"gl": "CG", "hl": "fr-CG", "ceid": "CG:fr"},
+    "CD": {"gl": "CD", "hl": "fr-CD", "ceid": "CD:fr"},
+    "GA": {"gl": "GA", "hl": "fr-GA", "ceid": "GA:fr"},
+    "GQ": {"gl": "GQ", "hl": "es-GQ", "ceid": "GQ:es"},
+    "CF": {"gl": "CF", "hl": "fr-CF", "ceid": "CF:fr"},
+    "ST": {"gl": "ST", "hl": "pt-ST", "ceid": "ST:pt"},
+    "US": {"gl": "US", "hl": "en-US", "ceid": "US:en"},
+    "GB": {"gl": "GB", "hl": "en-GB", "ceid": "GB:en"},
+    "IN": {"gl": "IN", "hl": "en-IN", "ceid": "IN:en"},
+    "AE": {"gl": "AE", "hl": "en-AE", "ceid": "AE:en"},
+    "SA": {"gl": "SA", "hl": "ar-SA", "ceid": "SA:ar"},
+    "FR": {"gl": "FR", "hl": "fr-FR", "ceid": "FR:fr"},
+    "DE": {"gl": "DE", "hl": "de-DE", "ceid": "DE:de"},
+    "BR": {"gl": "BR", "hl": "pt-BR", "ceid": "BR:pt"},
+    "CN": {"gl": "CN", "hl": "zh-CN", "ceid": "CN:zh"},
+    "JP": {"gl": "JP", "hl": "ja-JP", "ceid": "JP:ja"},
+}
+
+LANGUAGE_MAP = {
+    "en": "en", "all": "en",
+    "sw": "sw", "sheng": "sw",
+    "fr": "fr",
+}
+
+def _country_config(country: str):
+    code = (country or "KE").upper().strip()[:2] or "KE"
+    if code in COUNTRY_MAP:
+        return COUNTRY_MAP[code]
+    return {"gl": code, "hl": f"en-{code}", "ceid": f"{code}:en"}
+
+# --- GOOGLE NEWS RSS: real per-country, per-language. NOT saved to DB ---
+def fetch_google_news(query: str, limit: int = 15, country: str = "KE", language: str = "all"):
     out = []
     try:
-        q = urllib.parse.quote(f"{query} Kenya")
-        url = f"https://news.google.com/rss/search?q={q}&hl=en-KE&gl=KE&ceid=KE:en"
+        c = _country_config(country)
+        lang = LANGUAGE_MAP.get((language or "all").lower(), "en")
+        hl = f"{lang}-{c['gl']}" if lang in ("sw", "fr") else c["hl"]
+        ceid = f"{c['gl']}:{lang}" if lang in ("sw", "fr") else c["ceid"]
+        q = urllib.parse.quote(f"{query}")
+        url = f"https://news.google.com/rss/search?q={q}&hl={hl}&gl={c['gl']}&ceid={ceid}"
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 EvidLens"})
         with urllib.request.urlopen(req, timeout=10) as r:
             data = r.read()
@@ -97,9 +179,10 @@ def fetch_google_news(query: str, limit: int = 15):
                 "sector": "", "county": "", "product_or_topic": query,
                 "created_at": dt, "score": score, "sentiment_score": score,
                 "url": link, "link": link, "source_url": link,
+                "country": (country or "KE").upper(), "language": language or "all",
             })
     except Exception as e:
-        logger.warning(f"Google News RSS failed for '{query}': {e}")
+        logger.warning(f"Google News RSS failed for '{query}' {country} {language}: {e}")
     return out
 
 def _is_seed_row(f) -> bool:
@@ -126,7 +209,6 @@ def _normalize_feedback(f):
     if is_seed:
         author = "Community Post"
     src = _enum_val(getattr(f, "source", None)) or "manual"
-    # Display label: google -> Google News, manual -> Market Report
     platform = "Google News" if src == "google" else ("Market Report" if src in ("manual", "market_report") else src)
     return {
         "id": getattr(f, "id", None),
@@ -143,7 +225,7 @@ def _normalize_feedback(f):
         "source_url": getattr(f, "source_url", "") or "",
     }
 
-def get_combined_feedback(db: Session, sector: Optional[str], county: Optional[str], topic: str):
+def get_combined_feedback(db: Session, sector: Optional[str], county: Optional[str], topic: str, country: str = "KE", language: str = "all"):
     feedback = []
     try:
         stmt = select(ConsumerFeedback).order_by(desc(ConsumerFeedback.created_at)).limit(100)
@@ -163,7 +245,7 @@ def get_combined_feedback(db: Session, sector: Optional[str], county: Optional[s
         except Exception:
             pass
     q = (topic or sector or "Research").strip() or "Research"
-    news = fetch_google_news(q, limit=15)
+    news = fetch_google_news(q, limit=15, country=country, language=language)
     seen = {(x["text"] or "").lower().strip()[:120] for x in feedback}
     for n in news:
         k = (n["text"] or "").lower().strip()[:120]
@@ -179,6 +261,8 @@ class SentimentRequest(BaseModel):
     product_or_topic: Optional[str] = None
     product: Optional[str] = None
     text: Optional[str] = None
+    country: Optional[str] = "KE"
+    language: Optional[str] = "all"
     model_config = {"extra": "allow"}
 
 class SentimentResponse(BaseModel):
@@ -197,10 +281,22 @@ class SentimentResponse(BaseModel):
     model_config = {"extra": "allow"}
 
 @router.get("/", response_class=HTMLResponse)
-async def voice_page(request: Request, sector: Optional[str] = Query(None), county: Optional[str] = Query(None), q: Optional[str] = Query(None), current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+async def voice_page(request: Request, sector: Optional[str] = Query(None), county: Optional[str] = Query(None), q: Optional[str] = Query(None), country: str = Query("KE"), language: str = Query("all"), start: Optional[str] = Query(None), end: Optional[str] = Query(None), current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     topic = (q or sector or (current_user.sector if current_user and getattr(current_user, "sector", None) else "") or "Research")
     sector_filter = sector or (current_user.sector if current_user and getattr(current_user, "sector", None) else None)
-    feedback = get_combined_feedback(db, sector_filter, county, topic)
+    feedback = get_combined_feedback(db, sector_filter, county, topic, country=country, language=language)
+    if start:
+        try:
+            sd = datetime.fromisoformat(start)
+            feedback = [f for f in feedback if (f.get("created_at") or datetime.min) >= sd]
+        except Exception:
+            pass
+    if end:
+        try:
+            ed = datetime.fromisoformat(end)
+            feedback = [f for f in feedback if (f.get("created_at") or datetime.max) <= ed]
+        except Exception:
+            pass
     positive = len([x for x in feedback if x["sentiment"] == "POSITIVE"])
     neutral = len([x for x in feedback if x["sentiment"] == "NEUTRAL"])
     negative = len([x for x in feedback if x["sentiment"] == "NEGATIVE"])
@@ -209,18 +305,18 @@ async def voice_page(request: Request, sector: Optional[str] = Query(None), coun
     avg_score = round(sum(scored) / len(scored), 3) if scored else None
     top_likes = [x["text"] for x in feedback if x["sentiment"] == "POSITIVE"][:3]
     top_complaints = [x["text"] for x in feedback if x["sentiment"] == "NEGATIVE"][:3]
-    return templates.TemplateResponse("voice.html", {"request": request, "current_user": current_user, "user": current_user, "feedback": feedback, "posts": feedback, "items": feedback, "positive": positive, "neutral": neutral, "negative": negative, "positive_count": positive, "neutral_count": neutral, "negative_count": negative, "total_mentions": total, "total": total, "count": total, "avg_sentiment_score": avg_score, "sentiment_counts": {"positive": positive, "neutral": neutral, "negative": negative, "total": total}, "summary": {"positive": positive, "neutral": neutral, "negative": negative, "total": total, "avg_sentiment_score": avg_score}, "top_likes": top_likes, "top_complaints": top_complaints, "has_data": total > 0, "sector": sector_filter or "", "county": county or "", "query": topic, "topic": topic})
+    return templates.TemplateResponse("voice.html", {"request": request, "current_user": current_user, "user": current_user, "feedback": feedback, "posts": feedback, "items": feedback, "positive": positive, "neutral": neutral, "negative": negative, "positive_count": positive, "neutral_count": neutral, "negative_count": negative, "total_mentions": total, "total": total, "count": total, "avg_sentiment_score": avg_score, "sentiment_counts": {"positive": positive, "neutral": neutral, "negative": negative, "total": total}, "summary": {"positive": positive, "neutral": neutral, "negative": negative, "total": total, "avg_sentiment_score": avg_score}, "top_likes": top_likes, "top_complaints": top_complaints, "has_data": total > 0, "sector": sector_filter or "", "county": county or "", "query": topic, "topic": topic, "country": country, "language": language, "start": start or "", "end": end or ""})
 
 @router.get("/api/pulse")
-def pulse_api(q: str = "Research", sector: Optional[str] = None, county: Optional[str] = None, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    feedback = get_combined_feedback(db, sector, county, q)
+def pulse_api(q: str = "Research", sector: Optional[str] = None, county: Optional[str] = None, country: str = "KE", language: str = "all", db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    feedback = get_combined_feedback(db, sector, county, q, country=country, language=language)
     positive = len([x for x in feedback if x["sentiment"] == "POSITIVE"])
     neutral = len([x for x in feedback if x["sentiment"] == "NEUTRAL"])
     negative = len([x for x in feedback if x["sentiment"] == "NEGATIVE"])
     items = []
     for it in feedback:
-        items.append({"platform": it.get("platform", ""), "content": it.get("text", ""), "author": it.get("author", ""), "url": it.get("url", ""), "sentiment": it.get("sentiment", ""), "source": it.get("source", ""), "created_at": it.get("created_at").isoformat() if hasattr(it.get("created_at"), "isoformat") else str(it.get("created_at"))})
-    return {"query": q, "counts": {"positive": positive, "neutral": neutral, "negative": negative}, "total": len(feedback), "items": items}
+        items.append({"platform": it.get("platform", ""), "content": it.get("text", ""), "author": it.get("author", ""), "url": it.get("url", ""), "sentiment": it.get("sentiment", ""), "source": it.get("source", ""), "country": it.get("country", country), "language": it.get("language", language), "created_at": it.get("created_at").isoformat() if hasattr(it.get("created_at"), "isoformat") else str(it.get("created_at"))})
+    return {"query": q, "country": country, "language": language, "counts": {"positive": positive, "neutral": neutral, "negative": negative}, "total": len(feedback), "items": items}
 
 @router.post("/api/report")
 def report_mention(request: Request, content: str = Form(...), county: str = Form("Nyeri"), author: str = Form("Market reporter"), sector: str = Form(""), product_or_topic: str = Form("General"), db: Session = Depends(get_db), user: User = Depends(get_current_user)):
@@ -254,7 +350,7 @@ def analyze_consumer_sentiment(request: Request, req: SentimentRequest, db: Sess
         if req.text:
             sentiment, score = classify_lexicon(req.text)
             return SentimentResponse(sector=req.sector, county=req.county, product_or_topic=topic, sentiment=sentiment, score=score, avg_sentiment_score=score, positive=1 if sentiment == "POSITIVE" else 0, negative=1 if sentiment == "NEGATIVE" else 0, neutral=1 if sentiment == "NEUTRAL" else 0, total=1, total_mentions=1, summary={"positive": 1 if sentiment == "POSITIVE" else 0, "negative": 1 if sentiment == "NEGATIVE" else 0, "neutral": 1 if sentiment == "NEUTRAL" else 0, "total": 1})
-        feedback = get_combined_feedback(db, req.sector or None, req.county, topic or req.sector or "Research")
+        feedback = get_combined_feedback(db, req.sector or None, req.county, topic or req.sector or "Research", country=req.country or "KE", language=req.language or "all")
         positive = len([x for x in feedback if x["sentiment"] == "POSITIVE"])
         negative = len([x for x in feedback if x["sentiment"] == "NEGATIVE"])
         neutral = len([x for x in feedback if x["sentiment"] == "NEUTRAL"])
@@ -275,11 +371,11 @@ def get_feedback_by_sector(request: Request, sector: str, county: Optional[str] 
     return [_normalize_feedback(r) for r in results if not _is_seed_row(r)]
 
 @router.get("/summary/{sector}/{product}", dependencies=[Depends(require_module(module_number=2))])
-def get_summary(request: Request, sector: str, product: str, county: Optional[str] = Query(None), db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    feedback = get_combined_feedback(db, sector, county, product)
+def get_summary(request: Request, sector: str, product: str, county: Optional[str] = Query(None), country: str = Query("KE"), language: str = Query("all"), db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    feedback = get_combined_feedback(db, sector, county, product, country=country, language=language)
     if not feedback:
         raise HTTPException(status_code=404, detail="No summary found")
     pos = len([r for r in feedback if r["sentiment"] == "POSITIVE"])
     neg = len([r for r in feedback if r["sentiment"] == "NEGATIVE"])
     neu = len([r for r in feedback if r["sentiment"] == "NEUTRAL"])
-    return {"sector": sector, "product_or_topic": product, "county": county, "positive": pos, "negative": neg, "neutral": neu, "total": len(feedback)}
+    return {"sector": sector, "product_or_topic": product, "county": county, "country": country, "language": language, "positive": pos, "negative": neg, "neutral": neu, "total": len(feedback)}
