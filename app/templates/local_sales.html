@@ -4,19 +4,14 @@
 <div class="max-w-5xl mx-auto">
   <h1 class="text-2xl font-bold">Local Sales - Sell Anything in Kenya</h1>
   <p class="text-gray-500 text-sm mt-1">For any packed / finished product sold in Kenya. Coffee, tea, honey, dried fruit, soap, baskets, clothes, crafts. Not for bulk export. For export, use <a href="/market/export" class="text-blue-700 underline">Export Navigator</a>.</p>
+  <p id="ls-fee-source" class="text-xs text-gray-400 mt-1">Loading live Jumia fees...</p>
 
-  <!-- Generic calculator -->
   <div class="bg-white rounded-lg border p-4 mt-4">
     <h2 class="font-bold">1. Price Calculator - Any Product</h2>
     <div class="grid md:grid-cols-2 gap-2 mt-3">
       <input id="ls-product" placeholder="Product - e.g. Honey, Tea, Dried Mango, Soap" class="border rounded px-3 py-2 w-full">
-      <select id="ls-cat" class="border rounded px-3 py-2 w-full">
-        <option value="0.20" data-label="Grocery / Food">Grocery / Food - Jumia ~20% - e.g. Coffee, Tea, Honey</option>
-        <option value="0.15" data-label="Health / Beauty">Health / Beauty - Jumia ~15% - e.g. Soap, Oils</option>
-        <option value="0.20" data-label="Fashion">Fashion - Jumia ~20% - e.g. Clothes, Baskets, Crafts</option>
-        <option value="0.06" data-label="Electronics">Electronics - Jumia ~6% - e.g. Chargers, Accessories</option>
-        <option value="0.12" data-label="Home / Other">Home / Other - Jumia ~12%</option>
-      </select>
+      <!-- NO hardcoded options - loaded from /api/local-sales/fees -->
+      <select id="ls-cat" class="border rounded px-3 py-2 w-full"><option value="">Loading categories...</option></select>
       <input id="ls-cost" type="number" placeholder="Your cost per 1 pack / 1 piece - KES" class="border rounded px-3 py-2 w-full">
       <input id="ls-target" type="number" placeholder="Profit you want per pack - KES (e.g. 300)" class="border rounded px-3 py-2 w-full">
       <select id="ls-channel" class="border rounded px-3 py-2 w-full">
@@ -25,23 +20,32 @@
         <option value="whatsapp">WhatsApp / Instagram - 0% commission</option>
       </select>
       <select id="ls-size" class="border rounded px-3 py-2 w-full">
-        <option value="1">1 pack / 1 piece</option>
-        <option value="0.25">250g pack</option>
-        <option value="0.375">375g pack</option>
-        <option value="0.5">500g pack</option>
-        <option value="1">1kg pack</option>
+        <option value="1 pack / 1 piece">1 pack / 1 piece</option>
+        <option value="250g pack">250g pack</option>
+        <option value="375g pack">375g pack</option>
+        <option value="500g pack">500g pack</option>
+        <option value="1kg pack">1kg pack</option>
       </select>
     </div>
+
+    <div class="mt-3 bg-gray-50 border rounded p-3">
+      <label class="text-sm font-bold">Your real Jumia rate (optional, overrides table)</label>
+      <p class="text-xs text-gray-500">Check Jumia Vendor Center > Commission. If yours is different, type it here. Leave empty to use the table.</p>
+      <div class="flex gap-2 mt-2">
+        <input id="ls-custom-fee" type="number" step="0.01" min="0" max="100" placeholder="e.g. 15 for 15%" class="border rounded px-3 py-2 w-full">
+        <button onclick="document.getElementById('ls-custom-fee').value='';calcGeneric()" class="border px-3 py-2 rounded text-sm">Clear</button>
+      </div>
+    </div>
+
     <button onclick="calcGeneric()" class="bg-[#0A1F44] text-white px-4 py-2 rounded mt-3">Suggest Safe Price</button>
     <div id="ls-result" class="text-sm mt-3"></div>
   </div>
 
-  <!-- Channels - generic -->
   <div class="grid md:grid-cols-3 gap-4 mt-4">
     <div class="bg-white rounded-lg border p-4">
       <h3 class="font-bold">🛒 Jumia</h3>
-      <p class="text-sm text-gray-600 mt-1">Best for: Volume. Jumia brings buyers + delivers. You pay commission.</p>
-      <p class="text-sm mt-2">Commission depends on category - see calculator above. Grocery / Fashion ~20%, Electronics ~6%.</p>
+      <p class="text-sm text-gray-600 mt-1">Best for: Volume. Jumia brings buyers + delivers. You pay commission by category.</p>
+      <p class="text-sm mt-2">EvidLens is a calculator + guide only. It does not list, take payment, or deliver for you.</p>
       <a href="https://vendor.jumia.co.ke" target="_blank" class="inline-block mt-3 bg-[#0A1F44] text-white px-3 py-2 rounded text-sm">Open Jumia Seller Center</a>
     </div>
     <div class="bg-white rounded-lg border p-4">
@@ -71,31 +75,54 @@
   <p class="text-xs text-gray-400 mt-3">EvidLens is a guide + calculator only. You list on Jumia / Jiji yourself. EvidLens does not take payment or deliver.</p>
 </div>
 <script>
+let LS_FEES = [];
+async function loadFees(){
+  try{
+    const r = await fetch('/market/api/local-sales/fees');
+    const d = await r.json();
+    LS_FEES = d.categories || [];
+    document.getElementById('ls-fee-source').innerText = d.source || '';
+    const sel = document.getElementById('ls-cat');
+    sel.innerHTML = '';
+    LS_FEES.forEach(c => {
+      const o = document.createElement('option');
+      o.value = c.id;
+      o.innerText = c.label + ' - Jumia ' + Math.round(c.jumia*100) + '%';
+      sel.appendChild(o);
+    });
+  }catch(e){
+    document.getElementById('ls-fee-source').innerText = 'Could not load Jumia fees. Refresh page. Rates change - check Jumia Vendor Center.';
+  }
+}
+loadFees();
 function calcGeneric(){
   const product = (document.getElementById('ls-product').value||'Your product').trim() || 'Your product';
-  const cat = document.getElementById('ls-cat');
-  const catLabel = cat.options[cat.selectedIndex].text;
-  const jumiaFee = parseFloat(cat.value||0);
+  const catId = document.getElementById('ls-cat').value;
+  const cat = LS_FEES.find(c => c.id === catId) || LS_FEES[0];
+  if(!cat){ document.getElementById('ls-result').innerHTML='<p class="text-red-600">Fees still loading, wait 2 seconds and try again.</p>'; return; }
   const cost = parseFloat(document.getElementById('ls-cost').value||0);
   const target = parseFloat(document.getElementById('ls-target').value||0);
   const channel = document.getElementById('ls-channel').value;
   const size = document.getElementById('ls-size').value;
+  const custom = parseFloat(document.getElementById('ls-custom-fee').value||'');
   const el = document.getElementById('ls-result');
   if(!cost){ el.innerHTML='<p class="text-red-600">Enter your cost per pack.</p>'; return; }
+  let fee = cat[channel] || 0;
+  if(channel==='jumia' && !isNaN(custom) && custom>=0){ fee = custom/100; }
   const want = cost + target;
   let price, after, profit, note;
-  if(channel==='jumia'){
-    price = Math.ceil(want / (1 - jumiaFee) / 10) * 10;
-    after = price * (1 - jumiaFee);
+  if(fee > 0){
+    price = Math.ceil(want / (1 - fee) / 10) * 10;
+    after = price * (1 - fee);
     profit = after - cost;
-    note = 'On Jumia ('+catLabel+') Jumia takes ' + Math.round(jumiaFee*100) + '%.';
+    note = 'On ' + channel + ' (' + cat.label + ') fee is ' + Math.round(fee*100) + '%.' + (channel==='jumia' && !isNaN(custom) ? ' Using YOUR override rate.' : '');
   } else {
     price = Math.ceil(want / 10) * 10;
     after = price;
     profit = after - cost;
-    note = channel==='jiji' ? 'On Jiji - 0% commission, you keep full price.' : 'On WhatsApp - 0% commission, you keep full price.';
+    note = 'On ' + channel + ' - 0% commission, you keep full price.';
   }
-  el.innerHTML = '<p class="font-bold">'+product+' - Pack size: '+size+' kg / unit</p>'
+  el.innerHTML = '<p class="font-bold">'+product+' - Pack size: '+size+'</p>'
     + '<p>Sell at: <b>KES '+price+'</b> | After fees: <b>KES '+after.toFixed(0)+'</b> | Your profit: <b>KES '+profit.toFixed(0)+'</b></p>'
     + '<p class="text-gray-600">'+note+' List at KES '+price+' or higher, not lower.</p>';
 }
