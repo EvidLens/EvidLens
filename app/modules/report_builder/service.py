@@ -1,8 +1,10 @@
 import os
 import io
 import traceback
+import re as _re_intel
+from collections import Counter as _Counter_intel
 from datetime import datetime
-from datetime import timezone
+from datetime import timezone, timedelta
 from sqlmodel import Session
 from sqlmodel import select
 from sqlalchemy.orm import Session as OrmSession
@@ -53,6 +55,15 @@ try:
 except Exception as _e:
     print(f"Corporate ReportLab not loaded: {_e}")
     HAS_CORPORATE = False
+
+# --- EvidLens Report Design System - NEW, does NOT touch ReportLab PDF engine ---
+try:
+    from .products import REPORT_TYPES
+    from .demo import coffeeWeeklyDemo
+except Exception:
+    REPORT_TYPES = {}
+    coffeeWeeklyDemo = {}
+
 S3_BUCKET = os.getenv("S3_BUCKET", "")
 S3_REGION = os.getenv("S3_REGION", "eu-west-1")
 UTC = timezone.utc
@@ -1033,3 +1044,129 @@ def generate_market_report_excel(db=None, sector=None, country="Kenya", county=N
     except Exception:
         traceback.print_exc()
         raise
+
+# ============================================================================
+# EVIDLENS INTELLIGENCE REPORT ENGINE - HTML / Design System
+# For: GET /reports/view?type=market|executive|brand|competitive|policy|risk
+# Data: Consumer Pulse - Google News RSS + User Submitted Market Reports
+# Does NOT replace ReportLab PDF engine above.
+# PDF engine = /reports/generate -> file download
+# HTML engine = /reports/view -> browser view, Print / Save as PDF
+# ============================================================================
+def _intel_text(f):
+    return (f.get("text") or f.get("content") or "")
+def _intel_sent(f):
+    return (f.get("sentiment") or "").upper()
+def _intel_plat(f):
+    return (f.get("platform") or f.get("source") or "Market Report")
+def _intel_author(f):
+    a = f.get("author") or "Unknown"
+    return a.get("name") if isinstance(a, dict) else str(a)
+def _intel_date(f):
+    d = f.get("created_at")
+    if not d:
+        return ""
+    try:
+        if isinstance(d, str):
+            return d[:10]
+        return d.strftime("%d %b %Y")
+    except Exception:
+        return str(d)[:10]
+def build_report_from_feedback(feedback, q="Coffee", country="KE", language="all", report_type="market", period=""):
+    clean = []
+    for f in (feedback or []):
+        plat = _intel_plat(f).lower()
+        auth = _intel_author(f)
+        txt = _intel_text(f).lower()
+        if auth == "Kenya Consumer":
+            continue
+        if plat in ("facebook", "x", "twitter"):
+            continue
+        if "new supermarket opening in nyeri" in txt:
+            continue
+        if "milk prices up in nairobi" in txt:
+            continue
+        if "maize prices in nyeri are fair" in txt:
+            continue
+        clean.append(f)
+    total = len(clean)
+    pos = sum(1 for f in clean if _intel_sent(f) == "POSITIVE")
+    neg = sum(1 for f in clean if _intel_sent(f) == "NEGATIVE")
+    neu = sum(1 for f in clean if _intel_sent(f) == "NEUTRAL")
+    pos_pct = round(pos / total * 100) if total else 0
+    neu_pct = round(neu / total * 100) if total else 0
+    neg_pct = round(neg / total * 100) if total else 0
+    net = pos_pct - neg_pct
+    eat = (datetime.now(timezone.utc) + timedelta(hours=3)).strftime("%d %B %Y, %H:%M EAT")
+    cutoff = (datetime.now(timezone.utc) + timedelta(hours=3) - timedelta(minutes=30)).strftime("%d %B %Y, %H:%M EAT")
+    stop = {"the","and","for","with","that","this","from","your","you","are","was","were","has","have","will","they","their","said","says","about","after","before","into","over","under","kenya","kenyan"}
+    words = _Counter_intel()
+    for f in clean:
+        for w in _re_intel.findall(r"[a-z]{4,}", _intel_text(f).lower()):
+            if w not in stop and w != str(q).lower():
+                words[w] += 1
+    topics = [{"topic": w.title(), "mentions": c, "change": "n/a", "sentiment": "Mixed", "signal": "Growing" if c >= 3 else "Stable"} for w, c in words.most_common(6)]
+    meta = REPORT_TYPES.get(report_type, REPORT_TYPES.get("market", {})) if REPORT_TYPES else {}
+    if total == 0:
+        summary = f"No real mentions found for '{q}' in {country}. We show 0 when there is 0 - we never invent data."
+        assessment = "No assessment possible - insufficient evidence. Widen topic, country, or date range."
+    elif neg_pct > 50:
+        summary = f"Conversation about '{q}' in {country} is net negative: {neg}/{total} ({neg_pct}%) negative vs {pos} positive. Net sentiment {net:+d}pp."
+        assessment = "Treat as early warning. Verify negative mentions via source links before public response."
+    else:
+        summary = f"Conversation about '{q}' in {country}: {pos} positive ({pos_pct}%), {neu} neutral ({neu_pct}%), {neg} negative ({neg_pct}%). Net sentiment {net:+d}pp across {total} mentions."
+        assessment = "Use as baseline. Track same topic weekly for movement in sentiment and volume."
+    risks = []
+    if total >= 3 and neg_pct > 50:
+        risks.append({"name": "Negative sentiment spike", "likelihood": "High", "impact": "High", "priority": "Critical", "rationale": f"{neg_pct}% negative across {total} mentions."})
+    crisis_words = ["boycott", "scam", "poison", "outage", "fraud", "fake", "recall", "contaminated"]
+    all_text = " ".join([_intel_text(f) for f in clean]).lower()
+    for w in crisis_words:
+        if w in all_text:
+            risks.append({"name": f"Crisis keyword: {w}", "likelihood": "High", "impact": "High", "priority": "Critical", "rationale": f"Keyword '{w}' found in mentions."})
+    if not risks:
+        risks.append({"name": "No material risk signal in this period", "likelihood": "Low", "impact": "Low", "priority": "Low", "rationale": "No spike and no crisis keywords found."})
+    plat_counts = _Counter_intel([_intel_plat(f) for f in clean])
+    sov_total = sum(plat_counts.values()) or 1
+    share = [{"name": p, "value": round(c / sov_total * 100)} for p, c in plat_counts.most_common(4)] or [{"name": "No data", "value": 0}]
+    return {
+        "reportId": f"EL-{str(q)[:3].upper()}-{country}-" + datetime.now().strftime("%Y-%m-%d"),
+        "reportType": report_type,
+        "title": f"{str(q).title()} - {meta.get('label', 'Market Intelligence Report')}",
+        "subtitle": meta.get("desc", ""),
+        "geography": f"{country} | {q}",
+        "period": period or "All available data",
+        "generatedAt": eat,
+        "cutoff": cutoff,
+        "language": language,
+        "status": "LIVE - from Google News RSS + Market Reports",
+        "executiveSummary": summary,
+        "assessment": assessment,
+        "metrics": [
+            {"label": "Total mentions", "value": str(total), "delta": "", "trend": "neutral", "note": "Real mentions, fakes removed"},
+            {"label": "Net sentiment", "value": f"{net:+d}", "delta": "", "trend": "up" if net >= 0 else "down", "note": "Positive % minus Negative %"},
+            {"label": "Source categories", "value": str(len(plat_counts)), "delta": "", "trend": "neutral", "note": "Platforms that actually returned data"},
+            {"label": "Emerging topics", "value": str(len(topics)), "delta": "", "trend": "neutral", "note": "Top terms in headlines"},
+        ],
+        "sentiment": [{"name": "Positive", "value": pos_pct}, {"name": "Neutral", "value": neu_pct}, {"name": "Negative", "value": neg_pct}],
+        "shareOfVoice": share,
+        "topics": topics,
+        "findings": [{"title": t["topic"], "text": f"Mentioned in {t['mentions']} headline(s). See Evidence Register for source links.", "impact": "Commercial", "confidence": "Medium" if t["mentions"] >= 3 else "Low"} for t in topics[:3]] or [{"title": "No findings", "text": "Too few mentions to draw findings.", "impact": "None", "confidence": "Low"}],
+        "risks": risks,
+        "recommendations": [
+            {"action": "Verify top mentions via source links before acting.", "owner": "Research / Insights", "priority": "High", "horizon": "0-7 days"},
+            {"action": "Track same topic weekly and compare sentiment.", "owner": "Intelligence lead", "priority": "Medium", "horizon": "Ongoing"},
+        ],
+        "outlook": ["Monitor volume and sentiment next period.", "Confirm whether signals persist across sources.", "Do not treat online volume as survey data."],
+        "sources": sorted(list(plat_counts.keys())) or ["Google News / RSS", "User Submitted Market Reports"],
+        "methodology": "Collection from Google News RSS (gl=country, hl=language) + User Submitted Market Reports. Deduplication, fake/seed removal, lexicon sentiment (English + Swahili/Sheng), aggregation. No Facebook / X scraping. No LLM on every load.",
+        "quality": ["Source links and timestamps recorded where available.", "Fake/seed posts removed (Kenya Consumer, Facebook/X).", "If 0 mentions, we show 0 - never invent data.", "Gaps and restrictions disclosed."],
+        "limitations": "Online sources are not representative of wider population. Google News RSS returns top headlines, not all news. Lexicon sentiment can miss sarcasm/context. User reports are self-reported.",
+        "evidence": [{"date": _intel_date(f), "source": _intel_author(f), "platform": _intel_plat(f), "title": _intel_text(f)[:180], "url": f.get("url") or f.get("link") or "", "verification": "Verified Source: Google News RSS" if "Google" in _intel_plat(f) else "User Submitted"} for f in clean[:30]],
+    }
+def get_demo_report(report_type="market"):
+    d = dict(coffeeWeeklyDemo) if coffeeWeeklyDemo else {}
+    d["reportType"] = report_type
+    if REPORT_TYPES and report_type in REPORT_TYPES:
+        d["subtitle"] = REPORT_TYPES[report_type].get("desc", d.get("subtitle", ""))
+    return d
