@@ -45,7 +45,6 @@
 
                         <div class="col-md-6">
                             <small class="text-muted">Market Coverage</small>
-                            {# FIX: Competitor has no `market` field. Coverage = country + counties. #}
                             <p>{{ [competitor.country, (competitor.counties or [])|join(", ")]|select|join(" — ") or "Not specified" }}</p>
                         </div>
 
@@ -67,9 +66,11 @@
                         <div class="col-md-6">
                             <small class="text-muted">Market Share</small>
                             <p>
-                                {% if competitor.market_share_estimate is not none %}
+                                {# ONLY REAL THINGS: estimate = Not recorded. No [Estimate] badge. #}
+                                {% if competitor.market_share_estimate is not none and not competitor.is_market_share_estimated %}
                                     {{ competitor.market_share_estimate }}%
-                                    {% if competitor.is_market_share_estimated %}<span class="badge bg-warning text-dark">Estimate</span>{% endif %}
+                                    <span class="badge bg-success">Verified</span>
+                                    {% if competitor.market_share_source %}· {{ competitor.market_share_source }}{% endif %}
                                 {% else %}
                                     Not recorded
                                 {% endif %}
@@ -187,7 +188,6 @@ function renderList(elId, rows, emptyMsg, rowFn) {
 
 async function loadProfileTabs() {
     try {
-        // Products
         const pRes = await fetch("/api/competitive/products?competitor_id=" + COMPETITOR_ID);
         const products = pRes.ok ? await pRes.json() : [];
         renderList("products-list", products, "No products recorded for this competitor.", function (p) {
@@ -197,7 +197,6 @@ async function loadProfileTabs() {
                 + '</li>';
         });
 
-        // Activity / observations
         const oRes = await fetch("/api/competitive/observations?competitor_id=" + COMPETITOR_ID + "&limit=50");
         const obs = oRes.ok ? await oRes.json() : [];
         document.getElementById("observation_count").textContent = obs.length;
@@ -210,7 +209,6 @@ async function loadProfileTabs() {
                 + '</li>';
         });
 
-        // Pricing
         const prRes = await fetch("/api/competitive/pricing?competitor_id=" + COMPETITOR_ID + "&limit=50");
         const pricing = prRes.ok ? await prRes.json() : [];
         document.getElementById("pricing_count").textContent = pricing.length;
@@ -222,7 +220,6 @@ async function loadProfileTabs() {
                 + '</li>';
         });
 
-        // Strategy / threats
         const tRes = await fetch("/api/competitive/threats-opportunities?competitor_id=" + COMPETITOR_ID);
         const threats = tRes.ok ? await tRes.json() : [];
         const openThreats = threats.filter(function (t) { return t.item_type === "threat" && t.status !== "closed"; });
