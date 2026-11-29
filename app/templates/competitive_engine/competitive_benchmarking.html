@@ -1,0 +1,174 @@
+{% extends "competitive_engine/base.html" %}
+
+{% block title %}Competitive Benchmarking | EvidLens{% endblock %}
+
+{% block content %}
+
+<div class="container-fluid">
+
+    <h2>Competitive Benchmarking</h2>
+    <p class="text-muted mb-4">
+        Compare competitors across products, pricing, market presence and performance.
+    </p>
+
+    <div class="card shadow-sm border-0 mb-4">
+        <div class="card-header bg-white">
+            <h5>Benchmark Configuration</h5>
+        </div>
+
+        <div class="card-body">
+            <form id="benchmarkForm">
+                <div class="row g-3">
+
+                    <div class="col-md-4">
+                        <label class="form-label">Industry</label>
+                        <input type="text" id="industry" class="form-control" placeholder="e.g. FMCG">
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label">Country</label>
+                        <input type="text" id="country" class="form-control" placeholder="e.g. Kenya">
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label">Benchmark Category</label>
+                        <select id="benchmarkType" class="form-select">
+                            <option value="overall">Overall</option>
+                            <option value="pricing">Pricing</option>
+                            <option value="products">Products</option>
+                            <option value="digital">Digital Presence</option>
+                            <option value="operations">Operations</option>
+                        </select>
+                    </div>
+
+                    <div class="col-12">
+                        <button class="btn btn-primary" type="submit">
+                            Generate Benchmark
+                        </button>
+                    </div>
+
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-header bg-white">
+            <h5>Benchmark Results</h5>
+        </div>
+
+        <div class="card-body">
+            <div id="benchmarkResults">
+                <p class="text-muted">
+                    Configure your benchmark to view available comparative records.
+                </p>
+            </div>
+
+            <div class="table-responsive mt-3">
+                <table class="table table-bordered" id="benchmarkTable">
+                    <thead>
+                        <tr>
+                            <th>Competitor</th>
+                            <th>Products</th>
+                            <th>Observations</th>
+                            <th>Pricing Records</th>
+                            <th>Verified Market Share</th>
+                            <th>Market Coverage</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="alert alert-warning mt-4">
+        Benchmark shows only verified records. Blank = Not recorded, not zero.
+        Estimated market share is never shown. Do not compare competitors on fields where one side is Not recorded.
+    </div>
+
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.getElementById("benchmarkForm").addEventListener("submit", async function(e) {
+    e.preventDefault();
+
+    const industry = document.getElementById("industry").value.trim();
+    const country = document.getElementById("country").value.trim();
+    const benchmarkType = document.getElementById("benchmarkType").value;
+
+    const params = new URLSearchParams();
+    // FIX: API has no `market` field. Send country, not market.
+    // FIX: do not send empty params - empty string would filter out everything.
+    if (industry) params.append("industry", industry);
+    if (country) params.append("country", country);
+    if (benchmarkType) params.append("benchmark_type", benchmarkType);
+
+    const resultsEl = document.getElementById("benchmarkResults");
+    const tbody = document.querySelector("#benchmarkTable tbody");
+    tbody.innerHTML = "";
+
+    try {
+        const response = await fetch(
+            "/api/competitive/benchmark?" + params.toString()
+        );
+
+        if (!response.ok) throw new Error("Benchmark could not be generated");
+
+        const data = await response.json();
+
+        resultsEl.textContent = data.message || "Benchmark data retrieved.";
+
+        const competitors = data.competitors || [];
+
+        if (!competitors.length) {
+            tbody.innerHTML = '<tr><td colspan="6" class="text-center">No competitors found for this benchmark.</td></tr>';
+            return;
+        }
+
+        competitors.forEach(function (item) {
+            const row = document.createElement("tr");
+
+            const nameCell = document.createElement("td");
+            nameCell.textContent = item.name || "Unnamed";
+
+            // Counts are real counts: 0 means 0 records, not "unknown".
+            const productsCell = document.createElement("td");
+            productsCell.textContent = item.products ?? 0;
+
+            const obsCell = document.createElement("td");
+            obsCell.textContent = item.observations ?? 0;
+
+            const pricingCell = document.createElement("td");
+            pricingCell.textContent = item.pricing_records ?? 0;
+
+            // ONLY REAL THINGS: estimated market share = Not recorded.
+            // Service already nulls estimates, this is a second guard in the UI.
+            const shareCell = document.createElement("td");
+            if (item.market_share != null && item.market_share_is_estimate !== true && item.is_market_share_estimated !== true) {
+                shareCell.textContent = item.market_share + "%";
+                if (item.market_share_source) shareCell.textContent += " · " + item.market_share_source;
+            } else {
+                shareCell.textContent = "Not recorded";
+                shareCell.className = "text-muted";
+            }
+
+            const coverageCell = document.createElement("td");
+            const counties = Array.isArray(item.counties) ? item.counties.join(", ") : "";
+            coverageCell.textContent = [item.country, counties].filter(Boolean).join(" — ") || "Not specified";
+
+            [nameCell, productsCell, obsCell, pricingCell, shareCell, coverageCell]
+                .forEach(function (c) { row.appendChild(c); });
+
+            tbody.appendChild(row);
+        });
+
+    } catch (error) {
+        resultsEl.textContent = error.message;
+    }
+});
+</script>
+{% endblock %}
