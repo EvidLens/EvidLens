@@ -27,14 +27,10 @@
     @keyframes lensPulse{from{opacity:.3}to{opacity:1}}
     #lens-input{outline:none;resize:none;min-height:48px;max-height:120px;flex:1;border:1px solid #E2E8F0;border-radius:14px;padding:14px;font-size:14px;line-height:1.5;font-family:inherit}
     #lens-input:focus{border-color:#14B8A6}
-
-    /* VOICE BUTTONS */
     .lens-voice-btn{width:48px;height:48px;border-radius:12px;border:1px solid #E2E8F0;background:#fff;cursor:pointer;font-size:18px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
     .lens-voice-btn:hover{border-color:#14B8A6;background:#F0FAF9}
     .lens-voice-btn.listening{background:#FEE2E2;border-color:#EF4444;animation:lensPulse 1s infinite alternate}
-    .lens-voice-btn.active{background:#CCFBF1;border-color:#14B8A6}
     #lens-voice-status{font-size:11px;color:#0F766E;min-height:16px;margin-top:6px;padding:0 4px}
-
     .lens-header{padding:18px 22px;background:linear-gradient(115deg,#081B3A,#123B64);color:#fff;flex-shrink:0}
     .lens-header-top{display:flex;align-items:center;justify-content:space-between}
     .lens-header-left{display:flex;align-items:center;gap:12px}
@@ -87,7 +83,6 @@
           </div>
         </div>
         <div class="lens-header-actions">
-          <!-- VOICE OUTPUT TOGGLE -->
           <button id="lens-speak-toggle" type="button" title="Voice replies on/off" class="lens-icon-btn">🔊</button>
           <button id="lens-clear" type="button" title="Clear conversation" class="lens-icon-btn">↺</button>
         </div>
@@ -103,7 +98,7 @@
         <div style="padding:12px 0 16px">
           <div class="lens-welcome-kicker">Welcome to EvidLens</div>
           <h2 class="lens-welcome-title">Intelligence begins with a question.</h2>
-          <p class="lens-welcome-text">Explore markets, analyse opportunities, understand consumer behaviour and make better-informed decisions. Tap the mic and ask, or type below.</p>
+          <p class="lens-welcome-text">Explore markets, analyse opportunities, understand consumer behaviour and make better-informed decisions. Type, or tap 🎤 and speak in English or Kiswahili.</p>
         </div>
         <div class="lens-suggest-grid">
           <button class="lens-suggestion" data-prompt="Analyse the market opportunities in Kenya."><span>📊</span><span>Market opportunities</span></button>
@@ -115,7 +110,7 @@
         </div>
         <div class="lens-tip">
           <div class="lens-tip-title">Voice tip</div>
-          <p class="lens-tip-text">Tap 🎤 and speak in English or Swahili. Tap 🔊 in the header to make Lens read answers aloud. Say a county, sector or product for a focused answer.</p>
+          <p class="lens-tip-text">Tap 🎤 and speak naturally in English or Kiswahili. Tap 🔊 in the header to make Lens read answers aloud. Lens automatically replies in the language you use.</p>
         </div>
       </div>
     </main>
@@ -131,7 +126,6 @@
 
     <footer class="lens-footer">
       <form id="lens-form" class="lens-form">
-        <!-- VOICE INPUT -->
         <button id="lens-mic" type="button" class="lens-voice-btn" title="Speak - tap and talk" aria-label="Voice input">🎤</button>
         <textarea id="lens-input" rows="1" maxlength="5000" placeholder="Ask Lens anything - type or tap 🎤 to speak..."></textarea>
         <button id="lens-send" type="submit" class="lens-send" aria-label="Send message">↑</button>
@@ -164,17 +158,86 @@
   const voiceStatus = root.querySelector("#lens-voice-status");
   let history = [];
   let busy = false;
-  let voiceOn = false; // Lens reads answers aloud
+  let voiceOn = false;
   let listening = false;
   let recognition = null;
+  let currentLang = "sw-KE";
 
-  // --- VOICE OUTPUT: Lens speaks ---
+  // --- LANGUAGE DETECT - automatic, no dropdown, no user choice ---
+  function detectLanguage(text) {
+    const t = " " + String(text || "").toLowerCase().replace(/[^a-z ]/g, " ") + " ";
+    const kiswahili = [" sasa ", " poa ", " uko aje ", " niko ", " mambo ", " vipi ", " niaje ", " salama ", " habari ", " asante ", " sawa ", " fiti ", " karibu ", " twende ", " niambie ", " biashara ", " bei ", " pesa ", " sokoni ", " shilingi ", " mteja ", " wateja ", " duka ", " soko ", " unataka ", " nataka "];
+    return kiswahili.some(w => t.includes(w)) ? "sw-KE" : "en-KE";
+  }
+
+  // --- SMART GREETINGS: understands ANY wording, not just exact list ---
+  const GREETING_WORDS = [
+    "sasa", "poa", "mambo", "vipi", "niaje", "salama", "habari",
+    "hey", "hi", "hello", "hola", "yo", "sup", "morning", "asubuhi",
+    "mchana", "jioni", "karibu", "uko aje", "uko poa", "uko fiti",
+    "niko poa", "niko fiti", "how are you", "how are u", "whats up",
+    "what's up", "wassup", "good morning", "good afternoon", "good evening"
+  ];
+  const GREETING_REPLIES_SW = [
+    "Sasa! Poa sana. Uko aje leo?",
+    "Sasa! Niko poa. Na wewe je, uko aje?",
+    "Poa sana! Karibu sana. Unataka tuchunguze nini leo?",
+    "Mambo poa! Niko fiti. Wewe uko aje?",
+    "Niaje! Poa sana. Niambie, biashara gani unachunguza?",
+    "Sasa boss! Niko poa. Na wewe, uko fiti?",
+    "Habari njema! Karibu. Leo tunachunguza nini?",
+    "Poa! Furahi kuskia. Twende kazi - unataka kujua nini?"
+  ];
+  const GREETING_REPLIES_EN = [
+    "Hey! How are you doing today?",
+    "Hi! Karibu. What shall we explore?",
+    "Hello! Good to see you. What business idea are you looking at?",
+    "Hi there! Karibu sana. What do you want to investigate?"
+  ];
+  const THANKS_REPLIES = [
+    "Karibu sana! Kitu kingine?",
+    "Asante pia! Niko hapa kama unahitaji kitu kingine.",
+    "Karibu! Anytime. Swali lingine?",
+    "No worries! Twende - next ni nini?"
+  ];
+  const FAREWELL_REPLIES = [
+    "Sawa, baadaye! Karibu tena ukiwa na swali.",
+    "Baadaye! Uko poa, tutaonana.",
+    "Sawa, bye! Niko hapa ukirudi.",
+    "Bye! Karibu tena."
+  ];
+  function cleanText(text) {
+    return " " + String(text || "").toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim() + " ";
+  }
+  function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+  function getSmartReply(text) {
+    const t = cleanText(text);
+    const lang = detectLanguage(text);
+    const isSw = lang === "sw-KE";
+    if (t.includes(" asante ") || t.includes(" thanks ") || t.includes(" thank you ") || t.includes(" shukran ") || t.includes(" nimefurahi ")) {
+      return pick(THANKS_REPLIES);
+    }
+    if (t.includes(" bye ") || t.includes(" baadaye ") || t.includes(" later ") || t.includes(" naenda ") || t.includes(" see you ") || t.includes(" tutaonana ")) {
+      return pick(FAREWELL_REPLIES);
+    }
+    const isGreeting = GREETING_WORDS.some(w => t.includes(" " + w + " "));
+    if (isGreeting) {
+      const words = t.trim().split(" ").length;
+      if (words <= 6) {
+        return isSw ? pick(GREETING_REPLIES_SW) : pick(GREETING_REPLIES_EN);
+      }
+      return null;
+    }
+    return null;
+  }
+
+  // --- VOICE OUTPUT: Lens talks back ---
   function speak(text) {
     if (!voiceOn || !("speechSynthesis" in window)) return;
     try {
       window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(String(text).slice(0, 1000));
-      u.lang = "en-KE";
+      u.lang = currentLang;
       u.rate = 1;
       window.speechSynthesis.speak(u);
     } catch(e) {}
@@ -185,10 +248,10 @@
     speakToggle.textContent = voiceOn ? "🔊" : "🔇";
     voiceStatus.textContent = voiceOn ? "Voice replies ON - Lens will read answers aloud" : "Voice replies OFF";
     if (!voiceOn) { try { window.speechSynthesis.cancel(); } catch(e) {} }
-    if (voiceOn) speak("Voice replies on. Ask me anything.");
+    if (voiceOn) speak(currentLang === "sw-KE" ? "Sasa! Voice iko ON. Niambie unataka nini." : "Voice replies on. Ask me anything.");
   });
 
-  // --- VOICE INPUT: User speaks ---
+  // --- VOICE INPUT ---
   function setVoiceStatus(msg) { voiceStatus.textContent = msg || ""; }
   micBtn.addEventListener("click", () => {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -196,10 +259,10 @@
     if (listening && recognition) { recognition.stop(); return; }
     try {
       recognition = new SR();
-      recognition.lang = "en-KE";
+      recognition.lang = "sw-KE"; // auto: understands English + Kiswahili mix
       recognition.interimResults = true;
       recognition.continuous = false;
-      recognition.onstart = () => { listening = true; micBtn.classList.add("listening"); micBtn.textContent = "🔴"; setVoiceStatus("Listening... speak now"); };
+      recognition.onstart = () => { listening = true; micBtn.classList.add("listening"); micBtn.textContent = "🔴"; setVoiceStatus("Listening... speak now - English or Kiswahili"); };
       recognition.onresult = (e) => {
         let final = "";
         for (let i = 0; i < e.results.length; i++) { if (e.results[i].isFinal) final += e.results[i][0].transcript; }
@@ -239,7 +302,7 @@
     row.appendChild(bubble);
     messages.appendChild(row);
     scrollBottom();
-    if (sender !== "user") speak(text); // <-- voice output here
+    if (sender !== "user") speak(text);
   }
   function setBusy(value) {
     busy = value;
@@ -263,6 +326,16 @@
   async function sendMessage(message) {
     const msg = String(message || "").trim();
     if (!msg || busy) return;
+    currentLang = detectLanguage(msg);
+
+    const greet = getSmartReply(msg);
+    if (greet) {
+      addMessage(msg, "user");
+      input.value = ""; input.style.height = "48px";
+      setTimeout(() => addMessage(greet, "ai"), 400);
+      return;
+    }
+
     if (listening && recognition) { try { recognition.stop(); } catch(e) {} }
     addMessage(msg, "user");
     input.value = ""; input.style.height = "48px";
@@ -271,7 +344,19 @@
       const token = localStorage.getItem("token") || "";
       const headers = { "Content-Type": "application/json" };
       if (token) headers["Authorization"] = "Bearer " + token;
-      const response = await fetch("/api/chat", { method: "POST", headers, body: JSON.stringify({ message: msg, history: history.slice(-12), context: { application: "EvidLens", interface: "Lens Intelligence" } }) });
+      const response = await fetch("/api/chat", { method: "POST", headers, body: JSON.stringify({
+        message: msg,
+        history: history.slice(-12),
+        language: currentLang,
+        context: {
+          application: "EvidLens",
+          interface: "Lens Intelligence",
+          language: currentLang,
+          instruction: currentLang === "sw-KE"
+            ? "Reply in Kiswahili mixed with natural Kenyan conversational style, like a Kenyan would speak. Be warm, short, conversational. Do NOT reply in formal English. Do NOT repeat the same greeting. If user greets, greet back naturally first, then ask what business they want to explore."
+            : "Reply in the same language and tone as the user. If user is casual, be casual. Do NOT repeat the same canned greeting every time. Vary your replies."
+        }
+      }) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || data.detail || "Request failed");
       const reply = data.reply || data.response || data.answer || data.message;
