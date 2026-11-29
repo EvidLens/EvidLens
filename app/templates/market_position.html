@@ -1,0 +1,234 @@
+{% extends "competitive_engine/base.html" %}
+
+{% block title %}Market Position | EvidLens{% endblock %}
+
+{% block content %}
+
+<div class="container-fluid">
+
+    <h2>Market Positioning Intelligence</h2>
+    <p class="text-muted">
+        Understand competitive positioning, market gaps and strategic whitespace.
+    </p>
+
+    <div class="row g-3 mb-4">
+
+        <div class="col-md-6">
+            <div class="card shadow-sm border-0">
+                <div class="card-header bg-white">
+                    <h5>Positioning Matrix</h5>
+                </div>
+                <div class="card-body">
+                    <p class="text-muted">
+                        Scores are derived from recorded evidence (pricing, products, observations), normalised 0-100. They are comparative, not verified performance.
+                    </p>
+
+                    <div class="row mb-3">
+                        <div class="col-6">
+                            <label class="form-label">X-axis</label>
+                            <select class="form-select" id="xAxis">
+                                <option value="price">Price</option>
+                                <option value="quality">Quality</option>
+                                <option value="innovation">Innovation</option>
+                                <option value="coverage">Market Coverage</option>
+                            </select>
+                        </div>
+
+                        <div class="col-6">
+                            <label class="form-label">Y-axis</label>
+                            <select class="form-select" id="yAxis">
+                                <option value="quality">Quality</option>
+                                <option value="price">Price</option>
+                                <option value="innovation">Innovation</option>
+                                <option value="coverage">Market Coverage</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <button class="btn btn-primary" onclick="generatePositioning()">
+                        Generate Matrix
+                    </button>
+
+                    <canvas id="positioningChart" class="mt-4" height="280"></canvas>
+                    <div id="positioningLegend" class="mt-2 small text-muted"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-6">
+            <div class="card shadow-sm border-0 h-100">
+                <div class="card-header bg-white">
+                    <h5>Market Whitespace</h5>
+                </div>
+                <div class="card-body">
+                    <div id="whitespaceResults">
+                        <p class="text-muted">
+                            Generate the matrix to see whitespace.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-header bg-white">
+            <h5>Geographic Competitive Coverage</h5>
+        </div>
+
+        <div class="card-body">
+            <div class="row">
+                <div class="col-md-4">
+                    <label class="form-label">Country</label>
+                    <select class="form-select" id="country">
+                        <option value="Kenya">Kenya</option>
+                        <option value="Uganda">Uganda</option>
+                        <option value="Tanzania">Tanzania</option>
+                        <option value="Rwanda">Rwanda</option>
+                    </select>
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">County / Region</label>
+                    <input class="form-control" id="region" placeholder="e.g. Nairobi">
+                </div>
+
+                <div class="col-md-4 d-flex align-items-end">
+                    <button class="btn btn-outline-primary w-100"
+                            onclick="loadGeography()">
+                        Analyse Coverage
+                    </button>
+                </div>
+            </div>
+
+            <div id="geographyResults" class="mt-4"></div>
+        </div>
+    </div>
+
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let cachedCompetitors = [];
+let cachedScores = {};
+
+function norm(value, max) { return max > 0 ? Math.round((value / max) * 100) : 0; }
+
+async function fetchJSON(url) {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(url + " failed");
+    return r.json();
+}
+
+async function loadPositioningData() {
+    const [competitors, products, observations, pricing] = await Promise.all([
+        fetchJSON("/api/competitive/competitors?limit=100"),
+        fetchJSON("/api/competitive/products?limit=100"),
+        fetchJSON("/api/competitive/observations?limit=100"),
+        fetchJSON("/api/competitive/pricing?limit=100"),
+    ]);
+    const list = Array.isArray(competitors) ? competitors : competitors.items || [];
+    cachedCompetitors = list;
+    const byId = (rows, key) => { const m = {}; (Array.isArray(rows) ? rows : []).forEach(r => { m[r[key]] = (m[r[key]] || []).push(r), m[r[key]]; }); return m; };
+    const prodBy = byId(products, "competitor_id");
+    const obsBy = byId(observations, "competitor_id");
+    const priceBy = byId(pricing, "competitor_id");
+    const maxProd = Math.max(...list.map(c => (prodBy[c.id] || []).length), 1);
+    const maxObs = Math.max(...list.map(c => (obsBy[c.id] || []).length), 1);
+    const avgPrice = {};
+    list.forEach(c => {
+        const prices = (priceBy[c.id] || []).map(p => Number(p.price)).filter(n => !isNaN(n));
+        avgPrice[c.id] = prices.length ? prices.reduce((a, b) => a + b, 0) / prices.length : 0;
+    });
+    const maxPrice = Math.max(...Object.values(avgPrice), 1);
+    const maxCounties = Math.max(...list.map(c => (c.counties || []).length), 1);
+
+    list.forEach(c => {
+        const obs = obsBy[c.id] || [];
+        const innovation = obs.filter(o => ["product", "digital", "innovation"].includes((o.category || "").toLowerCase())).length;
+        const quality = obs.filter(o => ["product", "quality"].includes((o.category || "").toLowerCase())).length + (prodBy[c.id] || []).length;
+        cachedScores[c.id] = {
+            price: norm(avgPrice[c.id], maxPrice),
+            quality: norm(quality, Math.max(...list.map(x => (obsBy[x.id] || []).filter(o => ["product", "quality"].includes((o.category || "").toLowerCase())).length + (prodBy[x.id] || []).length), 1)),
+            innovation: norm(innovation, Math.max(...list.map(x => (obsBy[x.id] || []).filter(o => ["product", "digital", "innovation"].includes((o.category || "").toLowerCase())).length), 1)),
+            coverage: norm((c.counties || []).length, maxCounties),
+        };
+    });
+    return list;
+}
+
+function drawScatter(points, xLabel, yLabel) {
+    const canvas = document.getElementById("positioningChart");
+    const ctx = canvas.getContext("2d");
+    const w = canvas.width = canvas.offsetWidth || 500;
+    const h = canvas.height = 280;
+    ctx.clearRect(0, 0, w, h);
+    const padL = 40, padB = 28, padT = 12, padR = 12;
+    const plotW = w - padL - padR, plotH = h - padT - padB;
+    ctx.strokeStyle = "#dee2e6";
+    ctx.strokeRect(padL, padT, plotW, plotH);
+    ctx.fillStyle = "#6c757d"; ctx.font = "12px system-ui"; ctx.textAlign = "center";
+    ctx.fillText(xLabel, padL + plotW / 2, h - 4);
+    ctx.save(); ctx.translate(12, padT + plotH / 2); ctx.rotate(-Math.PI / 2); ctx.fillText(yLabel, 0, 0); ctx.restore();
+    const colors = ["#0d6efd", "#198754", "#dc3545", "#fd7e14", "#6f42c1", "#20c997"];
+    points.forEach((p, i) => {
+        const x = padL + (p.x / 100) * plotW;
+        const y = padT + plotH - (p.y / 100) * plotH;
+        ctx.fillStyle = colors[i % colors.length];
+        ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#212529"; ctx.textAlign = "left";
+        ctx.fillText(p.name, Math.min(x + 9, w - 80), Math.max(y - 6, 12));
+    });
+    document.getElementById("positioningLegend").textContent =
+        points.map(p => `${p.name}: ${xLabel}=${p.x}, ${yLabel}=${p.y}`).join(" · ") || "No competitors.";
+}
+
+async function generatePositioning() {
+    const xAxis = document.getElementById("xAxis").value;
+    const yAxis = document.getElementById("yAxis").value;
+    const box = document.getElementById("whitespaceResults");
+    try {
+        const list = await loadPositioningData();
+        if (!list.length) { box.textContent = "No competitors to position."; return; }
+        const points = list.map(c => ({ name: c.name || "Unnamed", x: cachedScores[c.id][xAxis] ?? 0, y: cachedScores[c.id][yAxis] ?? 0 }));
+        drawScatter(points, xAxis, yAxis);
+        // Whitespace: quadrants / axes with few or no competitors
+        const lowX = points.filter(p => p.x < 35).length;
+        const lowY = points.filter(p => p.y < 35).length;
+        const highBoth = points.filter(p => p.x >= 65 && p.y >= 65).length;
+        box.innerHTML = `
+            <p><strong>${lowX}</strong> competitor(s) score low on ${xAxis} - potential whitespace if you can differentiate there.</p>
+            <p><strong>${lowY}</strong> competitor(s) score low on ${yAxis}.</p>
+            <p><strong>${highBoth}</strong> competitor(s) are strong on both axes - hardest quadrant to enter.</p>
+            <p class="text-muted small">Scores are evidence counts / average price normalised 0-100, not verified performance.</p>`;
+    } catch (e) {
+        console.error(e);
+        box.textContent = "Could not generate positioning: " + e.message;
+    }
+}
+
+async function loadGeography() {
+    const country = document.getElementById("country").value;
+    const region = (document.getElementById("region").value || "").trim().toLowerCase();
+    const box = document.getElementById("geographyResults");
+    try {
+        const competitors = await fetchJSON("/api/competitive/competitors?limit=100");
+        const list = (Array.isArray(competitors) ? competitors : competitors.items || [])
+            .filter(c => !country || (c.country || "").toLowerCase() === country.toLowerCase())
+            .filter(c => !region || (c.counties || []).some(ct => ct.toLowerCase().includes(region)) || (c.headquarters || "").toLowerCase().includes(region));
+        if (!list.length) {
+            box.innerHTML = `<p class="text-muted">No competitors recorded for ${region ? region + ", " : ""}${country}.</p>`;
+            return;
+        }
+        box.innerHTML = `<p><strong>${list.length}</strong> competitor(s) cover ${region ? region + ", " : ""}${country}.</p><ul>` +
+            list.map(c => `<li>${c.name} - ${(c.counties || []).join(", ") || c.country || "—"} (${c.industry || "—"})</li>`).join("") + "</ul>";
+    } catch (e) {
+        console.error(e);
+        box.textContent = "Could not load geographic coverage: " + e.message;
+    }
+}
+</script>
+{% endblock %}
