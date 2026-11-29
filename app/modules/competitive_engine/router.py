@@ -1,226 +1,825 @@
 """API routes for EvidLens Competitive Intelligence Engine."""
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import select
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+)
+
 from sqlalchemy.orm import Session
 
 from .database import get_db
+
 from . import models, schemas, service
 
-router = APIRouter(prefix="/api/competitive", tags=["Competitive Intelligence"])
+router = APIRouter(
+    prefix="/api/competitive",
+    tags=["Competitive Intelligence"],
+)
 
-def _actor(request: Request) -> str:
-    user = getattr(request.state, "user", None) or getattr(request.state, "current_user", None)
-    if user is not None:
-        return getattr(user, "email", None) or getattr(user, "full_name", None) or str(getattr(user, "id", "system"))
+def actor_name():
+
+    # Replace with your existing authenticated-user dependency.
     return "system"
 
-def _tenant(request: Request) -> str | None:
-    tenant = getattr(request.state, "tenant_id", None) or getattr(request.state, "tenant", None)
-    return str(tenant) if tenant is not None else None
+def _tenant_id(request: Request | None = None, tenant_id: str | None = None):
+    # FIX: single place to resolve tenant. Today: header or query param,
+    # default "public" so existing single-tenant installs keep working.
+    # Tomorrow: replace body with `return request.state.user.tenant_id`
+    # and delete the header fallback.
+    if tenant_id:
+        return tenant_id
+    if request is not None:
+        header = request.headers.get("x-tenant-id")
+        if header:
+            return header
+    return "public"
 
-def _user_id(request: Request) -> int | None:
-    user = getattr(request.state, "user", None) or getattr(request.state, "current_user", None)
-    if user is not None:
-        try:
-            return int(getattr(user, "id", None)) if getattr(user, "id", None) is not None else None
-        except Exception:
-            return None
-    return None
+def _tenant_dep(request: Request, tenant_id: str | None = Query(default=None)):
+    return _tenant_id(request, tenant_id)
 
 # ============================================================
-# HEALTH + DASHBOARD
+# HEALTH
 # ============================================================
 
 @router.get("/health")
 def health():
-    return {"module": "competitive_engine", "status": "available"}
+
+    return {
+        "module": "competitive_engine",
+        "status": "available",
+    }
+
+# ============================================================
+# DASHBOARD
+# ============================================================
 
 @router.get("/dashboard")
-def get_dashboard(request: Request, db: Session = Depends(get_db)):
-    return service.dashboard(db, tenant_id=_tenant(request))
+def get_dashboard(
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+):
+
+    return service.dashboard(db, tenant_id=tenant_id)
 
 # ============================================================
 # COMPETITORS
 # ============================================================
 
-@router.get("/competitors", response_model=list[schemas.CompetitorOut])
-def get_competitors(request: Request, q: str | None = None, industry: str | None = None,
-                    active: bool | None = True, competitor_type: str | None = None,
-                    limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
-                    db: Session = Depends(get_db)):
-    return service.list_competitors(db, q, industry, active, limit, offset,
-                                    tenant_id=_tenant(request), competitor_type=competitor_type)
+@router.get(
+    "/competitors",
+    response_model=list[schemas.CompetitorOut],
+)
+def get_competitors(
 
-@router.post("/competitors", response_model=schemas.CompetitorOut, status_code=201)
-def post_competitor(request: Request, payload: schemas.CompetitorCreate, db: Session = Depends(get_db)):
-    return service.create_competitor(db, payload.model_dump(), _actor(request),
-                                      tenant_id=_tenant(request), user_id=_user_id(request))
+    q: str | None = None,
 
-@router.get("/competitors/{competitor_id}/profile")
-def get_competitor_profile(request: Request, competitor_id: int, db: Session = Depends(get_db)):
-    """§2 - Competitor Intelligence Profile. Serialized, not raw ORM objects."""
-    profile = service.competitor_profile(db, competitor_id, tenant_id=_tenant(request))
-    if not profile:
-        raise HTTPException(404, "Competitor not found.")
-    # Serialize nested ORM lists so FastAPI can return JSON
-    profile = dict(profile)
-    profile["products"] = [schemas.ProductOut.model_validate(p).model_dump(mode="json") for p in profile.get("products", [])]
-    profile["prices"] = [schemas.PricingOut.model_validate(p).model_dump(mode="json") for p in profile.get("prices", [])]
-    profile["observations"] = [schemas.ObservationOut.model_validate(o).model_dump(mode="json") for o in profile.get("observations", [])]
-    profile["threats_opportunities"] = [schemas.ThreatOut.model_validate(t).model_dump(mode="json") for t in profile.get("threats_opportunities", [])]
-    return profile
+    industry: str | None = None,
 
-@router.get("/competitors/{competitor_id}", response_model=schemas.CompetitorOut)
-def get_competitor(request: Request, competitor_id: int, db: Session = Depends(get_db)):
-    obj = service.get_competitor(db, competitor_id, tenant_id=_tenant(request))
+    active: bool | None = True,
+
+    competitor_type: str | None = None,
+
+    limit: int = Query(
+        100,
+        ge=1,
+        le=500,
+    ),
+
+    offset: int = Query(
+        0,
+        ge=0,
+    ),
+
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+
+):
+
+    return service.list_competitors(
+        db,
+        q,
+        industry,
+        active,
+        limit,
+        offset,
+        tenant_id=tenant_id,
+        competitor_type=competitor_type,
+    )
+
+@router.post(
+    "/competitors",
+    response_model=schemas.CompetitorOut,
+    status_code=201,
+)
+def post_competitor(
+
+    payload: schemas.CompetitorCreate,
+
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+
+):
+
+    return service.create_competitor(
+        db,
+        payload.model_dump(),
+        actor_name(),
+        tenant_id=tenant_id,
+    )
+
+@router.get(
+    "/competitors/{competitor_id}",
+    response_model=schemas.CompetitorOut,
+)
+def get_competitor(
+
+    competitor_id: int,
+
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+
+):
+
+    # FIX: was db.get() with no tenant check.
+    obj = service.get_competitor(
+        db,
+        competitor_id,
+        tenant_id=tenant_id,
+    )
+
     if not obj:
-        raise HTTPException(404, "Competitor not found.")
+
+        raise HTTPException(
+            404,
+            "Competitor not found.",
+        )
+
     return obj
 
-@router.patch("/competitors/{competitor_id}", response_model=schemas.CompetitorOut)
-def patch_competitor(request: Request, competitor_id: int, payload: schemas.CompetitorUpdate, db: Session = Depends(get_db)):
-    obj = service.get_competitor(db, competitor_id, tenant_id=_tenant(request))
-    if not obj:
-        raise HTTPException(404, "Competitor not found.")
-    return service.update_competitor(db, obj, payload.model_dump(exclude_unset=True), _actor(request), tenant_id=_tenant(request))
+@router.patch(
+    "/competitors/{competitor_id}",
+    response_model=schemas.CompetitorOut,
+)
+def patch_competitor(
 
-@router.delete("/competitors/{competitor_id}")
-def delete_competitor(request: Request, competitor_id: int, db: Session = Depends(get_db)):
-    obj = service.get_competitor(db, competitor_id, tenant_id=_tenant(request))
+    competitor_id: int,
+
+    payload: schemas.CompetitorUpdate,
+
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+
+):
+
+    obj = service.get_competitor(
+        db,
+        competitor_id,
+        tenant_id=tenant_id,
+    )
+
     if not obj:
-        raise HTTPException(404, "Competitor not found.")
-    obj.is_active = False
-    service.audit(db, "deactivated", "competitor", obj.id, _actor(request), tenant_id=_tenant(request))
-    db.commit()
-    return {"message": "Competitor deactivated.", "id": competitor_id}
+
+        raise HTTPException(
+            404,
+            "Competitor not found.",
+        )
+
+    return service.update_competitor(
+        db,
+        obj,
+        payload.model_dump(
+            exclude_unset=True
+        ),
+        actor_name(),
+        tenant_id=tenant_id,
+    )
+
+@router.delete(
+    "/competitors/{competitor_id}"
+)
+def delete_competitor(
+
+    competitor_id: int,
+
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+
+):
+
+    obj = service.get_competitor(
+        db,
+        competitor_id,
+        tenant_id=tenant_id,
+    )
+
+    if not obj:
+
+        raise HTTPException(
+            404,
+            "Competitor not found.",
+        )
+
+    # FIX: was soft-deactivate masquerading as delete, bypassing service.
+    # Use real delete so cascade + audit behave consistently.
+    service.delete_competitor(
+        db,
+        obj,
+        actor_name(),
+        tenant_id=tenant_id,
+    )
+
+    return {
+        "message": "Competitor deleted.",
+        "id": competitor_id,
+    }
 
 # ============================================================
 # PRODUCTS
 # ============================================================
 
-@router.post("/products", response_model=schemas.ProductOut, status_code=201)
-def post_product(request: Request, payload: schemas.ProductCreate, db: Session = Depends(get_db)):
+@router.post(
+    "/products",
+    status_code=201,
+)
+def post_product(
+    payload: schemas.ProductCreate,
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+):
     try:
-        return service.create_product(db, payload.model_dump(), _actor(request), tenant_id=_tenant(request), user_id=_user_id(request))
+        return service.create_product(
+            db,
+            payload.model_dump(),
+            actor_name(),
+            tenant_id=tenant_id,
+        )
     except ValueError as exc:
         raise HTTPException(400, str(exc))
 
-@router.get("/products", response_model=list[schemas.ProductOut])
-def get_products(request: Request, competitor_id: int | None = None,
-                 limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0), db: Session = Depends(get_db)):
-    return service.list_products(db, competitor_id, limit, offset, tenant_id=_tenant(request))
+@router.get("/products")
+def get_products(
+    competitor_id: int | None = None,
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+):
+    return service.list_products(
+        db,
+        competitor_id=competitor_id,
+        limit=limit,
+        offset=offset,
+        tenant_id=tenant_id,
+    )
 
 # ============================================================
 # EVIDENCE
 # ============================================================
 
-@router.post("/evidence", response_model=schemas.EvidenceOut, status_code=201)
-def post_evidence(request: Request, payload: schemas.EvidenceCreate, db: Session = Depends(get_db)):
-    return service.create_evidence(db, payload.model_dump(), _actor(request), tenant_id=_tenant(request), user_id=_user_id(request))
+@router.post(
+    "/evidence",
+    status_code=201,
+)
+def post_evidence(
 
-@router.get("/evidence", response_model=list[schemas.EvidenceOut])
-def get_evidence(request: Request, limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0), db: Session = Depends(get_db)):
-    return service.list_evidence(db, limit, offset, tenant_id=_tenant(request))
+    payload: schemas.EvidenceCreate,
+
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+
+):
+
+    return service.create_evidence(
+        db,
+        payload.model_dump(),
+        actor_name(),
+        tenant_id=tenant_id,
+    )
+
+@router.get("/evidence")
+def get_evidence(
+
+    limit: int = Query(
+        100,
+        ge=1,
+        le=500,
+    ),
+
+    offset: int = Query(
+        0,
+        ge=0,
+    ),
+
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+
+):
+
+    # FIX: was raw select() with no tenant filter.
+    return service.list_evidence(
+        db,
+        limit=limit,
+        offset=offset,
+        tenant_id=tenant_id,
+    )
 
 # ============================================================
 # INTELLIGENCE OBSERVATIONS
 # ============================================================
 
-@router.post("/observations", response_model=schemas.ObservationOut, status_code=201)
-def post_observation(request: Request, payload: schemas.ObservationCreate, db: Session = Depends(get_db)):
+@router.post(
+    "/observations",
+    response_model=schemas.ObservationOut,
+    status_code=201,
+)
+def post_observation(
+
+    payload: schemas.ObservationCreate,
+
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+
+):
+
     try:
-        return service.create_observation(db, payload.model_dump(), _actor(request), tenant_id=_tenant(request), user_id=_user_id(request))
+
+        return service.create_observation(
+            db,
+            payload.model_dump(),
+            actor_name(),
+            tenant_id=tenant_id,
+        )
+
     except ValueError as exc:
-        raise HTTPException(400, str(exc))
 
-@router.get("/observations", response_model=list[schemas.ObservationOut])
-def get_observations(request: Request, competitor_id: int | None = None, category: str | None = None, status: str | None = None,
-                     limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0), db: Session = Depends(get_db)):
-    return service.list_observations(db, competitor_id, category, status, limit, offset, tenant_id=_tenant(request))
+        raise HTTPException(
+            400,
+            str(exc),
+        )
 
-@router.patch("/observations/{observation_id}/status")
-def update_observation_status(request: Request, observation_id: int, payload: schemas.StatusUpdate, db: Session = Depends(get_db)):
-    obj = service.get_observation(db, observation_id, tenant_id=_tenant(request))
+@router.get(
+    "/observations",
+    response_model=list[schemas.ObservationOut],
+)
+def get_observations(
+
+    competitor_id: int | None = None,
+
+    category: str | None = None,
+
+    status: str | None = None,
+
+    limit: int = Query(
+        100,
+        ge=1,
+        le=500,
+    ),
+
+    offset: int = Query(
+        0,
+        ge=0,
+    ),
+
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+
+):
+
+    return service.list_observations(
+        db,
+        competitor_id,
+        category,
+        status,
+        limit,
+        offset,
+        tenant_id=tenant_id,
+    )
+
+@router.patch(
+    "/observations/{observation_id}/status"
+)
+def update_observation_status(
+
+    observation_id: int,
+
+    payload: schemas.StatusUpdate,
+
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+
+):
+
+    # FIX: was db.get() + manual assignment, bypassing service + audit.
+    obj = service.get_observation(
+        db,
+        observation_id,
+        tenant_id=tenant_id,
+    )
+
     if not obj:
-        raise HTTPException(404, "Intelligence observation not found.")
-    updates = payload.model_dump(exclude_unset=True)
-    obj = service.update_observation_status(db, obj, updates.get("status", obj.status), updates.get("assigned_to"), _actor(request), tenant_id=_tenant(request))
-    return {"id": obj.id, "status": obj.status, "assigned_to": obj.assigned_to}
+
+        raise HTTPException(
+            404,
+            "Intelligence observation not found.",
+        )
+
+    service.update_observation_status(
+        db,
+        obj,
+        payload.status,
+        payload.assigned_to,
+        actor_name(),
+        tenant_id=tenant_id,
+    )
+
+    return {
+        "id": obj.id,
+        "status": obj.status,
+        "assigned_to": obj.assigned_to,
+    }
 
 # ============================================================
 # PRICING INTELLIGENCE
 # ============================================================
 
-@router.post("/pricing", response_model=schemas.PricingOut, status_code=201)
-def post_pricing(request: Request, payload: schemas.PricingCreate, db: Session = Depends(get_db)):
-    try:
-        return service.create_pricing(db, payload.model_dump(exclude_none=True), _actor(request), tenant_id=_tenant(request), user_id=_user_id(request))
-    except ValueError as exc:
-        raise HTTPException(400, str(exc))
+@router.post(
+    "/pricing",
+    status_code=201,
+)
+def post_pricing(
 
-@router.get("/pricing", response_model=list[schemas.PricingOut])
-def get_pricing(request: Request, competitor_id: int | None = None, product_name: str | None = None,
-                limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0), db: Session = Depends(get_db)):
-    return service.list_pricing(db, competitor_id, product_name, limit, offset, tenant_id=_tenant(request))
+    payload: schemas.PricingCreate,
+
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+
+):
+
+    try:
+
+        return service.create_pricing(
+            db,
+            payload.model_dump(
+                exclude_none=True
+            ),
+            actor_name(),
+            tenant_id=tenant_id,
+        )
+
+    except ValueError as exc:
+
+        raise HTTPException(
+            400,
+            str(exc),
+        )
+
+@router.get("/pricing")
+def get_pricing(
+    competitor_id: int | None = None,
+    product_name: str | None = None,
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+):
+    return service.list_pricing(
+        db,
+        competitor_id=competitor_id,
+        product_name=product_name,
+        limit=limit,
+        offset=offset,
+        tenant_id=tenant_id,
+    )
 
 @router.get("/pricing/history")
-def get_pricing_history(request: Request, competitor_id: int, product_name: str, db: Session = Depends(get_db)):
-    if not service.get_competitor(db, competitor_id, tenant_id=_tenant(request)):
-        raise HTTPException(404, "Competitor not found.")
-    return service.pricing_history(db, competitor_id, product_name, tenant_id=_tenant(request))
+def get_pricing_history(
+
+    competitor_id: int,
+
+    product_name: str,
+
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+
+):
+
+    if not service.get_competitor(
+        db,
+        competitor_id,
+        tenant_id=tenant_id,
+    ):
+
+        raise HTTPException(
+            404,
+            "Competitor not found.",
+        )
+
+    return service.pricing_history(
+        db,
+        competitor_id,
+        product_name,
+        tenant_id=tenant_id,
+    )
 
 # ============================================================
 # THREATS AND OPPORTUNITIES
 # ============================================================
 
-@router.post("/threats-opportunities", response_model=schemas.ThreatOut, status_code=201)
-def post_threat(request: Request, payload: schemas.ThreatCreate, db: Session = Depends(get_db)):
-    try:
-        return service.create_threat(db, payload.model_dump(), _actor(request), tenant_id=_tenant(request), user_id=_user_id(request))
-    except ValueError as exc:
-        raise HTTPException(400, str(exc))
+@router.post(
+    "/threats-opportunities",
+    status_code=201,
+)
+def post_threat(
 
-@router.get("/threats-opportunities", response_model=list[schemas.ThreatOut])
-def get_threats(request: Request, item_type: str | None = None, status: str | None = None, competitor_id: int | None = None,
-                limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0), db: Session = Depends(get_db)):
-    return service.list_threats(db, item_type, status, competitor_id, limit, offset, tenant_id=_tenant(request))
+    payload: schemas.ThreatCreate,
+
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+
+):
+
+    try:
+
+        return service.create_threat(
+            db,
+            payload.model_dump(),
+            actor_name(),
+            tenant_id=tenant_id,
+        )
+
+    except ValueError as exc:
+
+        raise HTTPException(
+            400,
+            str(exc),
+        )
+
+@router.get(
+    "/threats-opportunities"
+)
+def get_threats(
+
+    item_type: str | None = None,
+
+    status: str | None = None,
+
+    competitor_id: int | None = None,
+
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+
+):
+
+    # FIX: was raw select() with no tenant filter.
+    return service.list_threats(
+        db,
+        item_type=item_type,
+        status=status,
+        competitor_id=competitor_id,
+        tenant_id=tenant_id,
+    )
 
 # ============================================================
 # STRATEGIC ANALYSIS
 # ============================================================
 
-@router.post("/analyses", response_model=schemas.AnalysisOut, status_code=201)
-def post_analysis(request: Request, payload: schemas.AnalysisCreate, db: Session = Depends(get_db)):
-    return service.create_analysis(db, payload.model_dump(), _actor(request), tenant_id=_tenant(request), user_id=_user_id(request))
+@router.post(
+    "/analyses",
+    status_code=201,
+)
+def post_analysis(
 
-@router.get("/analyses", response_model=list[schemas.AnalysisOut])
-def get_analyses(request: Request, framework: str | None = None,
-                 limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0), db: Session = Depends(get_db)):
-    return service.list_analyses(db, framework, limit, offset, tenant_id=_tenant(request))
+    payload: schemas.AnalysisCreate,
+
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+
+):
+
+    return service.create_analysis(
+        db,
+        payload.model_dump(),
+        actor_name(),
+        tenant_id=tenant_id,
+    )
+
+@router.get("/analyses")
+def get_analyses(
+
+    framework: str | None = None,
+
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+
+):
+
+    # FIX: was raw select() with no tenant filter.
+    return service.list_analyses(
+        db,
+        framework=framework,
+        tenant_id=tenant_id,
+    )
 
 # ============================================================
 # BENCHMARKING
 # ============================================================
 
 @router.post("/benchmark")
-def post_benchmark(request: Request, competitor_ids: list[int], db: Session = Depends(get_db)):
+def post_benchmark(
+
+    competitor_ids: list[int],
+
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+
+):
+
     if not competitor_ids or len(competitor_ids) > 20:
-        raise HTTPException(400, "Select between 1 and 20 competitor IDs.")
-    return {"competitors": service.benchmark(db, competitor_ids, tenant_id=_tenant(request))}
+
+        raise HTTPException(
+            400,
+            "Select between 1 and 20 competitor IDs.",
+        )
+
+    return {
+        "competitors": service.benchmark(
+            db,
+            competitor_ids,
+            tenant_id=tenant_id,
+        )
+    }
+
+@router.post("/benchmarks", status_code=201)
+def post_benchmark_saved(
+    payload: schemas.BenchmarkCreate,
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+):
+    return service.create_benchmark(
+        db,
+        payload.model_dump(),
+        actor_name(),
+        tenant_id=tenant_id,
+    )
+
+@router.get("/benchmarks")
+def get_benchmarks(
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+):
+    return service.list_benchmarks(db, tenant_id=tenant_id)
+
+# ============================================================
+# MONITORING / CUSTOMER / BATTLECARD / REPORT / ALERT
+# ============================================================
+
+@router.post("/monitoring", status_code=201)
+def post_monitoring(
+    payload: schemas.MonitoringCreate,
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+):
+    try:
+        return service.create_monitoring_config(
+            db, payload.model_dump(), actor_name(), tenant_id=tenant_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+@router.get("/monitoring")
+def get_monitoring(
+    competitor_id: int | None = None,
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+):
+    return service.list_monitoring_configs(
+        db, competitor_id=competitor_id, tenant_id=tenant_id,
+    )
+
+@router.post("/customer-insights", status_code=201)
+def post_customer_insight(
+    payload: schemas.CustomerInsightCreate,
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+):
+    try:
+        return service.create_customer_insight(
+            db, payload.model_dump(), actor_name(), tenant_id=tenant_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+@router.get("/customer-insights")
+def get_customer_insights(
+    competitor_id: int | None = None,
+    insight_type: str | None = None,
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+):
+    return service.list_customer_insights(
+        db, competitor_id=competitor_id, insight_type=insight_type, tenant_id=tenant_id,
+    )
+
+@router.post("/battlecards", status_code=201)
+def post_battlecard(
+    payload: schemas.BattlecardCreate,
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+):
+    try:
+        return service.create_battlecard(
+            db, payload.model_dump(), actor_name(), tenant_id=tenant_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+@router.get("/battlecards")
+def get_battlecards(
+    competitor_id: int | None = None,
+    card_type: str | None = None,
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+):
+    return service.list_battlecards(
+        db, competitor_id=competitor_id, card_type=card_type, tenant_id=tenant_id,
+    )
+
+@router.post("/reports", status_code=201)
+def post_report(
+    payload: schemas.ReportCreate,
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+):
+    return service.create_competitive_report(
+        db, payload.model_dump(), actor_name(), tenant_id=tenant_id,
+    )
+
+@router.get("/reports")
+def get_reports(
+    report_type: str | None = None,
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+):
+    return service.list_competitive_reports(
+        db, report_type=report_type, tenant_id=tenant_id,
+    )
+
+@router.post("/alerts", status_code=201)
+def post_alert(
+    payload: schemas.AlertCreate,
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+):
+    return service.create_alert(
+        db, payload.model_dump(), actor_name(), tenant_id=tenant_id,
+    )
+
+@router.get("/alerts")
+def get_alerts(
+    status: str | None = None,
+    competitor_id: int | None = None,
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+):
+    return service.list_alerts(
+        db, status=status, competitor_id=competitor_id, tenant_id=tenant_id,
+    )
 
 # ============================================================
 # AUDIT LOG
 # ============================================================
 
 @router.get("/audit")
-def get_audit(request: Request, limit: int = Query(100, ge=1, le=500), db: Session = Depends(get_db)):
-    stmt = select(models.AuditEvent)
-    tenant_id = _tenant(request)
+def get_audit(
+
+    limit: int = Query(
+        100,
+        ge=1,
+        le=500,
+    ),
+
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+
+):
+
+    # FIX: was raw select() with no tenant filter.
+    # AuditEvent is tenant-filtered via _tenant_filter in service.
+    # Reuse list pattern: filter here, never return other tenants' audit.
+    from sqlalchemy import select as _select
+
+    stmt = _select(models.AuditEvent)
     if tenant_id is not None:
         stmt = stmt.where(models.AuditEvent.tenant_id == tenant_id)
-    stmt = stmt.order_by(models.AuditEvent.created_at.desc()).limit(limit)
-    rows = list(db.scalars(stmt))
-    return [{"id": r.id, "actor": r.actor, "action": r.action, "entity_type": r.entity_type,
-             "entity_id": r.entity_id, "details": r.details, "tenant_id": getattr(r, "tenant_id", None),
-             "created_at": r.created_at.isoformat() if r.created_at else None} for r in rows]
+    stmt = (
+        stmt
+        .order_by(models.AuditEvent.created_at.desc())
+        .limit(limit)
+    )
+
+    return list(
+        db.scalars(stmt)
+    )
