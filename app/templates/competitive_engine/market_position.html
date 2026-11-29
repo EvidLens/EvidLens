@@ -1,0 +1,277 @@
+{% extends "competitive_engine/base.html" %}
+
+{% block title %}Market Position | EvidLens{% endblock %}
+
+{% block content %}
+
+<div class="container-fluid">
+
+    <h2>Market Positioning Intelligence</h2>
+    <p class="text-muted">
+        Understand competitive positioning, market gaps and strategic whitespace.
+    </p>
+
+    <div class="row g-3 mb-4">
+
+        <div class="col-md-6">
+            <div class="card shadow-sm border-0">
+                <div class="card-header bg-white">
+                    <h5>Positioning Matrix</h5>
+                </div>
+                <div class="card-body">
+                    <p class="text-muted">
+                        Only verified measures are plotted. Quality / Innovation have no verified source, so they are not plotted.
+                    </p>
+
+                    <div class="row mb-3">
+                        <div class="col-6">
+                            <label class="form-label">X-axis</label>
+                            <select class="form-select" id="xAxis">
+                                <option value="price">Price (avg verified pricing)</option>
+                                <option value="coverage">Market Coverage (counties)</option>
+                                <option value="products">Products</option>
+                                <option value="observations">Observations</option>
+                            </select>
+                        </div>
+
+                        <div class="col-6">
+                            <label class="form-label">Y-axis</label>
+                            <select class="form-select" id="yAxis">
+                                <option value="coverage">Market Coverage (counties)</option>
+                                <option value="price">Price (avg verified pricing)</option>
+                                <option value="products">Products</option>
+                                <option value="observations">Observations</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <button class="btn btn-primary" onclick="generatePositioning()">
+                        Generate Matrix
+                    </button>
+
+                    <div id="positioningMessage" class="mt-3"></div>
+                    <canvas id="positioningChart" class="mt-4" width="500" height="320" style="max-width:100%;border:1px solid #eee;"></canvas>
+                    <div id="positioningLegend" class="mt-2 small text-muted"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-6">
+            <div class="card shadow-sm border-0 h-100">
+                <div class="card-header bg-white">
+                    <h5>Market Whitespace</h5>
+                </div>
+                <div class="card-body">
+                    <div id="whitespaceResults">
+                        <p class="text-muted">
+                            Generate the matrix to see counties / segments with no verified competitor coverage.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-header bg-white">
+            <h5>Geographic Competitive Coverage</h5>
+        </div>
+
+        <div class="card-body">
+            <div class="row">
+                <div class="col-md-4">
+                    <label class="form-label">Country</label>
+                    <select class="form-select" id="country">
+                        <option value="Kenya">Kenya</option>
+                        <option value="Uganda">Uganda</option>
+                        <option value="Tanzania">Tanzania</option>
+                        <option value="Rwanda">Rwanda</option>
+                    </select>
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">County / Region</label>
+                    <input class="form-control" id="region" placeholder="e.g. Nyeri (blank = all counties)">
+                </div>
+
+                <div class="col-md-4 d-flex align-items-end">
+                    <button class="btn btn-outline-primary w-100"
+                            onclick="loadGeography()">
+                        Analyse Coverage
+                    </button>
+                </div>
+            </div>
+
+            <div id="geographyResults" class="mt-4"></div>
+        </div>
+    </div>
+
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let lastCompetitors = [];
+
+function esc(v) {
+    return String(v ?? "").replace(/[&<>"']/g, function (c) {
+        return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c];
+    });
+}
+
+// ONLY REAL THINGS: no invented Quality / Innovation scores.
+// Price = avg verified pricing record. Coverage = counties.length. Others = real counts.
+function axisValue(comp, axis, pricingByComp) {
+    if (axis === "coverage") return Array.isArray(comp.counties) ? comp.counties.length : 0;
+    if (axis === "products") return comp.products ?? 0;
+    if (axis === "observations") return comp.observations ?? 0;
+    if (axis === "price") {
+        const prices = pricingByComp[comp.id] || [];
+        if (!prices.length) return null; // Not recorded, not 0
+        const sum = prices.reduce(function (a, p) { return a + (Number(p.price) || 0); }, 0);
+        return sum / prices.length;
+    }
+    return null;
+}
+
+async function generatePositioning() {
+    const xAxis = document.getElementById("xAxis").value;
+    const yAxis = document.getElementById("yAxis").value;
+    const msg = document.getElementById("positioningMessage");
+    const legend = document.getElementById("positioningLegend");
+
+    try {
+        const bRes = await fetch("/api/competitive/benchmark");
+        if (!bRes.ok) throw new Error("Could not load benchmark data");
+        const bData = await bRes.json();
+        const competitors = bData.competitors || [];
+        lastCompetitors = competitors;
+
+        // Pricing for Price axis - verified records only
+        const pricingByComp = {};
+        const pRes = await fetch("/api/competitive/pricing?limit=500");
+        if (pRes.ok) {
+            const pricing = await pRes.json();
+            (Array.isArray(pricing) ? pricing : pricing.items || []).forEach(function (pr) {
+                if (!pricingByComp[pr.competitor_id]) pricingByComp[pr.competitor_id] = [];
+                pricingByComp[pr.competitor_id].push(pr);
+            });
+        }
+
+        // Only plot competitors with BOTH axes recorded. Never plot a guess.
+        const plotted = [];
+        const skipped = [];
+        competitors.forEach(function (c) {
+            const x = axisValue(c, xAxis, pricingByComp);
+            const y = axisValue(c, yAxis, pricingByComp);
+            if (x == null || y == null) skipped.push(c.name);
+            else plotted.push({ name: c.name, x: x, y: y });
+        });
+
+        if (!plotted.length) {
+            msg.className = "alert alert-warning mt-3";
+            msg.textContent = "No competitors have verified values for both axes. Nothing plotted - no scores were invented.";
+            return;
+        }
+
+        msg.className = "alert alert-info mt-3";
+        msg.textContent = "Plotted " + plotted.length + " competitor(s) with verified data for both axes."
+            + (skipped.length ? " Skipped (Not recorded): " + skipped.join(", ") : "");
+
+        // Draw scatter on canvas - no Chart.js dependency, no invented scaling
+        const canvas = document.getElementById("positioningChart");
+        const ctx = canvas.getContext("2d");
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        const pad = 40;
+        const xs = plotted.map(function (p) { return p.x; });
+        const ys = plotted.map(function (p) { return p.y; });
+        const minX = Math.min.apply(null, xs), maxX = Math.max.apply(null, xs);
+        const minY = Math.min.apply(null, ys), maxY = Math.max.apply(null, ys);
+        const scaleX = function (v) { return pad + (maxX === minX ? 0.5 : (v - minX) / (maxX - minX)) * (canvas.width - pad * 2); };
+        const scaleY = function (v) { return canvas.height - pad - (maxY === minY ? 0.5 : (v - minY) / (maxY - minY)) * (canvas.height - pad * 2); };
+
+        ctx.strokeStyle = "#ccc";
+        ctx.strokeRect(pad, pad, canvas.width - pad * 2, canvas.height - pad * 2);
+        ctx.fillStyle = "#666";
+        ctx.font = "12px sans-serif";
+        ctx.fillText(xAxis, canvas.width / 2 - 20, canvas.height - 8);
+        ctx.fillText(yAxis, 4, 16);
+
+        plotted.forEach(function (p) {
+            const px = scaleX(p.x), py = scaleY(p.y);
+            ctx.beginPath();
+            ctx.arc(px, py, 6, 0, 2 * Math.PI);
+            ctx.fillStyle = "#0d6efd";
+            ctx.fill();
+            ctx.fillStyle = "#000";
+            ctx.fillText(p.name + " (" + Math.round(p.x * 100) / 100 + ", " + Math.round(p.y * 100) / 100 + ")", px + 8, py - 8);
+        });
+
+        legend.innerHTML = plotted.map(function (p) { return esc(p.name) + ": " + xAxis + "=" + (Math.round(p.x * 100) / 100) + ", " + yAxis + "=" + (Math.round(p.y * 100) / 100); }).join("<br>");
+
+        // Whitespace: counties with 0 verified competitors in the loaded set
+        const covered = {};
+        competitors.forEach(function (c) {
+            (c.counties || []).forEach(function (ct) { covered[ct] = (covered[ct] || 0) + 1; });
+        });
+        const ws = document.getElementById("whitespaceResults");
+        if (Object.keys(covered).length === 0) {
+            ws.innerHTML = '<p class="text-muted">No county coverage recorded for any competitor. Whitespace cannot be calculated from missing data.</p>';
+        } else {
+            ws.innerHTML = '<p><strong>Verified coverage by county:</strong></p><ul>'
+                + Object.entries(covered).map(function (e) { return '<li>' + esc(e[0]) + ' — ' + e[1] + ' competitor(s)</li>'; }).join("")
+                + '</ul><p class="text-muted small">A county not listed has no verified coverage recorded. That is absence of data, not proof of whitespace - verify on the ground before acting.</p>';
+        }
+
+    } catch (e) {
+        msg.className = "alert alert-danger mt-3";
+        msg.textContent = e.message;
+    }
+}
+
+async function loadGeography() {
+    const country = document.getElementById("country").value;
+    const region = document.getElementById("region").value.trim();
+    const out = document.getElementById("geographyResults");
+
+    try {
+        const params = new URLSearchParams();
+        if (country) params.append("country", country);
+        const res = await fetch("/api/competitive/competitors?" + params.toString() + "&limit=500");
+        if (!res.ok) throw new Error("Could not load competitors");
+        const data = await res.json();
+        const list = Array.isArray(data) ? data : data.items || [];
+
+        // Filter by county in JS - API filters by country, not county
+        const filtered = region
+            ? list.filter(function (c) { return (c.counties || []).some(function (ct) { return ct.toLowerCase() === region.toLowerCase(); }); })
+            : list;
+
+        if (!filtered.length) {
+            out.innerHTML = '<p class="text-muted">No verified competitors recorded'
+                + (region ? ' in ' + esc(region) + ', ' + esc(country) : ' in ' + esc(country))
+                + '. Not recorded = no evidence, not zero competition.</p>';
+            return;
+        }
+
+        // Count per county from real data
+        const perCounty = {};
+        filtered.forEach(function (c) {
+            (c.counties || []).forEach(function (ct) { perCounty[ct] = (perCounty[ct] || 0) + 1; });
+        });
+
+        out.innerHTML = '<p><strong>' + filtered.length + ' competitor(s) with verified coverage'
+            + (region ? ' in ' + esc(region) : ' in ' + esc(country)) + '</strong></p>'
+            + '<ul>' + filtered.map(function (c) {
+                return '<li><strong>' + esc(c.name) + '</strong> — ' + esc((c.counties || []).join(", ") || "No counties recorded") + '</li>';
+            }).join("") + '</ul>'
+            + '<p class="text-muted small">Coverage by county: ' + Object.entries(perCounty).map(function (e) { return esc(e[0]) + ' (' + e[1] + ')'; }).join(", ") + '</p>';
+
+    } catch (e) {
+        out.innerHTML = '<p class="text-danger">' + esc(e.message) + '</p>';
+    }
+}
+</script>
+{% endblock %}
