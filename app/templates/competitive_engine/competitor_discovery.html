@@ -1,0 +1,232 @@
+{% extends "competitive_engine/base.html" %}
+
+{% block title %}Competitor Discovery | EvidLens{% endblock %}
+
+{% block content %}
+
+<div class="container-fluid">
+
+    <h2>Competitor Discovery</h2>
+    <p class="text-muted mb-4">
+        Identify, assess and register organisations operating in your target markets.
+    </p>
+
+    <div class="row g-3">
+
+        <div class="col-lg-7">
+            <div class="card shadow-sm border-0">
+                <div class="card-header bg-white">
+                    <h5>Register a Competitor</h5>
+                </div>
+
+                <div class="card-body">
+                    <form id="discoveryForm">
+
+                        <div class="mb-3">
+                            <label class="form-label">Company Name *</label>
+                            <input type="text" class="form-control"
+                                   id="name" required>
+                        </div>
+
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Industry</label>
+                                <input type="text" class="form-control"
+                                       id="industry" placeholder="e.g. FMCG">
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Subsector</label>
+                                <input type="text" class="form-control"
+                                       id="subsector" placeholder="e.g. Dairy">
+                            </div>
+                        </div>
+
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Competitor Type</label>
+                                <select class="form-select" id="competitor_type">
+                                    <option value="direct">Direct</option>
+                                    <option value="indirect">Indirect</option>
+                                    <option value="potential">Potential</option>
+                                    <option value="substitute">Substitute</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Headquarters</label>
+                                <input type="text" class="form-control"
+                                       id="headquarters">
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Website</label>
+                            <input type="url" class="form-control"
+                                   id="website" placeholder="https://example.com">
+                        </div>
+
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Country</label>
+                                <input type="text" class="form-control"
+                                       id="country" placeholder="e.g. Kenya">
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Counties (comma-separated)</label>
+                                <input type="text" class="form-control"
+                                       id="counties" placeholder="e.g. Nairobi, Nyeri, Kisumu">
+                            </div>
+                        </div>
+
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Revenue Range</label>
+                                <input type="text" class="form-control"
+                                       id="revenue_range" placeholder="e.g. KES 100M - 500M">
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Market Share (%) — Verified Only</label>
+                                <input type="number" class="form-control"
+                                       id="market_share_estimate" min="0" max="100" step="0.1"
+                                       placeholder="Leave blank if not verified">
+                                <div class="form-check mt-2">
+                                    <input class="form-check-input" type="checkbox"
+                                           id="is_market_share_verified">
+                                    <label class="form-check-label" for="is_market_share_verified">
+                                        Verified from a real source (not an estimate)
+                                    </label>
+                                </div>
+                                <input type="text" class="form-control mt-2"
+                                       id="market_share_source"
+                                       placeholder="Source, e.g. Company annual report 2025, p.12">
+                                <small class="text-muted">No source = no market share. Estimates are not saved.</small>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Company Description</label>
+                            <textarea class="form-control" id="description"
+                                      rows="4"></textarea>
+                        </div>
+
+                        <button type="submit" class="btn btn-primary">
+                            Register Competitor
+                        </button>
+
+                    </form>
+
+                    <div id="discoveryMessage" class="mt-3"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-5">
+            <div class="card shadow-sm border-0">
+                <div class="card-header bg-white">
+                    <h5>Discovery Intelligence</h5>
+                </div>
+                <div class="card-body">
+                    <h6>Suggested discovery channels</h6>
+                    <ul>
+                        <li>Industry and company directories</li>
+                        <li>Regulatory and company registries</li>
+                        <li>Trade associations</li>
+                        <li>Retail and distribution networks</li>
+                        <li>Customer research</li>
+                        <li>Industry publications</li>
+                        <li>Company websites and announcements</li>
+                    </ul>
+
+                    <div class="alert alert-info mt-3">
+                        Discovered organisations should be verified before
+                        being treated as confirmed competitors.
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.getElementById("discoveryForm").addEventListener("submit", async function(e) {
+    e.preventDefault();
+
+    const message = document.getElementById("discoveryMessage");
+
+    const val = function (id) {
+        const v = document.getElementById(id).value.trim();
+        return v === "" ? null : v;
+    };
+
+    const countiesRaw = val("counties");
+    const counties = countiesRaw
+        ? countiesRaw.split(",").map(function (c) { return c.trim(); }).filter(Boolean)
+        : [];
+
+    const shareRaw = val("market_share_estimate");
+    const verified = document.getElementById("is_market_share_verified").checked;
+    const source = val("market_share_source");
+
+    // ONLY REAL THINGS: no verified source = no market share saved.
+    // Estimates are discarded, not saved as "estimate".
+    let share = null;
+    let isEstimated = true;
+
+    if (shareRaw !== null) {
+        if (!verified || !source) {
+            message.className = "alert alert-danger mt-3";
+            message.textContent = "Market share not saved: tick 'Verified' and name the source, or leave market share blank. Estimates are not accepted.";
+            return;
+        }
+        share = parseFloat(shareRaw);
+        isEstimated = false;
+    }
+
+    const payload = {
+        name: val("name"),
+        industry: val("industry"),
+        subsector: val("subsector"),
+        competitor_type: document.getElementById("competitor_type").value,
+        headquarters: val("headquarters"),
+        website: val("website"),
+        country: val("country"),
+        counties: counties,
+        revenue_range: val("revenue_range"),
+        market_share_estimate: share,
+        is_market_share_estimated: isEstimated,
+        market_share_source: share === null ? null : source,
+        description: val("description"),
+        is_active: true,
+    };
+
+    try {
+        const response = await fetch("/api/competitive/competitors", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(payload)
+        });
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(result.detail || "Registration failed");
+        }
+
+        message.className = "alert alert-success mt-3";
+        message.textContent = "Competitor registered successfully.";
+
+        this.reset();
+        document.getElementById("competitor_type").value = "direct";
+        document.getElementById("is_market_share_verified").checked = false;
+
+    } catch (error) {
+        message.className = "alert alert-danger mt-3";
+        message.textContent = error.message;
+    }
+});
+</script>
+{% endblock %}
