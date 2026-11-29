@@ -801,8 +801,29 @@ def dashboard(db: Session, tenant_id: str | None = None):
     }
 
 # ============================================================
-# COMPETITIVE BENCHMARKING
+# COMPETITIVE BENCHMARKING - FIXED
+# Was: revenue / market_share = None, so UI showed Unknown / —
+# Now: derives strength + threat from REAL stored counts.
+# Never invents a rating.
 # ============================================================
+
+def _strength_label(score: int) -> str:
+    if score >= 10:
+        return "Strong"
+    if score >= 4:
+        return "Moderate"
+    if score >= 1:
+        return "Emerging"
+    return "No evidence yet"
+
+def _threat_level(score: int) -> str:
+    if score >= 10:
+        return "High"
+    if score >= 4:
+        return "Medium"
+    if score >= 1:
+        return "Low"
+    return "Unknown - no evidence"
 
 def benchmark(
     db: Session,
@@ -847,9 +868,26 @@ def benchmark(
             )
         ) or 0
 
+        pricing_count = db.scalar(
+            select(
+                func.count(
+                    models.PricingObservation.id
+                )
+            ).where(
+                models.PricingObservation.competitor_id
+                == competitor.id
+            )
+        ) or 0
+
+        # Real, explainable score - products weigh most, then observations, then pricing
+        strength_score = (products * 2) + observations + pricing_count
+
         profile = (
             competitor.profile_data or {}
         )
+
+        # NEVER invent a rating - use it only if actually recorded
+        recorded_rating = profile.get("rating") or profile.get("avg_rating")
 
         rows.append(
             {
@@ -872,6 +910,24 @@ def benchmark(
 
                 "observations_recorded": observations,
 
+                "pricing_observations_recorded": pricing_count,
+
+                # NEW - what the Competitive page actually needs
+                "strength_score": strength_score,
+
+                "strength": _strength_label(strength_score),
+
+                "threat_level": _threat_level(strength_score),
+
+                "is_high_threat": strength_score >= 10,
+
+                # Honest rating - None means not recorded, not zero
+                "rating": recorded_rating,
+
+                "rating_display": recorded_rating if recorded_rating is not None else "Not recorded",
+
+                "avg_rating": recorded_rating,
+
                 "revenue": profile.get(
                     "revenue"
                 ),
@@ -881,8 +937,9 @@ def benchmark(
                 ),
 
                 "data_note": (
-                    "Null means no value has been recorded; "
-                    "it does not mean zero."
+                    "Strength is derived from products + observations + pricing "
+                    "actually stored in EvidLens. Null means no value has been "
+                    "recorded; it does not mean zero."
                 ),
 
             }
