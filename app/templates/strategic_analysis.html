@@ -1,0 +1,237 @@
+{% extends "competitive_engine/base.html" %}
+
+{% block title %}Strategic Analysis | EvidLens{% endblock %}
+
+{% block content %}
+
+<div class="container-fluid">
+
+    <h2>Strategic Analysis</h2>
+    <p class="text-muted">
+        Apply established strategic frameworks to competitive intelligence.
+    </p>
+
+    <div class="row g-3 mb-4">
+
+        {% set frameworks = [
+            ('SWOT Analysis', 'Strengths, weaknesses, opportunities and threats.'),
+            ('PESTLE Analysis', 'Political, economic, social, technological, legal and environmental factors.'),
+            ('Porter’s Five Forces', 'Industry structure and competitive pressure.'),
+            ('BCG Matrix', 'Portfolio positioning and growth assessment.'),
+            ('Ansoff Matrix', 'Market and product growth strategies.'),
+            ('VRIO Analysis', 'Value, rarity, imitability and organisation.'),
+            ('Value Chain', 'Activities and sources of competitive advantage.'),
+            ('Scenario Analysis', 'Alternative future market conditions.'),
+            ('Strategic Group Mapping', 'Competitive clusters and strategic positioning.')
+        ] %}
+
+        {% for title, description in frameworks %}
+        <div class="col-md-4">
+            <div class="card shadow-sm border-0 h-100">
+                <div class="card-body">
+                    <h5>{{ title }}</h5>
+                    <p class="text-muted">{{ description }}</p>
+                    <button class="btn btn-sm btn-outline-primary"
+                            onclick="selectFramework('{{ title }}')">
+                        Open Framework
+                    </button>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-header bg-white">
+            <h5 id="frameworkTitle">Analysis Workspace</h5>
+        </div>
+
+        <div class="card-body">
+            <form id="analysisForm">
+
+                <input type="hidden" id="framework">
+
+                <div class="mb-3">
+                    <label class="form-label">Competitor (optional)</label>
+                    <select id="competitorId" class="form-select"><option value="">Organisation-wide / no single competitor</option></select>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Analysis Title</label>
+                    <input type="text" id="analysisTitle" class="form-control" required maxlength="255">
+                </div>
+
+                <div id="frameworkFields"></div>
+
+                <div class="mb-3">
+                    <label class="form-label">Analysis Findings</label>
+                    <textarea id="analysisContent" class="form-control"
+                              rows="7" required></textarea>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Strategic Implications</label>
+                    <textarea id="implications" class="form-control"
+                              rows="4"></textarea>
+                </div>
+
+                <button type="submit" class="btn btn-primary" id="saveBtn">
+                    Save Strategic Analysis
+                </button>
+
+            </form>
+
+            <div id="analysisMessage" class="mt-3"></div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0 mt-4">
+        <div class="card-header bg-white"><h5>Saved Analyses</h5></div>
+        <div class="card-body"><div id="savedList"><p class="text-muted">No saved analyses yet.</p></div></div>
+    </div>
+
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+const SECTIONS = {
+    "SWOT Analysis": ["Strengths", "Weaknesses", "Opportunities", "Threats"],
+    "PESTLE Analysis": ["Political", "Economic", "Social", "Technological", "Legal", "Environmental"],
+    "Porter’s Five Forces": ["Rivalry", "New Entrants", "Substitutes", "Buyer Power", "Supplier Power"],
+    "BCG Matrix": ["Stars", "Cash Cows", "Question Marks", "Dogs"],
+    "Ansoff Matrix": ["Market Penetration", "Product Development", "Market Development", "Diversification"],
+    "VRIO Analysis": ["Value", "Rarity", "Imitability", "Organisation"],
+    "Value Chain": ["Primary Activities", "Support Activities", "Sources of Advantage"],
+    "Scenario Analysis": ["Scenario 1", "Scenario 2", "Scenario 3"],
+    "Strategic Group Mapping": ["Group 1", "Group 2", "Whitespace / Gaps"],
+};
+const LOCAL_KEY = "evidlens_strategic_analyses";
+
+function getLocal() { try { return JSON.parse(localStorage.getItem(LOCAL_KEY) || "[]"); } catch { return []; } }
+function setLocal(list) { localStorage.setItem(LOCAL_KEY, JSON.stringify(list)); }
+
+function selectFramework(name) {
+    document.getElementById("framework").value = name;
+    document.getElementById("frameworkTitle").textContent = name + " Workspace";
+    document.getElementById("analysisTitle").value = name;
+    const box = document.getElementById("frameworkFields");
+    box.innerHTML = `<p class="text-muted small">Fill in each ${name} section. They are combined into Findings on save.</p>`;
+    (SECTIONS[name] || []).forEach(section => {
+        const div = document.createElement("div");
+        div.className = "mb-3";
+        div.innerHTML = `<label class="form-label">${section}</label><textarea class="form-control section-field" data-section="${section}" rows="2"></textarea>`;
+        box.appendChild(div);
+    });
+    window.scrollTo({ top: document.getElementById("analysisForm").offsetTop - 20, behavior: "smooth" });
+}
+
+async function loadCompetitors() {
+    try {
+        const r = await fetch("/api/competitive/competitors?limit=100");
+        if (!r.ok) return;
+        const data = await r.json();
+        const list = Array.isArray(data) ? data : data.items || [];
+        const sel = document.getElementById("competitorId");
+        list.forEach(c => { const o = document.createElement("option"); o.value = c.id; o.textContent = c.name; sel.appendChild(o); });
+    } catch (e) { console.error(e); }
+}
+
+function renderSaved() {
+    const list = getLocal();
+    const box = document.getElementById("savedList");
+    if (!list.length) { box.innerHTML = '<p class="text-muted">No saved analyses yet.</p>'; return; }
+    box.innerHTML = list.map((a, i) => `
+        <div class="border rounded p-3 mb-2">
+            <strong>${a.title}</strong> <span class="badge bg-secondary">${a.framework}</span>
+            <small class="text-muted">${new Date(a.created_at).toLocaleDateString()}</small>
+            <p class="mb-0 small">${(a.content || "").slice(0, 300)}</p>
+            ${a.implications ? `<p class="mb-0 small text-muted"><strong>Implications:</strong> ${a.implications.slice(0, 200)}</p>` : ""}
+            <button class="btn btn-sm btn-link text-danger p-0" onclick="deleteSaved(${i})">Delete</button>
+        </div>`).join("");
+}
+
+function deleteSaved(i) {
+    const list = getLocal();
+    list.splice(i, 1);
+    setLocal(list);
+    renderSaved();
+}
+
+document.getElementById("analysisForm").addEventListener("submit", async function(e) {
+    e.preventDefault();
+    const msg = document.getElementById("analysisMessage");
+    const btn = document.getElementById("saveBtn");
+    const framework = document.getElementById("framework").value.trim();
+    if (!framework) {
+        msg.className = "alert alert-danger mt-3";
+        msg.textContent = "Select a framework first (Open Framework on any card above).";
+        return;
+    }
+    btn.disabled = true;
+
+    // Combine structured section fields into content so nothing typed is lost
+    const sections = [...document.querySelectorAll(".section-field")].map(f => `## ${f.dataset.section}\n${f.value.trim()}`).filter(s => s.split("\n")[1]).join("\n\n");
+    const findings = document.getElementById("analysisContent").value.trim();
+    const content = [sections, findings].filter(Boolean).join("\n\n");
+
+    const payload = {
+        framework,
+        title: document.getElementById("analysisTitle").value.trim(),
+        content,
+        implications: document.getElementById("implications").value.trim() || null,
+        competitor_id: document.getElementById("competitorId").value ? Number(document.getElementById("competitorId").value) : null,
+    };
+
+    try {
+        const response = await fetch("/api/competitive/analyses", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(payload)
+        });
+
+        if (!response.ok) {
+            // FIX: Old code assumed POST /api/competitive/analyses exists and
+            // showed only "Unable to save analysis" on failure, losing the work.
+            // If the endpoint is not implemented (404/405), keep the analysis
+            // locally instead of discarding it; otherwise surface the real detail.
+            if (response.status === 404 || response.status === 405) {
+                const local = getLocal();
+                local.unshift({ ...payload, created_at: new Date().toISOString(), local_only: true });
+                setLocal(local);
+                renderSaved();
+                msg.className = "alert alert-warning mt-3";
+                msg.textContent = "Server endpoint not available - analysis saved in this browser. Ask backend to implement POST /api/competitive/analyses to persist it server-side.";
+                this.reset();
+                document.getElementById("frameworkFields").innerHTML = "";
+                return;
+            }
+            const result = await response.json().catch(() => ({}));
+            let detail = result.detail || "Unable to save analysis";
+            if (Array.isArray(detail)) detail = detail.map(d => `${(d.loc || []).join(".")}: ${d.msg}`).join("; ");
+            throw new Error(detail);
+        }
+
+        msg.className = "alert alert-success mt-3";
+        msg.textContent = "Strategic analysis saved successfully.";
+        const local = getLocal();
+        local.unshift({ ...payload, created_at: new Date().toISOString() });
+        setLocal(local);
+        renderSaved();
+        this.reset();
+        document.getElementById("frameworkFields").innerHTML = "";
+
+    } catch (error) {
+        msg.className = "alert alert-danger mt-3";
+        msg.textContent = error.message;
+    } finally {
+        btn.disabled = false;
+    }
+});
+
+loadCompetitors();
+renderSaved();
+</script>
+{% endblock %}
