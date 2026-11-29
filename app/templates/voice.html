@@ -232,12 +232,15 @@
     {% set _platform_label = p.platform if p.platform is defined and p.platform else (p.source if p.source is defined and p.source else 'Market Report') %}
     {% set _link = p.url if p.url is defined and p.url else (p.link if p.link is defined and p.link else (p.source_url if p.source_url is defined and p.source_url else '')) %}
     {% set _is_verified = 'google' in platform %}
+    {# --- FAKE / SEED FILTER: hide the 3 fake + all Facebook/X + all Kenya Consumer --- #}
+    {% set _author_l = (author | string | lower) %}
+    {% set _text_l = (text | string | lower) %}
+    {% set _is_fake = ('kenya consumer' in _author_l) or ('facebook' in platform) or (platform == 'x') or ('twitter' in platform) or ('new supermarket opening in nyeri' in _text_l) or ('milk prices up in nairobi' in _text_l) or ('maize prices in nyeri are fair' in _text_l) %}
+    {% if not _is_fake %}
     <div class="bg-white p-5 rounded-xl shadow-sm border">
       <div class="flex justify-between items-start mb-2">
         <div class="flex items-center gap-2">
           {% if 'google' in platform %}<span class="font-bold">📰</span>
-          {% elif 'youtube' in platform %}<span class="font-bold">▶</span>
-          {% elif 'reddit' in platform %}<span class="font-bold">💬</span>
           {% else %}<span class="text-gray-500 font-bold">📣</span>{% endif %}
           <b class="text-[#0A1F44]">{{ _platform_label | title }}</b>
           {% if _is_verified %}<span class="bg-green-100 text-green-700 text-xs px-1 rounded">Verified Source: Google News RSS</span>
@@ -253,6 +256,7 @@
         <span>{% if p.created_at is defined and p.created_at %}{% if p.created_at is string %}{{ p.created_at[:10] }}{% else %}{{ p.created_at.strftime('%b %d') }}{% endif %}{% else %}Today{% endif %}{% if _link %} - <a href="{{ _link }}" target="_blank" class="text-blue-700 underline">View source</a>{% endif %}</span>
       </div>
     </div>
+    {% endif %}
     {% else %}
     <div class="bg-white p-10 rounded-xl text-center text-gray-500">
       <p class="text-4xl mb-2">🔍</p>
@@ -265,7 +269,6 @@
 <script>
 function _filters(){
   const sp = new URLSearchParams(window.location.search);
-  // FIX: never return empty q - fallback to template query, then sector, then Research
   let q = (sp.get('q') || '').trim() || '{{ query or "" }}'.trim() || '{{ current_user.sector if current_user and current_user.sector else "" }}'.trim() || 'Research';
   q = q.trim() || 'Research';
   let country = (sp.get('country') || '').trim() || '{{ country or "KE" }}'.trim() || 'KE';
