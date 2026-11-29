@@ -67,6 +67,7 @@ from app.modules.consumer_voice.enterprise import router as pulse_enterprise_rou
 # FIXED: import ONLY send_weekly_pulse - do NOT import start_scheduler here (name clash + 2nd scheduler)
 # FIXED: do NOT call send_weekly_pulse() or start_scheduler() here
 from app.modules.consumer_voice.scheduled_reports import send_weekly_pulse
+from app.modules.risk_sentinel.router import router as risk_router
 UTC = timezone.utc
 scheduler = AsyncIOScheduler(
     timezone=getattr(
@@ -759,6 +760,7 @@ app.include_router(billing.router)
 app.include_router(data.router)
 app.include_router(meta.router)
 app.include_router(pulse_enterprise_router)
+app.include_router(risk_router)
 @app.get("/privacy", response_class=HTMLResponse)
 def privacy_page(request: Request):
     return templates.TemplateResponse(
