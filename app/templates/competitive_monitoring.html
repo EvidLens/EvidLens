@@ -1,0 +1,315 @@
+{% extends "competitive_engine/base.html" %}
+
+{% block title %}Competitive Monitoring | EvidLens{% endblock %}
+
+{% block content %}
+
+<div class="container-fluid">
+
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h2>Competitive Monitoring</h2>
+            <p class="text-muted">Track competitor developments and market movements.</p>
+        </div>
+
+        <button class="btn btn-primary" data-bs-toggle="modal"
+                data-bs-target="#observationModal">
+            + Record Development
+        </button>
+    </div>
+
+    <div id="monitoring-error" class="alert alert-danger d-none" role="alert"></div>
+
+    <div class="card shadow-sm border-0 mb-3">
+        <div class="card-body">
+            <div class="row g-2">
+                <div class="col-md-5">
+                    <select id="filterCompetitor" class="form-select"><option value="">All competitors</option></select>
+                </div>
+                <div class="col-md-4">
+                    <select id="filterCategory" class="form-select">
+                        <option value="">All categories</option>
+                        <option value="product">Product</option>
+                        <option value="pricing">Pricing</option>
+                        <option value="marketing">Marketing</option>
+                        <option value="expansion">Expansion</option>
+                        <option value="partnership">Partnership</option>
+                        <option value="leadership">Leadership</option>
+                        <option value="financial">Financial</option>
+                        <option value="regulatory">Regulatory</option>
+                        <option value="digital">Digital</option>
+                        <option value="other">Other</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <button class="btn btn-outline-primary w-100" onclick="loadMonitoring()">Filter</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-md-3">
+            <div class="card border-0 shadow-sm">
+                <div class="card-body">
+                    <small class="text-muted">Product Developments</small>
+                    <h3 id="product-count">—</h3>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-3">
+            <div class="card border-0 shadow-sm">
+                <div class="card-body">
+                    <small class="text-muted">Pricing Changes</small>
+                    <h3 id="pricing-count">—</h3>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-3">
+            <div class="card border-0 shadow-sm">
+                <div class="card-body">
+                    <small class="text-muted">Market Expansion</small>
+                    <h3 id="expansion-count">—</h3>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-3">
+            <div class="card border-0 shadow-sm">
+                <div class="card-body">
+                    <small class="text-muted">Other Developments</small>
+                    <h3 id="other-count">—</h3>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-header bg-white">
+            <h5>Competitive Intelligence Register</h5>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Competitor</th>
+                        <th>Development</th>
+                        <th>Category</th>
+                        <th>Evidence</th>
+                    </tr>
+                </thead>
+
+                <tbody id="monitoringTable">
+                    <tr>
+                        <td colspan="5" class="text-center">Loading records...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+</div>
+
+<div class="modal fade" id="observationModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+
+            <form id="observationForm">
+
+                <div class="modal-header">
+                    <h5 class="modal-title">Record Competitive Development</h5>
+                    <button type="button" class="btn-close"
+                            data-bs-dismiss="modal"></button>
+                </div>
+
+                <div class="modal-body">
+                    <div id="observation-error" class="alert alert-danger d-none" role="alert"></div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Competitor *</label>
+                        <select class="form-select" id="competitor_id" required>
+                            <option value="">Select competitor…</option>
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Development Title *</label>
+                        <input type="text" class="form-control"
+                               id="title" required maxlength="255">
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Category *</label>
+                        <select class="form-select" id="category" required>
+                            <option value="product">Product</option>
+                            <option value="pricing">Pricing</option>
+                            <option value="marketing">Marketing</option>
+                            <option value="expansion">Expansion</option>
+                            <option value="partnership">Partnership</option>
+                            <option value="leadership">Leadership</option>
+                            <option value="financial">Financial</option>
+                            <option value="regulatory">Regulatory</option>
+                            <option value="digital">Digital</option>
+                            <option value="other">Other</option>
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Description</label>
+                        <textarea class="form-control" id="description"
+                                  rows="4"></textarea>
+                    </div>
+
+                </div>
+
+                <div class="modal-footer">
+                    <button type="submit" class="btn btn-primary" id="saveBtn">
+                        Save Development
+                    </button>
+                </div>
+
+            </form>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let competitorNames = {};
+
+function fmtDate(v) {
+    if (!v) return "—";
+    const d = new Date(v);
+    return isNaN(d) ? String(v) : d.toLocaleDateString();
+}
+
+async function loadCompetitors() {
+    try {
+        const r = await fetch("/api/competitive/competitors?limit=100");
+        if (!r.ok) return;
+        const data = await r.json();
+        const list = Array.isArray(data) ? data : data.items || [];
+        list.forEach(c => { competitorNames[c.id] = c.name; });
+        const selects = [document.getElementById("competitor_id"), document.getElementById("filterCompetitor")];
+        selects.forEach(sel => {
+            list.forEach(c => {
+                const o = document.createElement("option");
+                o.value = c.id;
+                o.textContent = c.name;
+                sel.appendChild(o);
+            });
+        });
+    } catch (e) { console.error(e); }
+}
+
+async function loadMonitoring() {
+    try {
+        const competitorId = document.getElementById("filterCompetitor").value;
+        const category = document.getElementById("filterCategory").value;
+        const params = new URLSearchParams({ limit: 100 });
+        if (competitorId) params.append("competitor_id", competitorId);
+        if (category) params.append("category", category);
+        const response = await fetch("/api/competitive/observations?" + params.toString());
+        if (!response.ok) throw new Error("Unable to load observations");
+
+        const data = await response.json();
+        const records = Array.isArray(data) ? data : data.items || [];
+
+        // FIX: Summary cards were never updated - they stayed "—".
+        // Counts are computed from the loaded records.
+        const count = (cat) => records.filter(r => (r.category || "").toLowerCase() === cat).length;
+        const other = records.filter(r => !["product", "pricing", "expansion"].includes((r.category || "").toLowerCase())).length;
+        document.getElementById("product-count").textContent = count("product");
+        document.getElementById("pricing-count").textContent = count("pricing");
+        document.getElementById("expansion-count").textContent = count("expansion");
+        document.getElementById("other-count").textContent = other;
+
+        const table = document.getElementById("monitoringTable");
+        table.innerHTML = "";
+
+        records.forEach(item => {
+            const row = document.createElement("tr");
+
+            [
+                fmtDate(item.detected_at || item.created_at),
+                // FIX: Show competitor name, not raw ID. Old code showed "Competitor ID".
+                competitorNames[item.competitor_id] || `#${item.competitor_id || "—"}`,
+                item.title || "—",
+                item.category || "—",
+                item.source_id ? `Evidence #${item.source_id}` : "Not linked"
+            ].forEach(value => {
+                const cell = document.createElement("td");
+                cell.textContent = value;
+                row.appendChild(cell);
+            });
+
+            table.appendChild(row);
+        });
+
+        if (!records.length) {
+            table.innerHTML =
+                '<tr><td colspan="5" class="text-center">No developments recorded.</td></tr>';
+        }
+
+    } catch (error) {
+        console.error(error);
+        document.getElementById("monitoringTable").innerHTML =
+            '<tr><td colspan="5" class="text-danger text-center">Could not load records.</td></tr>';
+    }
+}
+
+document.getElementById("observationForm").addEventListener("submit", async function(e) {
+    e.preventDefault();
+    const btn = document.getElementById("saveBtn");
+    const errBox = document.getElementById("observation-error");
+    btn.disabled = true;
+    errBox.classList.add("d-none");
+
+    const payload = {
+        competitor_id: Number(document.getElementById("competitor_id").value),
+        title: document.getElementById("title").value.trim(),
+        category: document.getElementById("category").value,
+        description: document.getElementById("description").value.trim() || null,
+    };
+
+    try {
+        const response = await fetch("/api/competitive/observations", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(payload)
+        });
+
+        if (!response.ok) {
+            const result = await response.json().catch(() => ({}));
+            let detail = result.detail || "Unable to save development";
+            if (Array.isArray(detail)) detail = detail.map(d => `${(d.loc || []).join(".")}: ${d.msg}`).join("; ");
+            throw new Error(detail);
+        }
+
+        this.reset();
+        bootstrap.Modal.getInstance(
+            document.getElementById("observationModal")
+        ).hide();
+
+        loadMonitoring();
+
+    } catch (error) {
+        errBox.textContent = error.message;
+        errBox.classList.remove("d-none");
+    } finally {
+        btn.disabled = false;
+    }
+});
+
+document.getElementById("filterCompetitor").addEventListener("change", loadMonitoring);
+document.getElementById("filterCategory").addEventListener("change", loadMonitoring);
+
+loadCompetitors().then(loadMonitoring);
+</script>
+{% endblock %}
