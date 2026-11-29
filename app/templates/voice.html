@@ -349,14 +349,42 @@ function exportWhiteLabel(){
 }
 async function checkAlerts(){
   const f = _filters();
-  const r = await fetch('/voice/alerts/check?' + new URLSearchParams({q: f.q, country: f.country, language: f.language}).toString());
-  const d = await r.json();
-  document.getElementById('alert-msg').innerText = d.alerts && d.alerts.length ? d.alerts.join(' | ') : 'No alerts - no spike, no crisis keywords found.';
+  const el = document.getElementById('alert-msg');
+  el.innerText = 'Checking alerts for "' + f.q + '" (' + f.country + ')...';
+  el.style.color = '';
+  try{
+    const r = await fetch('/voice/alerts/check?' + new URLSearchParams({q: f.q, country: f.country, language: f.language}).toString());
+    const txt = await r.text();
+    console.log('Alerts check:', r.status, txt);
+    let d;
+    try{ d = JSON.parse(txt); } catch(e){ el.innerText = 'Alert check failed - server returned HTML, status: ' + r.status + ' - check Render logs'; el.style.color = 'red'; return; }
+    if(!r.ok){ el.innerText = 'Alert check failed: ' + (d.detail || d.error || r.status); el.style.color = 'red'; return; }
+    if(d.alerts && d.alerts.length){
+      el.innerText = '⚠️ ' + d.alerts.length + ' ALERT(S) - Total: ' + d.total + ' | Negative: ' + d.negative + ' (' + d.negative_pct + '%) | ' + d.alerts.join(' | ');
+      el.style.color = 'red';
+    } else {
+      el.innerText = '✅ No alerts - Total: ' + d.total + ' | Negative: ' + d.negative + ' (' + d.negative_pct + '%) - no spike, no crisis keywords found.';
+      el.style.color = 'green';
+    }
+    loadAlerts();
+  }catch(e){
+    el.innerText = 'Alert check error: ' + e.message;
+    el.style.color = 'red';
+  }
 }
 async function loadAlerts(){
-  const r = await fetch('/voice/alerts');
-  const d = await r.json();
-  document.getElementById('alert-list').innerHTML = (d.alerts || []).map(a => `<div><b>[${a.type}]</b> ${a.message}</div>`).join('') || 'No past alerts.';
+  const el = document.getElementById('alert-list');
+  el.innerHTML = 'Loading past alerts...';
+  try{
+    const r = await fetch('/voice/alerts');
+    const txt = await r.text();
+    let d;
+    try{ d = JSON.parse(txt); } catch(e){ el.innerHTML = 'Failed to load - server returned HTML, status: ' + r.status; return; }
+    if(!d.alerts || !d.alerts.length){ el.innerHTML = 'No past alerts yet. Click Check Alerts first - if it finds a spike / crisis keyword, it will save here.'; return; }
+    el.innerHTML = d.alerts.map(a => `<div><b>[${a.type}]</b> ${a.message} <span class="text-gray-400">- ${a.created_at || ''}</span></div>`).join('');
+  }catch(e){
+    el.innerHTML = 'Failed to load past alerts: ' + e.message;
+  }
 }
 async function addTeam(e){
   e.preventDefault();
