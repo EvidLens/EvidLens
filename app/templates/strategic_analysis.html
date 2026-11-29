@@ -32,7 +32,8 @@
                     <h5>{{ title }}</h5>
                     <p class="text-muted">{{ description }}</p>
                     <button class="btn btn-sm btn-outline-primary"
-                            onclick="selectFramework('{{ title }}')">
+                            data-framework="{{ title }}"
+                            onclick="selectFramework(this.dataset.framework)">
                         Open Framework
                     </button>
                 </div>
@@ -112,17 +113,35 @@ const LOCAL_KEY = "evidlens_strategic_analyses";
 
 function getLocal() { try { return JSON.parse(localStorage.getItem(LOCAL_KEY) || "[]"); } catch { return []; } }
 function setLocal(list) { localStorage.setItem(LOCAL_KEY, JSON.stringify(list)); }
+function asList(data) {
+    if (Array.isArray(data)) return data;
+    if (data && Array.isArray(data.items)) return data.items;
+    if (data && Array.isArray(data.results)) return data.results;
+    return [];
+}
 
 function selectFramework(name) {
     document.getElementById("framework").value = name;
     document.getElementById("frameworkTitle").textContent = name + " Workspace";
     document.getElementById("analysisTitle").value = name;
     const box = document.getElementById("frameworkFields");
-    box.innerHTML = `<p class="text-muted small">Fill in each ${name} section. They are combined into Findings on save.</p>`;
+    box.textContent = "";
+    const hint = document.createElement("p");
+    hint.className = "text-muted small";
+    hint.textContent = `Fill in each ${name} section. They are combined into Findings on save.`;
+    box.appendChild(hint);
     (SECTIONS[name] || []).forEach(section => {
         const div = document.createElement("div");
         div.className = "mb-3";
-        div.innerHTML = `<label class="form-label">${section}</label><textarea class="form-control section-field" data-section="${section}" rows="2"></textarea>`;
+        // FIX: old code built label with innerHTML - now DOM / textContent.
+        const label = document.createElement("label");
+        label.className = "form-label";
+        label.textContent = section;
+        const ta = document.createElement("textarea");
+        ta.className = "form-control section-field";
+        ta.dataset.section = section;
+        ta.rows = 2;
+        div.append(label, ta);
         box.appendChild(div);
     });
     window.scrollTo({ top: document.getElementById("analysisForm").offsetTop - 20, behavior: "smooth" });
@@ -133,31 +152,90 @@ async function loadCompetitors() {
         const r = await fetch("/api/competitive/competitors?limit=100");
         if (!r.ok) return;
         const data = await r.json();
-        const list = Array.isArray(data) ? data : data.items || [];
+        const list = asList(data);
         const sel = document.getElementById("competitorId");
+        while (sel.options.length > 1) sel.remove(1);
         list.forEach(c => { const o = document.createElement("option"); o.value = c.id; o.textContent = c.name; sel.appendChild(o); });
     } catch (e) { console.error(e); }
 }
 
-function renderSaved() {
-    const list = getLocal();
-    const box = document.getElementById("savedList");
-    if (!list.length) { box.innerHTML = '<p class="text-muted">No saved analyses yet.</p>'; return; }
-    box.innerHTML = list.map((a, i) => `
-        <div class="border rounded p-3 mb-2">
-            <strong>${a.title}</strong> <span class="badge bg-secondary">${a.framework}</span>
-            <small class="text-muted">${new Date(a.created_at).toLocaleDateString()}</small>
-            <p class="mb-0 small">${(a.content || "").slice(0, 300)}</p>
-            ${a.implications ? `<p class="mb-0 small text-muted"><strong>Implications:</strong> ${a.implications.slice(0, 200)}</p>` : ""}
-            <button class="btn btn-sm btn-link text-danger p-0" onclick="deleteSaved(${i})">Delete</button>
-        </div>`).join("");
+async function loadSaved() {
+    // FIX: old code only showed localStorage - server-saved analyses never appeared.
+    let serverList = [];
+    try {
+        const r = await fetch("/api/competitive/analyses?limit=100");
+        if (r.ok) serverList = asList(await r.json());
+    } catch (e) { /* server list optional */ }
+    const local = getLocal();
+    // Dedupe: same title + framework + created_at in both lists = one row
+    const seen = new Set(serverList.map(a => `${a.title}|${a.framework}|${a.created_at || ""}`));
+    const merged = [...serverList, ...local.filter(a => !seen.has(`${a.title}|${a.framework}|${a.created_at || ""}`))];
+    renderSaved(merged);
 }
 
-function deleteSaved(i) {
-    const list = getLocal();
-    list.splice(i, 1);
-    setLocal(list);
-    renderSaved();
+function renderSaved(list) {
+    const box = document.getElementById("savedList");
+    box.textContent = "";
+    if (!list.length) {
+        const p = document.createElement("p");
+        p.className = "text-muted";
+        p.textContent = "No saved analyses yet.";
+        box.appendChild(p);
+        return;
+    }
+    // FIX: old code used innerHTML with title/content/implications - XSS.
+    // Now DOM / textContent only.
+    list.forEach((a, i) => {
+        const div = document.createElement("div");
+        div.className = "border rounded p-3 mb-2";
+        const strong = document.createElement("strong");
+        strong.textContent = a.title || "Untitled";
+        const badge = document.createElement("span");
+        badge.className = "badge bg-secondary ms-2";
+        badge.textContent = a.framework || "";
+        const small = document.createElement("small");
+        small.className = "text-muted ms-2";
+        small.textContent = a.created_at ? new Date(a.created_at).toLocaleDateString() : "";
+        if (a.local_only) {
+            const localBadge = document.createElement("span");
+            localBadge.className = "badge bg-warning text-dark ms-2";
+            localBadge.textContent = "Browser only";
+            div.append(strong, badge, small, localBadge);
+        } else {
+            div.append(strong, badge, small);
+        }
+        const content = document.createElement("p");
+        content.className = "mb-0 small";
+        content.textContent = (a.content || "").slice(0, 300);
+        div.appendChild(content);
+        if (a.implications) {
+            const imp = document.createElement("p");
+            imp.className = "mb-0 small text-muted";
+            const b = document.createElement("strong");
+            b.textContent = "Implications: ";
+            imp.appendChild(b);
+            imp.appendChild(document.createTextNode(a.implications.slice(0, 200)));
+            div.appendChild(imp);
+        }
+        // Only local-only rows can be deleted locally; server rows need a DELETE endpoint.
+        if (a.local_only) {
+            const del = document.createElement("button");
+            del.className = "btn btn-sm btn-link text-danger p-0";
+            del.textContent = "Delete";
+            del.addEventListener("click", () => deleteSaved(i, list));
+            div.appendChild(del);
+        }
+        box.appendChild(div);
+    });
+}
+
+function deleteSaved(i, list) {
+    // Remove from localStorage by matching the merged-list entry
+    const target = list[i];
+    if (!target || !target.local_only) return;
+    const local = getLocal().filter(a => !(a.title === target.title && a.framework === target.framework && a.created_at === target.created_at));
+    setLocal(local);
+    loadSaved();
 }
 
 document.getElementById("analysisForm").addEventListener("submit", async function(e) {
@@ -201,11 +279,12 @@ document.getElementById("analysisForm").addEventListener("submit", async functio
                 const local = getLocal();
                 local.unshift({ ...payload, created_at: new Date().toISOString(), local_only: true });
                 setLocal(local);
-                renderSaved();
+                loadSaved();
                 msg.className = "alert alert-warning mt-3";
                 msg.textContent = "Server endpoint not available - analysis saved in this browser. Ask backend to implement POST /api/competitive/analyses to persist it server-side.";
                 this.reset();
                 document.getElementById("frameworkFields").innerHTML = "";
+                document.getElementById("frameworkTitle").textContent = "Analysis Workspace";
                 return;
             }
             const result = await response.json().catch(() => ({}));
@@ -216,12 +295,12 @@ document.getElementById("analysisForm").addEventListener("submit", async functio
 
         msg.className = "alert alert-success mt-3";
         msg.textContent = "Strategic analysis saved successfully.";
-        const local = getLocal();
-        local.unshift({ ...payload, created_at: new Date().toISOString() });
-        setLocal(local);
-        renderSaved();
+        // FIX: old code ALSO saved a local copy on server success - every
+        // analysis appeared twice. Now: server success = no local copy.
+        loadSaved();
         this.reset();
         document.getElementById("frameworkFields").innerHTML = "";
+        document.getElementById("frameworkTitle").textContent = "Analysis Workspace";
 
     } catch (error) {
         msg.className = "alert alert-danger mt-3";
@@ -232,6 +311,6 @@ document.getElementById("analysisForm").addEventListener("submit", async functio
 });
 
 loadCompetitors();
-renderSaved();
+loadSaved();
 </script>
 {% endblock %}
