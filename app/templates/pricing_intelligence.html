@@ -166,14 +166,23 @@ function fmtPrice(v, currency) {
     try { return new Intl.NumberFormat(undefined, { style: "currency", currency: currency || "KES" }).format(n); }
     catch { return `${n.toFixed(2)} ${currency || "KES"}`; }
 }
+function asList(data) {
+    if (Array.isArray(data)) return data;
+    if (data && Array.isArray(data.items)) return data.items;
+    if (data && Array.isArray(data.results)) return data.results;
+    return [];
+}
 
 async function loadCompetitors() {
     try {
         const r = await fetch("/api/competitive/competitors?limit=100");
         if (!r.ok) return;
         const data = await r.json();
-        const list = Array.isArray(data) ? data : data.items || [];
+        const list = asList(data);
         const sel = document.getElementById("priceCompetitor");
+        // FIX: old code appended without clearing - dropdown duplicated on every reload.
+        while (sel.options.length > 1) sel.remove(1);
+        competitorNames = {};
         list.forEach(c => {
             competitorNames[c.id] = c.name;
             const o = document.createElement("option");
@@ -189,11 +198,13 @@ async function loadPricing() {
         if (!response.ok) throw new Error("Pricing data unavailable");
 
         const data = await response.json();
-        const records = Array.isArray(data) ? data : data.items || [];
+        const records = asList(data);
+        // FIX: newest-first - old code showed oldest first, so new prices were buried.
+        records.sort((a, b) => new Date(b.observed_at || b.created_at || 0) - new Date(a.observed_at || a.created_at || 0));
 
         document.getElementById("price-record-count").textContent = records.length;
 
-        const products = new Set(records.map(x => x.product_name).filter(Boolean));
+        const products = new Set(records.map(x => (x.product_name || "").trim().toLowerCase()).filter(Boolean));
         // FIX: API has no `market` field - it has county + country.
         // Old code used x.market, so Markets Covered was always 0.
         const markets = new Set(records.map(x => [x.county, x.country].filter(Boolean).join(", ")).filter(Boolean));
@@ -208,7 +219,7 @@ async function loadPricing() {
             const row = document.createElement("tr");
 
             [
-                competitorNames[item.competitor_id] || `#${item.competitor_id ?? "—"}`,
+                competitorNames[item.competitor_id] || (item.competitor_id != null ? `Competitor #${item.competitor_id}` : "—"),
                 item.product_name,
                 fmtPrice(item.price, item.currency),
                 item.currency || "KES",
@@ -225,11 +236,14 @@ async function loadPricing() {
 
         if (!records.length) {
             tbody.innerHTML =
-                '<tr><td colspan="6" class="text-center">No pricing records found.</td></tr>';
+                '<tr><td colspan="6" class="text-center">No pricing records found. Click "+ Record Price" to add one.</td></tr>';
         }
 
     } catch (error) {
         console.error(error);
+        const errEl = document.getElementById("pricing-error");
+        errEl.textContent = "Could not load pricing data.";
+        errEl.classList.remove("d-none");
         document.getElementById("pricingTable").innerHTML =
             '<tr><td colspan="6" class="text-danger text-center">Could not load pricing data.</td></tr>';
     }
@@ -242,17 +256,43 @@ document.getElementById("pricingForm").addEventListener("submit", async function
     btn.disabled = true;
     errBox.classList.add("d-none");
 
+    const fail = (msg) => { errBox.textContent = msg; errBox.classList.remove("d-none"); btn.disabled = false; };
+
+    // FIX: old code sent Number("") = NaN for competitor, Number("") = 0 for price.
+    const competitorRaw = document.getElementById("priceCompetitor").value;
+    const productName = document.getElementById("productName").value.trim();
+    const priceRaw = document.getElementById("price").value;
+    const price = Number(priceRaw);
+    if (!competitorRaw) return fail("Please select a competitor.");
+    if (!productName) return fail("Please enter a product name.");
+    if (priceRaw === "" || isNaN(price) || price < 0) return fail("Please enter a valid price of 0 or more.");
+
+    const currency = (document.getElementById("currency").value || "KES").trim().toUpperCase();
+    // FIX: old code accepted "KE" / "KESS" / "123" - API expects 3-letter code.
+    if (!/^[A-Z]{3}$/.test(currency)) return fail("Currency must be a 3-letter code, e.g. KES.");
+
     // FIX: `market` is not an API field - split it into county / country.
+    // "Kenya" alone = country only. "Nairobi" alone = county + Kenya.
+    // "Nairobi, Kenya" = county + country. "Nairobi, Mombasa, Kenya" = first = county, last = country.
     const market = (document.getElementById("priceMarket").value || "").split(",").map(s => s.trim()).filter(Boolean);
+    let county = null, country = "Kenya";
+    if (market.length > 1) {
+        county = market[0];
+        country = market[market.length - 1];
+    } else if (market.length === 1) {
+        if (market[0].toLowerCase() === "kenya") { county = null; country = "Kenya"; }
+        else { county = market[0]; country = "Kenya"; }
+    }
+
     const payload = {
-        competitor_id: Number(document.getElementById("priceCompetitor").value),
-        product_name: document.getElementById("productName").value.trim(),
-        price: Number(document.getElementById("price").value),
-        currency: (document.getElementById("currency").value || "KES").trim().toUpperCase(),
+        competitor_id: Number(competitorRaw),
+        product_name: productName,
+        price: price,
+        currency: currency,
         pack_size: document.getElementById("packSize").value.trim() || null,
         channel: document.getElementById("channel").value,
-        county: market.length > 1 ? market[0] : (market[0] || null),
-        country: market.length > 1 ? market[market.length - 1] : "Kenya",
+        county: county,
+        country: country,
     };
 
     try {
@@ -271,7 +311,8 @@ document.getElementById("pricingForm").addEventListener("submit", async function
 
         this.reset();
         document.getElementById("currency").value = "KES";
-        bootstrap.Modal.getInstance(document.getElementById("pricingModal")).hide();
+        const modal = bootstrap.Modal.getInstance(document.getElementById("pricingModal"));
+        if (modal) modal.hide();
         loadPricing();
 
     } catch (error) {
