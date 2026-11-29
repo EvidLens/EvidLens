@@ -1,0 +1,229 @@
+{% extends "competitive_engine/base.html" %}
+
+{% block title %}Competitive Intelligence Dashboard | EvidLens{% endblock %}
+
+{% block content %}
+
+<div class="container-fluid">
+
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h2>Competitive Intelligence</h2>
+            <p class="text-muted">Executive overview of your competitive landscape.</p>
+        </div>
+
+        <div>
+            <button class="btn btn-outline-secondary" onclick="location.reload()">
+                <i class="bi bi-arrow-clockwise"></i> Refresh
+            </button>
+            <a href="/competitive/competitors" class="btn btn-primary">
+                + Add Competitor
+            </a>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-4">
+
+        {% set cards = [
+            ('Competitors Tracked', 'competitors_tracked', 'bi-buildings'),
+            ('With Evidence', 'competitors_with_evidence', 'bi-activity'),
+            ('Threats Open', 'threats_open', 'bi-exclamation-triangle'),
+            ('Opportunities Open', 'opportunities_open', 'bi-lightbulb')
+        ] %}
+
+        {% for label, key, icon in cards %}
+        <div class="col-xl-3 col-md-6">
+            <div class="card shadow-sm border-0 h-100">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between">
+                        <div>
+                            <p class="text-muted mb-1">{{ label }}</p>
+                            <h3 id="{{ key }}" class="fw-bold">—</h3>
+                        </div>
+                        <i class="bi {{ icon }} fs-2 text-primary"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+
+    </div>
+
+    <div class="row g-3">
+
+        <div class="col-lg-8">
+            <div class="card shadow-sm border-0">
+                <div class="card-header bg-white">
+                    <h5 class="mb-0">Competitive Activity</h5>
+                </div>
+                <div class="card-body">
+                    <canvas id="activityChart" height="110"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-4">
+            <div class="card shadow-sm border-0 h-100">
+                <div class="card-header bg-white">
+                    <h5 class="mb-0">Intelligence Snapshot</h5>
+                </div>
+                <div class="card-body">
+                    <div class="mb-3">
+                        <small class="text-muted">Developments (30 days)</small>
+                        <h4 id="developments_last_30_days">—</h4>
+                    </div>
+                    <hr>
+                    <div class="mb-3">
+                        <small class="text-muted">Pricing Records</small>
+                        <h4 id="pricing_observations">—</h4>
+                    </div>
+                    <hr>
+                    <div>
+                        <small class="text-muted">New Alerts</small>
+                        <h4 id="new_alerts">—</h4>
+                    </div>
+                    <hr>
+                    <div>
+                        <small class="text-muted" id="dashboard-note">Counts reflect records stored in EvidLens. They are not estimates of the external market.</small>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-12">
+            <div class="card shadow-sm border-0">
+                <div class="card-header bg-white d-flex justify-content-between">
+                    <h5 class="mb-0">Latest Competitive Developments</h5>
+                    <a href="/competitive/monitoring" class="text-decoration-none">View all</a>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0">
+                        <thead>
+                            <tr>
+                                <th>Competitor</th>
+                                <th>Development</th>
+                                <th>Category</th>
+                                <th>Date</th>
+                                <th>Source</th>
+                            </tr>
+                        </thead>
+                        <tbody id="recent-observations">
+                            <tr>
+                                <td colspan="5" class="text-center text-muted">
+                                    Loading intelligence...
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let activityChart = null;
+
+function setText(id, value) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = value ?? 0;
+}
+
+async function loadDashboard() {
+    try {
+        const response = await fetch("/api/competitive/dashboard");
+        if (!response.ok) throw new Error("Dashboard request failed");
+
+        const data = await response.json();
+
+        // FIX: use the keys service.dashboard() actually returns.
+        // Old template used total_competitors / open_threats / total_observations
+        // which do not exist, so every card fell through to 0 / —.
+        setText("competitors_tracked", data.competitors_tracked);
+        setText("competitors_with_evidence", data.competitors_with_evidence);
+        setText("threats_open", data.threats_open);
+        setText("opportunities_open", data.opportunities_open);
+        setText("developments_last_30_days", data.developments_last_30_days);
+        setText("pricing_observations", data.pricing_observations);
+        setText("new_alerts", data.new_alerts);
+
+        if (data.note) {
+            const noteEl = document.getElementById("dashboard-note");
+            if (noteEl) noteEl.textContent = data.note;
+        }
+
+        drawActivityChart(data);
+
+    } catch (error) {
+        console.error("Dashboard error:", error);
+    }
+}
+
+function drawActivityChart(data) {
+    const canvas = document.getElementById("activityChart");
+    if (!canvas || typeof Chart === "undefined") return;
+
+    if (activityChart) activityChart.destroy();
+
+    // Honest chart: only what the API returned. No invented trend.
+    activityChart = new Chart(canvas, {
+        type: "bar",
+        data: {
+            labels: ["Tracked", "With Evidence", "Developments (30d)", "New Alerts", "Threats", "Opportunities"],
+            datasets: [{
+                label: "Records in EvidLens",
+                data: [
+                    data.competitors_tracked ?? 0,
+                    data.competitors_with_evidence ?? 0,
+                    data.developments_last_30_days ?? 0,
+                    data.new_alerts ?? 0,
+                    data.threats_open ?? 0,
+                    data.opportunities_open ?? 0,
+                ],
+            }],
+        },
+        options: {
+            responsive: true,
+            plugins: { legend: { display: false } },
+            scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
+        },
+    });
+}
+
+async function loadRecentObservations() {
+    const tbody = document.getElementById("recent-observations");
+    if (!tbody) return;
+    try {
+        const response = await fetch("/api/competitive/observations?limit=10");
+        if (!response.ok) throw new Error("Observations request failed");
+        const rows = await response.json();
+
+        if (!rows || rows.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted">No intelligence recorded yet. Add an observation to a competitor to see it here.</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = rows.map(function (o) {
+            const date = o.detected_at ? new Date(o.detected_at).toLocaleDateString() : "—";
+            return '<tr>'
+                + '<td>' + (o.competitor_id ?? "—") + '</td>'
+                + '<td>' + (o.title ?? "") + '</td>'
+                + '<td>' + (o.category ?? "—") + '</td>'
+                + '<td>' + date + '</td>'
+                + '<td>' + (o.source_id ?? "—") + '</td>'
+                + '</tr>';
+        }).join("");
+    } catch (error) {
+        console.error("Observations error:", error);
+        tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted">Could not load intelligence.</td></tr>';
+    }
+}
+
+loadDashboard();
+loadRecentObservations();
+</script>
+{% endblock %}
