@@ -1,0 +1,241 @@
+{% extends "competitive_engine/base.html" %}
+
+{% block title %}Intelligence Library | EvidLens{% endblock %}
+
+{% block content %}
+
+<div class="container-fluid">
+
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h2>Intelligence Library</h2>
+            <p class="text-muted mb-0">
+                Central repository for competitive evidence, documents, observations and intelligence sources.
+            </p>
+        </div>
+        <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#evidenceModal">+ Add Evidence</button>
+    </div>
+
+    <div id="library-error" class="alert alert-danger d-none" role="alert"></div>
+
+    <div class="card shadow-sm border-0 mb-4">
+        <div class="card-body">
+
+            <div class="row g-3">
+
+                <div class="col-md-5">
+                    <input type="search" class="form-control"
+                           id="librarySearch"
+                           placeholder="Search intelligence records...">
+                </div>
+
+                <div class="col-md-3">
+                    <select class="form-select" id="sourceType">
+                        <option value="">All Source Types</option>
+                        <option>Primary Research</option>
+                        <option>Company Publication</option>
+                        <option>Government Publication</option>
+                        <option>Industry Report</option>
+                        <option>Media</option>
+                        <option>Online Review</option>
+                    </select>
+                </div>
+
+                <div class="col-md-2">
+                    <select class="form-select" id="verification">
+                        <option value="">All Verification</option>
+                        <option value="verified">Verified</option>
+                        <option value="unverified">Unverified</option>
+                    </select>
+                </div>
+
+                <div class="col-md-2">
+                    <button class="btn btn-primary w-100"
+                            onclick="searchLibrary()">Search</button>
+                </div>
+
+            </div>
+
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-header bg-white">
+            <h5>Evidence Register</h5>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead>
+                    <tr>
+                        <th>Source</th>
+                        <th>Source Type</th>
+                        <th>Publication Date</th>
+                        <th>Verification</th>
+                        <th>Reference</th>
+                    </tr>
+                </thead>
+
+                <tbody id="libraryTable">
+                    <tr>
+                        <td colspan="5" class="text-center">
+                            Loading evidence…
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="alert alert-info mt-4">
+        EvidLens should preserve the original source, retrieval date,
+        publication date, verification status and relevant evidence excerpt
+        for every material intelligence claim.
+    </div>
+
+</div>
+
+<div class="modal fade" id="evidenceModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <form id="evidenceForm">
+                <div class="modal-header"><h5 class="modal-title">Add Evidence</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+                <div class="modal-body">
+                    <div id="evidence-form-error" class="alert alert-danger d-none" role="alert"></div>
+                    <div class="mb-3"><label class="form-label">Source *</label><input id="formSource" class="form-control" required maxlength="255"></div>
+                    <div class="mb-3"><label class="form-label">Source Type</label><select id="formSourceType" class="form-select"><option>Primary Research</option><option>Company Publication</option><option>Government Publication</option><option>Industry Report</option><option>Media</option><option>Online Review</option></select></div>
+                    <div class="mb-3"><label class="form-label">Publication Date</label><input id="formPubDate" type="date" class="form-control"></div>
+                    <div class="mb-3"><label class="form-label">Reference / URL</label><input id="formReference" class="form-control"></div>
+                    <div class="mb-3"><label class="form-label">Evidence Excerpt</label><textarea id="formExcerpt" class="form-control" rows="3"></textarea></div>
+                    <div class="form-check"><input id="formVerified" type="checkbox" class="form-check-input"><label class="form-check-label">Verified</label></div>
+                </div>
+                <div class="modal-footer"><button type="submit" class="btn btn-primary" id="saveEvidenceBtn">Save Evidence</button></div>
+            </form>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+const API = "/api/competitive/evidence";
+const LOCAL_KEY = "evidlens_evidence";
+let allEvidence = [];
+
+function getLocal() { try { return JSON.parse(localStorage.getItem(LOCAL_KEY) || "[]"); } catch { return []; } }
+function setLocal(list) { localStorage.setItem(LOCAL_KEY, JSON.stringify(list)); }
+function fmtDate(v) { if (!v) return "—"; const d = new Date(v); return isNaN(d) ? String(v) : d.toLocaleDateString(); }
+
+// Evidence fields vary by backend; normalise the common variants.
+function normalise(e) {
+    return {
+        source: e.source || e.title || e.name || "—",
+        source_type: e.source_type || e.type || e.category || "—",
+        pub_date: e.publication_date || e.published_at || e.date || null,
+        verification: (e.verification_status || (e.verified ? "verified" : "unverified") || "unverified").toLowerCase(),
+        reference: e.reference || e.url || e.source_url || "—",
+        excerpt: e.excerpt || e.description || e.content || "",
+    };
+}
+
+async function loadLibrary() {
+    try {
+        const r = await fetch(API + "?limit=100");
+        if (!r.ok) throw new Error("Evidence endpoint not available");
+        const data = await r.json();
+        allEvidence = (Array.isArray(data) ? data : data.items || []).map(normalise);
+        // Merge browser-saved evidence (for backends without the endpoint)
+        getLocal().forEach(e => { if (!allEvidence.some(x => x.source === e.source && x.reference === e.reference)) allEvidence.push(e); });
+    } catch (e) {
+        console.warn(e);
+        allEvidence = getLocal();
+    }
+    searchLibrary();
+}
+
+function searchLibrary() {
+    const query = (document.getElementById("librarySearch").value || "").toLowerCase();
+    const type = document.getElementById("sourceType").value;
+    const verification = document.getElementById("verification").value;
+    const tbody = document.getElementById("libraryTable");
+    tbody.innerHTML = "";
+
+    const filtered = allEvidence.filter(e =>
+        (!query || `${e.source} ${e.excerpt} ${e.reference}`.toLowerCase().includes(query)) &&
+        (!type || e.source_type === type) &&
+        (!verification || e.verification === verification));
+
+    if (!filtered.length) {
+        tbody.innerHTML = '<tr><td colspan="5" class="text-center">No matching evidence found.</td></tr>';
+        return;
+    }
+    filtered.forEach(e => {
+        const row = document.createElement("tr");
+        const refCell = document.createElement("td");
+        if (e.reference && e.reference !== "—" && /^https?:\/\//.test(e.reference)) {
+            const a = document.createElement("a");
+            a.href = e.reference; a.target = "_blank"; a.rel = "noopener"; a.textContent = e.reference;
+            refCell.appendChild(a);
+        } else {
+            refCell.textContent = e.reference;
+        }
+        [e.source, e.source_type, fmtDate(e.pub_date), e.verification].forEach(v => {
+            const cell = document.createElement("td");
+            cell.textContent = v || "—";
+            row.appendChild(cell);
+        });
+        row.appendChild(refCell);
+        row.title = e.excerpt || "";
+        tbody.appendChild(row);
+    });
+}
+
+document.getElementById("librarySearch").addEventListener("input", searchLibrary);
+document.getElementById("sourceType").addEventListener("change", searchLibrary);
+document.getElementById("verification").addEventListener("change", searchLibrary);
+
+document.getElementById("evidenceForm").addEventListener("submit", async function(e) {
+    e.preventDefault();
+    const btn = document.getElementById("saveEvidenceBtn");
+    const errBox = document.getElementById("evidence-form-error");
+    btn.disabled = true;
+    errBox.classList.add("d-none");
+
+    const payload = {
+        source: document.getElementById("formSource").value.trim(),
+        source_type: document.getElementById("formSourceType").value,
+        publication_date: document.getElementById("formPubDate").value || null,
+        reference: document.getElementById("formReference").value.trim() || null,
+        excerpt: document.getElementById("formExcerpt").value.trim() || null,
+        verified: document.getElementById("formVerified").checked,
+        verification_status: document.getElementById("formVerified").checked ? "verified" : "unverified",
+    };
+
+    try {
+        const r = await fetch(API, { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload) });
+        if (!r.ok && r.status !== 404 && r.status !== 405) {
+            const result = await r.json().catch(() => ({}));
+            let detail = result.detail || "Unable to save evidence";
+            if (Array.isArray(detail)) detail = detail.map(d => `${(d.loc || []).join(".")}: ${d.msg}`).join("; ");
+            throw new Error(detail);
+        }
+        if (!r.ok) {
+            const local = getLocal();
+            local.unshift(normalise(payload));
+            setLocal(local);
+        }
+        this.reset();
+        bootstrap.Modal.getInstance(document.getElementById("evidenceModal")).hide();
+        loadLibrary();
+    } catch (err) {
+        errBox.textContent = err.message;
+        errBox.classList.remove("d-none");
+    } finally {
+        btn.disabled = false;
+    }
+});
+
+loadLibrary();
+</script>
+{% endblock %}
