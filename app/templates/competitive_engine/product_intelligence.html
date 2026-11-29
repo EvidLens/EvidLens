@@ -1,0 +1,205 @@
+{% extends "competitive_engine/base.html" %}
+
+{% block title %}Product Intelligence | EvidLens{% endblock %}
+
+{% block content %}
+
+<div class="container-fluid">
+
+    <h2>Product Intelligence</h2>
+    <p class="text-muted mb-4">
+        Track competitor products, launches, packaging, features and product changes.
+    </p>
+
+    <div class="row g-3 mb-4">
+
+        <div class="col-md-4">
+            <div class="card border-0 shadow-sm">
+                <div class="card-body">
+                    <small class="text-muted">Products Tracked</small>
+                    <h3 id="productTotal">0</h3>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-4">
+            <div class="card border-0 shadow-sm">
+                <div class="card-body">
+                    <small class="text-muted">Product Observations</small>
+                    <h3 id="observationTotal">0</h3>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-4">
+            <div class="card border-0 shadow-sm">
+                <div class="card-body">
+                    <small class="text-muted">Competitors With Products</small>
+                    <h3 id="competitorTotal">0</h3>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <div class="card shadow-sm border-0 mb-4">
+        <div class="card-header bg-white">
+            <h5>Product Intelligence Categories</h5>
+        </div>
+
+        <div class="card-body">
+            <div class="row g-3">
+
+                {% for title, description in [
+                    ('New Product Launches', 'New products and service introductions.'),
+                    ('Product Improvements', 'Changes to quality, ingredients and features.'),
+                    ('Packaging Changes', 'Pack sizes, design and packaging developments.'),
+                    ('Product Withdrawals', 'Discontinued products and services.'),
+                    ('Product Pricing', 'Price, discount and promotional changes.'),
+                    ('Distribution', 'Availability, channels and geographical coverage.')
+                ] %}
+                <div class="col-md-4">
+                    <div class="border rounded p-3 h-100">
+                        <h6>{{ title }}</h6>
+                        <p class="text-muted small mb-0">{{ description }}</p>
+                    </div>
+                </div>
+                {% endfor %}
+
+            </div>
+            <p class="text-muted small mt-3 mb-0">Categories above are labels for recording observations. They are not counts — a product is only counted as a launch / change if it is recorded as one with evidence.</p>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-header bg-white">
+            <h5>Product Development Register</h5>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead>
+                    <tr>
+                        <th>Competitor</th>
+                        <th>Product</th>
+                        <th>Development</th>
+                        <th>Category</th>
+                        <th>Date</th>
+                        <th>Evidence</th>
+                    </tr>
+                </thead>
+                <tbody id="productTable">
+                    <tr>
+                        <td colspan="6" class="text-center">Loading product data...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let competitorNames = {};
+
+async function loadCompetitors() {
+    try {
+        const res = await fetch("/api/competitive/competitors?limit=200");
+        if (!res.ok) return;
+        const data = await res.json();
+        (Array.isArray(data) ? data : data.items || []).forEach(function (c) {
+            competitorNames[c.id] = c.name;
+        });
+    } catch (e) { console.error(e); }
+}
+
+function competitorName(item) {
+    return item.competitor_name || competitorNames[item.competitor_id] || ("#" + (item.competitor_id || "—"));
+}
+
+function evidenceCell(item) {
+    const td = document.createElement("td");
+    const ev = item.source_url || item.evidence_url || item.source;
+    if (ev && String(ev).startsWith("http")) {
+        const a = document.createElement("a");
+        a.href = ev; a.target = "_blank"; a.rel = "noopener"; a.textContent = "View evidence";
+        td.appendChild(a);
+    } else {
+        td.textContent = ev || "No evidence recorded";
+    }
+    return td;
+}
+
+function formatDate(raw) {
+    return raw ? new Date(raw).toLocaleDateString() : "—";
+}
+
+async function loadProductIntelligence() {
+    try {
+        await loadCompetitors();
+
+        const pRes = await fetch("/api/competitive/products?limit=500");
+        const pData = pRes.ok ? await pRes.json() : [];
+        const products = Array.isArray(pData) ? pData : pData.items || [];
+
+        const oRes = await fetch("/api/competitive/observations?category=product&limit=500");
+        const oData = oRes.ok ? await oRes.json() : [];
+        const observations = Array.isArray(oData) ? oData : oData.items || [];
+
+        // Real counts only. No guessing launches / changes from title text.
+        document.getElementById("productTotal").textContent = products.length;
+        document.getElementById("observationTotal").textContent = observations.length;
+        document.getElementById("competitorTotal").textContent =
+            new Set(products.map(function (p) { return p.competitor_id; }).filter(Boolean)).size;
+
+        const tbody = document.getElementById("productTable");
+        tbody.innerHTML = "";
+
+        if (!products.length && !observations.length) {
+            tbody.innerHTML = '<tr><td colspan="6" class="text-center">No products or product observations recorded.</td></tr>';
+            return;
+        }
+
+        products.forEach(function (item) {
+            const row = document.createElement("tr");
+            const comp = document.createElement("td");
+            comp.textContent = competitorName(item);
+            const prod = document.createElement("td");
+            prod.textContent = item.name || "—";
+            const dev = document.createElement("td");
+            dev.textContent = item.description || "Product recorded";
+            const cat = document.createElement("td");
+            cat.textContent = item.category || "—";
+            const date = document.createElement("td");
+            date.textContent = formatDate(item.created_at);
+            [comp, prod, dev, cat, date, evidenceCell(item)].forEach(function (c) { row.appendChild(c); });
+            tbody.appendChild(row);
+        });
+
+        observations.forEach(function (item) {
+            const row = document.createElement("tr");
+            const comp = document.createElement("td");
+            comp.textContent = competitorName(item);
+            const prod = document.createElement("td");
+            prod.textContent = item.product_name || "Not specified";
+            const dev = document.createElement("td");
+            dev.textContent = item.title || "—";
+            const cat = document.createElement("td");
+            cat.textContent = item.category || "—";
+            const date = document.createElement("td");
+            date.textContent = formatDate(item.detected_at || item.created_at);
+            [comp, prod, dev, cat, date, evidenceCell(item)].forEach(function (c) { row.appendChild(c); });
+            tbody.appendChild(row);
+        });
+
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+loadProductIntelligence();
+</script>
+{% endblock %}
