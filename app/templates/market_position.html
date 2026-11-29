@@ -116,6 +116,13 @@ let cachedCompetitors = [];
 let cachedScores = {};
 
 function norm(value, max) { return max > 0 ? Math.round((value / max) * 100) : 0; }
+function asList(data) {
+    if (Array.isArray(data)) return data;
+    if (data && Array.isArray(data.items)) return data.items;
+    if (data && Array.isArray(data.results)) return data.results;
+    if (data && Array.isArray(data.data)) return data.data;
+    return [];
+}
 
 async function fetchJSON(url) {
     const r = await fetch(url);
@@ -124,20 +131,36 @@ async function fetchJSON(url) {
 }
 
 async function loadPositioningData() {
-    const [competitors, products, observations, pricing] = await Promise.all([
+    const [competitorsRaw, productsRaw, observationsRaw, pricingRaw] = await Promise.all([
         fetchJSON("/api/competitive/competitors?limit=100"),
         fetchJSON("/api/competitive/products?limit=100"),
         fetchJSON("/api/competitive/observations?limit=100"),
         fetchJSON("/api/competitive/pricing?limit=100"),
     ]);
-    const list = Array.isArray(competitors) ? competitors : competitors.items || [];
+    // FIX: old code assumed bare arrays - API returns { items: [...] } for
+    // products / observations / pricing, so all counts were 0.
+    const list = asList(competitorsRaw);
+    const products = asList(productsRaw);
+    const observations = asList(observationsRaw);
+    const pricing = asList(pricingRaw);
     cachedCompetitors = list;
-    const byId = (rows, key) => { const m = {}; (Array.isArray(rows) ? rows : []).forEach(r => { m[r[key]] = (m[r[key]] || []).push(r), m[r[key]]; }); return m; };
+    // FIX: old byId used comma operator and pushed into undefined on first hit.
+    const byId = (rows, key) => {
+        const m = {};
+        rows.forEach(r => {
+            const k = r[key];
+            if (k == null) return;
+            if (!m[k]) m[k] = [];
+            m[k].push(r);
+        });
+        return m;
+    };
     const prodBy = byId(products, "competitor_id");
     const obsBy = byId(observations, "competitor_id");
     const priceBy = byId(pricing, "competitor_id");
-    const maxProd = Math.max(...list.map(c => (prodBy[c.id] || []).length), 1);
-    const maxObs = Math.max(...list.map(c => (obsBy[c.id] || []).length), 1);
+    const countFor = (c, cats) => (obsBy[c.id] || []).filter(o => cats.includes((o.category || "").toLowerCase())).length;
+    const maxQuality = Math.max(...list.map(c => countFor(c, ["product", "quality"]) + (prodBy[c.id] || []).length), 1);
+    const maxInnovation = Math.max(...list.map(c => countFor(c, ["product", "digital", "innovation"])), 1);
     const avgPrice = {};
     list.forEach(c => {
         const prices = (priceBy[c.id] || []).map(p => Number(p.price)).filter(n => !isNaN(n));
@@ -147,13 +170,10 @@ async function loadPositioningData() {
     const maxCounties = Math.max(...list.map(c => (c.counties || []).length), 1);
 
     list.forEach(c => {
-        const obs = obsBy[c.id] || [];
-        const innovation = obs.filter(o => ["product", "digital", "innovation"].includes((o.category || "").toLowerCase())).length;
-        const quality = obs.filter(o => ["product", "quality"].includes((o.category || "").toLowerCase())).length + (prodBy[c.id] || []).length;
         cachedScores[c.id] = {
             price: norm(avgPrice[c.id], maxPrice),
-            quality: norm(quality, Math.max(...list.map(x => (obsBy[x.id] || []).filter(o => ["product", "quality"].includes((o.category || "").toLowerCase())).length + (prodBy[x.id] || []).length), 1)),
-            innovation: norm(innovation, Math.max(...list.map(x => (obsBy[x.id] || []).filter(o => ["product", "digital", "innovation"].includes((o.category || "").toLowerCase())).length), 1)),
+            quality: norm(countFor(c, ["product", "quality"]) + (prodBy[c.id] || []).length, maxQuality),
+            innovation: norm(countFor(c, ["product", "digital", "innovation"]), maxInnovation),
             coverage: norm((c.counties || []).length, maxCounties),
         };
     });
@@ -175,8 +195,8 @@ function drawScatter(points, xLabel, yLabel) {
     ctx.save(); ctx.translate(12, padT + plotH / 2); ctx.rotate(-Math.PI / 2); ctx.fillText(yLabel, 0, 0); ctx.restore();
     const colors = ["#0d6efd", "#198754", "#dc3545", "#fd7e14", "#6f42c1", "#20c997"];
     points.forEach((p, i) => {
-        const x = padL + (p.x / 100) * plotW;
-        const y = padT + plotH - (p.y / 100) * plotH;
+        const x = padL + (Math.max(0, Math.min(100, p.x)) / 100) * plotW;
+        const y = padT + plotH - (Math.max(0, Math.min(100, p.y)) / 100) * plotH;
         ctx.fillStyle = colors[i % colors.length];
         ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = "#212529"; ctx.textAlign = "left";
@@ -192,18 +212,41 @@ async function generatePositioning() {
     const box = document.getElementById("whitespaceResults");
     try {
         const list = await loadPositioningData();
-        if (!list.length) { box.textContent = "No competitors to position."; return; }
+        if (!list.length) {
+            box.textContent = "No competitors to position.";
+            const canvas = document.getElementById("positioningChart");
+            canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
+            document.getElementById("positioningLegend").textContent = "";
+            return;
+        }
         const points = list.map(c => ({ name: c.name || "Unnamed", x: cachedScores[c.id][xAxis] ?? 0, y: cachedScores[c.id][yAxis] ?? 0 }));
         drawScatter(points, xAxis, yAxis);
         // Whitespace: quadrants / axes with few or no competitors
         const lowX = points.filter(p => p.x < 35).length;
         const lowY = points.filter(p => p.y < 35).length;
         const highBoth = points.filter(p => p.x >= 65 && p.y >= 65).length;
-        box.innerHTML = `
-            <p><strong>${lowX}</strong> competitor(s) score low on ${xAxis} - potential whitespace if you can differentiate there.</p>
-            <p><strong>${lowY}</strong> competitor(s) score low on ${yAxis}.</p>
-            <p><strong>${highBoth}</strong> competitor(s) are strong on both axes - hardest quadrant to enter.</p>
-            <p class="text-muted small">Scores are evidence counts / average price normalised 0-100, not verified performance.</p>`;
+        // FIX: old code used innerHTML with axis values - now DOM / textContent.
+        box.textContent = "";
+        const lines = [
+            `${lowX} competitor(s) score low on ${xAxis} - potential whitespace if you can differentiate there.`,
+            `${lowY} competitor(s) score low on ${yAxis}.`,
+            `${highBoth} competitor(s) are strong on both axes - hardest quadrant to enter.`,
+            "Scores are evidence counts / average price normalised 0-100, not verified performance.",
+        ];
+        lines.forEach((text, i) => {
+            const p = document.createElement("p");
+            if (i === lines.length - 1) p.className = "text-muted small";
+            const strong = document.createElement("strong");
+            const firstWord = text.split(" ")[0];
+            if (i < 3) {
+                strong.textContent = firstWord + " ";
+                p.appendChild(strong);
+                p.appendChild(document.createTextNode(text.slice(firstWord.length + 1)));
+            } else {
+                p.textContent = text;
+            }
+            box.appendChild(p);
+        });
     } catch (e) {
         console.error(e);
         box.textContent = "Could not generate positioning: " + e.message;
@@ -216,15 +259,32 @@ async function loadGeography() {
     const box = document.getElementById("geographyResults");
     try {
         const competitors = await fetchJSON("/api/competitive/competitors?limit=100");
-        const list = (Array.isArray(competitors) ? competitors : competitors.items || [])
+        const list = asList(competitors)
             .filter(c => !country || (c.country || "").toLowerCase() === country.toLowerCase())
-            .filter(c => !region || (c.counties || []).some(ct => ct.toLowerCase().includes(region)) || (c.headquarters || "").toLowerCase().includes(region));
+            .filter(c => !region || (c.counties || []).some(ct => String(ct).toLowerCase().includes(region)) || (c.headquarters || "").toLowerCase().includes(region));
+        box.textContent = "";
         if (!list.length) {
-            box.innerHTML = `<p class="text-muted">No competitors recorded for ${region ? region + ", " : ""}${country}.</p>`;
+            const p = document.createElement("p");
+            p.className = "text-muted";
+            p.textContent = `No competitors recorded for ${region ? region + ", " : ""}${country}.`;
+            box.appendChild(p);
             return;
         }
-        box.innerHTML = `<p><strong>${list.length}</strong> competitor(s) cover ${region ? region + ", " : ""}${country}.</p><ul>` +
-            list.map(c => `<li>${c.name} - ${(c.counties || []).join(", ") || c.country || "—"} (${c.industry || "—"})</li>`).join("") + "</ul>";
+        // FIX: old code built <li>${c.name} via innerHTML - competitor name
+        // like <img onerror=...> would execute. Now DOM / textContent.
+        const p = document.createElement("p");
+        const strong = document.createElement("strong");
+        strong.textContent = String(list.length);
+        p.appendChild(strong);
+        p.appendChild(document.createTextNode(` competitor(s) cover ${region ? region + ", " : ""}${country}.`));
+        box.appendChild(p);
+        const ul = document.createElement("ul");
+        list.forEach(c => {
+            const li = document.createElement("li");
+            li.textContent = `${c.name || "Unnamed"} - ${(c.counties || []).join(", ") || c.country || "—"} (${c.industry || "—"})`;
+            ul.appendChild(li);
+        });
+        box.appendChild(ul);
     } catch (e) {
         console.error(e);
         box.textContent = "Could not load geographic coverage: " + e.message;
