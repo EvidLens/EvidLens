@@ -1,0 +1,213 @@
+{% extends "competitive_engine/base.html" %}
+
+{% block title %}Competitors | EvidLens{% endblock %}
+
+{% block content %}
+
+<div class="container-fluid">
+
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h2>Competitor Directory</h2>
+            <p class="text-muted">Manage and analyse organisations competing in your markets.</p>
+        </div>
+
+        <a href="/competitive/discovery" class="btn btn-primary">
+            + Discover Competitor
+        </a>
+    </div>
+
+    <div id="competitors-error" class="alert alert-danger d-none" role="alert"></div>
+
+    <div class="card shadow-sm border-0 mb-4">
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-5">
+                    <input type="search" id="searchCompetitor"
+                           class="form-control"
+                           placeholder="Search competitors...">
+                </div>
+
+                <div class="col-md-3">
+                    <select id="categoryFilter" class="form-select">
+                        <option value="">All Industries</option>
+                        <option value="FMCG">FMCG</option>
+                        <option value="Banking">Banking</option>
+                        <option value="Telecommunications">Telecommunications</option>
+                        <option value="Agriculture">Agriculture</option>
+                        <option value="Healthcare">Healthcare</option>
+                        <option value="Retail">Retail</option>
+                        <option value="Other">Other</option>
+                    </select>
+                </div>
+
+                <div class="col-md-2">
+                    <select id="statusFilter" class="form-select">
+                        <option value="">All Statuses</option>
+                        <option value="active">Active</option>
+                        <option value="inactive">Inactive</option>
+                    </select>
+                </div>
+
+                <div class="col-md-2">
+                    <button class="btn btn-outline-primary w-100"
+                            onclick="loadCompetitors()">
+                        Search
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Company</th>
+                        <th>Industry</th>
+                        <th>Headquarters</th>
+                        <th>Market</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+
+                <tbody id="competitorTable">
+                    <tr>
+                        <td colspan="6" class="text-center text-muted">
+                            Loading competitors...
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let searchTimer = null;
+
+function debounceLoad() {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(loadCompetitors, 300);
+}
+
+async function deactivateCompetitor(id, name) {
+    if (!confirm(`Deactivate ${name}?`)) return;
+    try {
+        const response = await fetch(`/api/competitive/competitors/${id}`, { method: "DELETE" });
+        if (!response.ok) throw new Error("Deactivate failed");
+        loadCompetitors();
+    } catch (error) {
+        console.error(error);
+        const err = document.getElementById("competitors-error");
+        err.textContent = "Could not deactivate competitor.";
+        err.classList.remove("d-none");
+    }
+}
+
+async function loadCompetitors() {
+    const search = document.getElementById("searchCompetitor").value.trim();
+    const category = document.getElementById("categoryFilter").value;
+    const status = document.getElementById("statusFilter").value;
+
+    const params = new URLSearchParams();
+
+    // FIX: API expects q / industry / active, NOT search / category / status.
+    // Old params were silently ignored, so search + filters did nothing.
+    if (search) params.append("q", search);
+    if (category) params.append("industry", category);
+    if (status === "active") params.append("active", "true");
+    if (status === "inactive") params.append("active", "false");
+    // All Statuses: omit `active` - API defaults to active-only.
+    // To list inactive too, pick "Inactive" in the filter.
+
+    try {
+        const response = await fetch(
+            "/api/competitive/competitors?" + params.toString()
+        );
+
+        if (!response.ok) throw new Error("Unable to load competitors");
+
+        const data = await response.json();
+        const table = document.getElementById("competitorTable");
+
+        table.innerHTML = "";
+
+        const competitors = Array.isArray(data) ? data : data.items || [];
+
+        if (!competitors.length) {
+            table.innerHTML =
+                '<tr><td colspan="6" class="text-center">No competitors found.</td></tr>';
+            return;
+        }
+
+        competitors.forEach(item => {
+            const row = document.createElement("tr");
+
+            const company = document.createElement("td");
+            company.textContent = item.name || "Unnamed";
+
+            const industry = document.createElement("td");
+            industry.textContent = item.industry || item.category || "—";
+
+            const headquarters = document.createElement("td");
+            headquarters.textContent = item.headquarters || "—";
+
+            const market = document.createElement("td");
+            // FIX: Model has no `market` field - it has country + counties.
+            // Old code always showed "—".
+            const counties = Array.isArray(item.counties) ? item.counties.join(", ") : "";
+            market.textContent = [item.country, counties].filter(Boolean).join(" · ") || "—";
+
+            const statusCell = document.createElement("td");
+            const badge = document.createElement("span");
+            badge.className = item.is_active ? "badge bg-success" : "badge bg-secondary";
+            badge.textContent = item.is_active ? "Active" : "Inactive";
+            statusCell.appendChild(badge);
+
+            const actions = document.createElement("td");
+            actions.className = "d-flex gap-1";
+            const link = document.createElement("a");
+            link.href = `/competitive/competitors/${item.id}`;
+            link.className = "btn btn-sm btn-outline-primary";
+            link.textContent = "View Profile";
+
+            const deactivateBtn = document.createElement("button");
+            deactivateBtn.type = "button";
+            deactivateBtn.className = "btn btn-sm btn-outline-danger";
+            deactivateBtn.textContent = "Deactivate";
+            deactivateBtn.disabled = !item.is_active;
+            deactivateBtn.addEventListener("click", () => deactivateCompetitor(item.id, item.name || "this competitor"));
+
+            actions.appendChild(link);
+            actions.appendChild(deactivateBtn);
+
+            [company, industry, headquarters, market, statusCell, actions]
+                .forEach(cell => row.appendChild(cell));
+
+            table.appendChild(row);
+        });
+
+    } catch (error) {
+        console.error(error);
+        document.getElementById("competitorTable").innerHTML =
+            '<tr><td colspan="6" class="text-danger text-center">Could not load competitors.</td></tr>';
+    }
+}
+
+document.getElementById("searchCompetitor")
+    .addEventListener("input", debounceLoad);
+document.getElementById("categoryFilter")
+    .addEventListener("change", loadCompetitors);
+document.getElementById("statusFilter")
+    .addEventListener("change", loadCompetitors);
+
+loadCompetitors();
+</script>
+{% endblock %}
