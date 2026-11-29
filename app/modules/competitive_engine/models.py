@@ -142,6 +142,30 @@ class Competitor(TimestampMixin, Base):
         index=True,
     )
 
+    # ADDITION §2A / §2D: first-class profile fields, not buried in JSON.
+    # market_share_estimate must NEVER be shown as verified revenue/share.
+    logo_url: Mapped[str | None] = mapped_column(
+        String(500),
+    )
+
+    company_size: Mapped[str | None] = mapped_column(
+        String(100),
+    )
+
+    revenue_range: Mapped[str | None] = mapped_column(
+        String(100),
+    )
+
+    market_share_estimate: Mapped[float | None] = mapped_column(
+        Float,
+    )
+
+    is_market_share_estimated: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        nullable=False,
+    )
+
     observations = relationship(
         "IntelligenceObservation",
         back_populates="competitor",
@@ -729,4 +753,318 @@ class AuditEvent(Base):
         DateTime(timezone=True),
         default=utcnow,
         nullable=False,
+    )
+
+# ============================================================
+# ADDITIONS - missing tables from your idea
+# ============================================================
+
+# §3 - Monitoring config: what to watch, for whom, how often
+class MonitoringConfig(TimestampMixin, Base):
+
+    __tablename__ = "ce_monitoring_configs"
+
+    id: Mapped[int] = mapped_column(
+        Integer,
+        primary_key=True,
+    )
+
+    competitor_id: Mapped[int] = mapped_column(
+        ForeignKey(
+            "ce_competitors.id",
+            ondelete="CASCADE",
+        ),
+        index=True,
+    )
+
+    categories: Mapped[list | None] = mapped_column(
+        JSON,
+    )
+
+    geographies: Mapped[list | None] = mapped_column(
+        JSON,
+    )
+
+    frequency: Mapped[str] = mapped_column(
+        String(20),
+        default="weekly",
+    )
+
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        nullable=False,
+    )
+
+    tenant_id: Mapped[str | None] = mapped_column(
+        String(100),
+        default="public",
+        index=True,
+    )
+
+    user_id: Mapped[int | None] = mapped_column(
+        Integer,
+        index=True,
+    )
+
+# §4 - Benchmarking: structured comparison, missing data shown as NULL
+class Benchmark(TimestampMixin, Base):
+
+    __tablename__ = "ce_benchmarks"
+
+    id: Mapped[int] = mapped_column(
+        Integer,
+        primary_key=True,
+    )
+
+    name: Mapped[str] = mapped_column(
+        String(220),
+        nullable=False,
+    )
+
+    dimension: Mapped[str] = mapped_column(
+        String(80),
+        nullable=False,
+    )
+
+    competitor_ids: Mapped[list | None] = mapped_column(
+        JSON,
+    )
+
+    results: Mapped[dict | None] = mapped_column(
+        JSON,
+    )
+
+    gaps: Mapped[dict | None] = mapped_column(
+        JSON,
+    )
+
+    tenant_id: Mapped[str | None] = mapped_column(
+        String(100),
+        default="public",
+        index=True,
+    )
+
+    user_id: Mapped[int | None] = mapped_column(
+        Integer,
+        index=True,
+    )
+
+# §7 - Customer intelligence + Win/Loss. Survey vs online opinion kept apart via source.
+class CustomerInsight(TimestampMixin, Base):
+
+    __tablename__ = "ce_customer_insights"
+
+    id: Mapped[int] = mapped_column(
+        Integer,
+        primary_key=True,
+    )
+
+    competitor_id: Mapped[int | None] = mapped_column(
+        ForeignKey(
+            "ce_competitors.id",
+            ondelete="SET NULL",
+        ),
+        index=True,
+    )
+
+    insight_type: Mapped[str] = mapped_column(
+        String(60),
+        nullable=False,
+        index=True,
+    )
+
+    source: Mapped[str] = mapped_column(
+        String(60),
+        default="secondary",
+    )
+
+    title: Mapped[str] = mapped_column(
+        String(500),
+        nullable=False,
+    )
+
+    detail: Mapped[str | None] = mapped_column(
+        Text,
+    )
+
+    sentiment: Mapped[str | None] = mapped_column(
+        String(30),
+    )
+
+    geography: Mapped[str | None] = mapped_column(
+        String(220),
+    )
+
+    confidence: Mapped[str] = mapped_column(
+        String(30),
+        default="medium",
+    )
+
+    source_id: Mapped[int | None] = mapped_column(
+        ForeignKey(
+            "ce_evidence_sources.id",
+            ondelete="SET NULL",
+        ),
+    )
+
+    tenant_id: Mapped[str | None] = mapped_column(
+        String(100),
+        default="public",
+        index=True,
+    )
+
+    user_id: Mapped[int | None] = mapped_column(
+        Integer,
+        index=True,
+    )
+
+# §11 - Battlecards, one per competitor per department type
+class Battlecard(TimestampMixin, Base):
+
+    __tablename__ = "ce_battlecards"
+
+    id: Mapped[int] = mapped_column(
+        Integer,
+        primary_key=True,
+    )
+
+    competitor_id: Mapped[int] = mapped_column(
+        ForeignKey(
+            "ce_competitors.id",
+            ondelete="CASCADE",
+        ),
+        index=True,
+    )
+
+    card_type: Mapped[str] = mapped_column(
+        String(40),
+        default="sales",
+        nullable=False,
+    )
+
+    content: Mapped[dict | None] = mapped_column(
+        JSON,
+    )
+
+    strengths: Mapped[list | None] = mapped_column(
+        JSON,
+    )
+
+    weaknesses: Mapped[list | None] = mapped_column(
+        JSON,
+    )
+
+    differentiators: Mapped[list | None] = mapped_column(
+        JSON,
+    )
+
+    tenant_id: Mapped[str | None] = mapped_column(
+        String(100),
+        default="public",
+        index=True,
+    )
+
+    user_id: Mapped[int | None] = mapped_column(
+        Integer,
+        index=True,
+    )
+
+# §12 - Competitive reports
+class CompetitiveReport(TimestampMixin, Base):
+
+    __tablename__ = "ce_reports"
+
+    id: Mapped[int] = mapped_column(
+        Integer,
+        primary_key=True,
+    )
+
+    report_type: Mapped[str] = mapped_column(
+        String(60),
+        nullable=False,
+    )
+
+    title: Mapped[str] = mapped_column(
+        String(500),
+        nullable=False,
+    )
+
+    competitor_ids: Mapped[list | None] = mapped_column(
+        JSON,
+    )
+
+    payload: Mapped[dict | None] = mapped_column(
+        JSON,
+    )
+
+    file_path: Mapped[str | None] = mapped_column(
+        String(500),
+    )
+
+    status: Mapped[str] = mapped_column(
+        String(40),
+        default="draft",
+    )
+
+    tenant_id: Mapped[str | None] = mapped_column(
+        String(100),
+        default="public",
+        index=True,
+    )
+
+    user_id: Mapped[int | None] = mapped_column(
+        Integer,
+        index=True,
+    )
+
+# §14 - Alerts + Watchlists
+class CompetitiveAlert(TimestampMixin, Base):
+
+    __tablename__ = "ce_alerts"
+
+    id: Mapped[int] = mapped_column(
+        Integer,
+        primary_key=True,
+    )
+
+    observation_id: Mapped[int | None] = mapped_column(
+        ForeignKey(
+            "ce_observations.id",
+            ondelete="SET NULL",
+        ),
+    )
+
+    competitor_id: Mapped[int | None] = mapped_column(
+        ForeignKey(
+            "ce_competitors.id",
+            ondelete="SET NULL",
+        ),
+        index=True,
+    )
+
+    severity: Mapped[str] = mapped_column(
+        String(20),
+        default="medium",
+    )
+
+    status: Mapped[str] = mapped_column(
+        String(20),
+        default="new",
+    )
+
+    message: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+    )
+
+    tenant_id: Mapped[str | None] = mapped_column(
+        String(100),
+        default="public",
+        index=True,
+    )
+
+    user_id: Mapped[int | None] = mapped_column(
+        Integer,
+        index=True,
     )
