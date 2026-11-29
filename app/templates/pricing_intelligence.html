@@ -1,0 +1,287 @@
+{% extends "competitive_engine/base.html" %}
+
+{% block title %}Pricing Intelligence | EvidLens{% endblock %}
+
+{% block content %}
+
+<div class="container-fluid">
+
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h2>Pricing Intelligence</h2>
+            <p class="text-muted">Monitor prices, discounts, promotions and pricing movements.</p>
+        </div>
+
+        <button class="btn btn-primary" data-bs-toggle="modal"
+                data-bs-target="#pricingModal">
+            + Record Price
+        </button>
+    </div>
+
+    <div id="pricing-error" class="alert alert-danger d-none" role="alert"></div>
+
+    <div class="row g-3 mb-4">
+
+        <div class="col-md-4">
+            <div class="card shadow-sm border-0">
+                <div class="card-body">
+                    <small class="text-muted">Price Records</small>
+                    <h3 id="price-record-count">—</h3>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-4">
+            <div class="card shadow-sm border-0">
+                <div class="card-body">
+                    <small class="text-muted">Products Tracked</small>
+                    <h3 id="products-tracked">—</h3>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-4">
+            <div class="card shadow-sm border-0">
+                <div class="card-body">
+                    <small class="text-muted">Markets Covered</small>
+                    <h3 id="markets-covered">—</h3>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-header bg-white">
+            <h5>Pricing Register</h5>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead>
+                    <tr>
+                        <th>Competitor</th>
+                        <th>Product</th>
+                        <th>Price</th>
+                        <th>Currency</th>
+                        <th>Market</th>
+                        <th>Date Observed</th>
+                    </tr>
+                </thead>
+                <tbody id="pricingTable">
+                    <tr>
+                        <td colspan="6" class="text-center">Loading pricing data...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+</div>
+
+<div class="modal fade" id="pricingModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+
+            <form id="pricingForm">
+                <div class="modal-header">
+                    <h5 class="modal-title">Record Competitor Price</h5>
+                    <button type="button" class="btn-close"
+                            data-bs-dismiss="modal"></button>
+                </div>
+
+                <div class="modal-body">
+                    <div id="pricing-form-error" class="alert alert-danger d-none" role="alert"></div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Competitor *</label>
+                        <select id="priceCompetitor" class="form-select" required>
+                            <option value="">Select competitor…</option>
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Product Name *</label>
+                        <input type="text" id="productName"
+                               class="form-control" required maxlength="255">
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Price *</label>
+                            <input type="number" step="0.01" min="0" id="price"
+                                   class="form-control" required>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Currency</label>
+                            <input type="text" id="currency"
+                                   class="form-control" value="KES" maxlength="3">
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Pack Size</label>
+                            <input type="text" id="packSize" class="form-control" placeholder="e.g. 500g">
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Channel</label>
+                            <select id="channel" class="form-select">
+                                <option value="retail">Retail</option>
+                                <option value="wholesale">Wholesale</option>
+                                <option value="online">Online</option>
+                                <option value="distributor">Distributor</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Market / Location</label>
+                        <input type="text" id="priceMarket" class="form-control" placeholder="e.g. Nairobi, Kenya">
+                        <div class="form-text">Saved as County + Country (first part = county, last part = country if comma-separated).</div>
+                    </div>
+
+                </div>
+
+                <div class="modal-footer">
+                    <button type="submit" class="btn btn-primary" id="savePriceBtn">
+                        Save Price Record
+                    </button>
+                </div>
+            </form>
+
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let competitorNames = {};
+function fmtDate(v) { if (!v) return "—"; const d = new Date(v); return isNaN(d) ? String(v) : d.toLocaleDateString(); }
+function fmtPrice(v, currency) {
+    const n = Number(v);
+    if (isNaN(n)) return "—";
+    try { return new Intl.NumberFormat(undefined, { style: "currency", currency: currency || "KES" }).format(n); }
+    catch { return `${n.toFixed(2)} ${currency || "KES"}`; }
+}
+
+async function loadCompetitors() {
+    try {
+        const r = await fetch("/api/competitive/competitors?limit=100");
+        if (!r.ok) return;
+        const data = await r.json();
+        const list = Array.isArray(data) ? data : data.items || [];
+        const sel = document.getElementById("priceCompetitor");
+        list.forEach(c => {
+            competitorNames[c.id] = c.name;
+            const o = document.createElement("option");
+            o.value = c.id; o.textContent = c.name;
+            sel.appendChild(o);
+        });
+    } catch (e) { console.error(e); }
+}
+
+async function loadPricing() {
+    try {
+        const response = await fetch("/api/competitive/pricing?limit=100");
+        if (!response.ok) throw new Error("Pricing data unavailable");
+
+        const data = await response.json();
+        const records = Array.isArray(data) ? data : data.items || [];
+
+        document.getElementById("price-record-count").textContent = records.length;
+
+        const products = new Set(records.map(x => x.product_name).filter(Boolean));
+        // FIX: API has no `market` field - it has county + country.
+        // Old code used x.market, so Markets Covered was always 0.
+        const markets = new Set(records.map(x => [x.county, x.country].filter(Boolean).join(", ")).filter(Boolean));
+
+        document.getElementById("products-tracked").textContent = products.size;
+        document.getElementById("markets-covered").textContent = markets.size;
+
+        const tbody = document.getElementById("pricingTable");
+        tbody.innerHTML = "";
+
+        records.forEach(item => {
+            const row = document.createElement("tr");
+
+            [
+                competitorNames[item.competitor_id] || `#${item.competitor_id ?? "—"}`,
+                item.product_name,
+                fmtPrice(item.price, item.currency),
+                item.currency || "KES",
+                [item.county, item.country].filter(Boolean).join(", ") || "—",
+                fmtDate(item.observed_at)
+            ].forEach(value => {
+                const cell = document.createElement("td");
+                cell.textContent = value ?? "—";
+                row.appendChild(cell);
+            });
+
+            tbody.appendChild(row);
+        });
+
+        if (!records.length) {
+            tbody.innerHTML =
+                '<tr><td colspan="6" class="text-center">No pricing records found.</td></tr>';
+        }
+
+    } catch (error) {
+        console.error(error);
+        document.getElementById("pricingTable").innerHTML =
+            '<tr><td colspan="6" class="text-danger text-center">Could not load pricing data.</td></tr>';
+    }
+}
+
+document.getElementById("pricingForm").addEventListener("submit", async function(e) {
+    e.preventDefault();
+    const btn = document.getElementById("savePriceBtn");
+    const errBox = document.getElementById("pricing-form-error");
+    btn.disabled = true;
+    errBox.classList.add("d-none");
+
+    // FIX: `market` is not an API field - split it into county / country.
+    const market = (document.getElementById("priceMarket").value || "").split(",").map(s => s.trim()).filter(Boolean);
+    const payload = {
+        competitor_id: Number(document.getElementById("priceCompetitor").value),
+        product_name: document.getElementById("productName").value.trim(),
+        price: Number(document.getElementById("price").value),
+        currency: (document.getElementById("currency").value || "KES").trim().toUpperCase(),
+        pack_size: document.getElementById("packSize").value.trim() || null,
+        channel: document.getElementById("channel").value,
+        county: market.length > 1 ? market[0] : (market[0] || null),
+        country: market.length > 1 ? market[market.length - 1] : "Kenya",
+    };
+
+    try {
+        const response = await fetch("/api/competitive/pricing", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(payload)
+        });
+
+        if (!response.ok) {
+            const result = await response.json().catch(() => ({}));
+            let detail = result.detail || "Unable to save price";
+            if (Array.isArray(detail)) detail = detail.map(d => `${(d.loc || []).join(".")}: ${d.msg}`).join("; ");
+            throw new Error(detail);
+        }
+
+        this.reset();
+        document.getElementById("currency").value = "KES";
+        bootstrap.Modal.getInstance(document.getElementById("pricingModal")).hide();
+        loadPricing();
+
+    } catch (error) {
+        errBox.textContent = error.message;
+        errBox.classList.remove("d-none");
+    } finally {
+        btn.disabled = false;
+    }
+});
+
+loadCompetitors().then(loadPricing);
+</script>
+{% endblock %}
