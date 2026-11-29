@@ -1,294 +1,144 @@
-<div id="lens-widget" class="fixed bottom-5 right-5 z-[9999]">
-
+<div id="lens-widget">
   <style>
-    #lens-widget {
-      font-family: Inter, ui-sans-serif, system-ui, sans-serif;
-      --lens-navy: #0A1F44;
-      --lens-teal: #14B8A6;
-      --lens-muted: #718096;
-    }
+    /* SELF-CONTAINED - NO TAILWIND NEEDED */
+    #lens-widget{font-family:Inter,ui-sans-serif,system-ui,sans-serif;position:fixed;bottom:20px;right:20px;z-index:9999;--lens-navy:#0A1F44;--lens-teal:#14B8A6}
+    #lens-widget *{box-sizing:border-box}
+    #lens-chat{width:420px;max-width:calc(100vw - 28px);height:min(690px,calc(100vh - 105px));border:1px solid #DFE6EF;box-shadow:0 25px 80px rgba(10,31,68,.22);overflow:hidden;border-radius:19px;background:#fff;position:absolute;bottom:76px;right:0;display:flex;flex-direction:column}
+    #lens-chat.hidden{display:none}
+    #lens-messages{flex:1;min-height:0;overflow-y:auto;padding:16px;background:#F8FAFC;scrollbar-width:thin;scrollbar-color:#CBD5E1 transparent}
+    #lens-messages::-webkit-scrollbar{width:5px}
+    #lens-messages::-webkit-scrollbar-thumb{background:#CBD5E1;border-radius:10px}
+    .lens-message{display:flex;margin-bottom:16px;animation:lensAppear .2s ease-out}
+    @keyframes lensAppear{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+    .lens-avatar{width:30px;height:30px;border-radius:10px;background:#fff;border:1px solid #DFE6EF;display:flex;justify-content:center;align-items:center;font-size:11px;font-weight:900;flex-shrink:0;margin-right:9px;overflow:hidden;color:#087E78}
+    .lens-avatar img{width:100%;height:100%;object-fit:contain}
+    .lens-bubble{max-width:84%;padding:12px 14px;border-radius:4px 14px 14px 14px;font-size:12px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
+    .lens-ai-bubble{background:#F2F5F9;color:#25364C}
+    .lens-user-bubble{background:#0A1F44;color:#fff;border-radius:14px 4px 14px 14px}
+    .lens-user-row{justify-content:flex-end}
+    .lens-suggestion{display:inline-flex;align-items:center;padding:9px 12px;border:1px solid #DCE5ED;background:#fff;color:#40546D;font-size:11px;font-weight:700;border-radius:10px;text-align:left;transition:.2s;cursor:pointer}
+    .lens-suggestion:hover{border-color:#14B8A6;background:#F0FAF9;color:#087E78}
+    .lens-suggestion span+span{margin-left:8px}
+    .lens-send{background:#0A1F44;color:#fff;border-radius:11px;min-width:44px;font-weight:800;transition:.2s;border:none;cursor:pointer;padding:0 16px;height:44px}
+    .lens-send:hover{background:#14B8A6;color:#073B39}
+    .lens-send:disabled{opacity:.45;cursor:not-allowed}
+    .lens-dot{width:6px;height:6px;border-radius:50%;background:#14B8A6;animation:lensPulse 1s infinite alternate;flex-shrink:0}
+    @keyframes lensPulse{from{opacity:.3}to{opacity:1}}
+    #lens-input{outline:none;resize:none;min-height:42px;max-height:100px;flex:1;border:1px solid #E2E8F0;border-radius:12px;padding:12px;font-size:12px;line-height:1.5;font-family:inherit}
+    #lens-input:focus{border-color:#14B8A6}
 
-    #lens-chat {
-      width: 420px;
-      max-width: calc(100vw - 28px);
-      height: min(690px, calc(100vh - 105px));
-      border: 1px solid #DFE6EF;
-      box-shadow: 0 25px 80px rgba(10,31,68,.22);
-      overflow: hidden;
-      border-radius: 19px;
-      background: #fff;
-      position: absolute;
-      bottom: 76px;
-      right: 0;
-      display: flex;
-      flex-direction: column;
-    }
+    /* LAUNCHER */
+    #lens-launcher{width:62px;height:62px;border-radius:19px;background:#fff;box-shadow:0 9px 30px rgba(10,31,68,.3);transition:.25s;border:1px solid rgba(255,255,255,.2);overflow:hidden;padding:0;display:flex;align-items:center;justify-content:center;cursor:pointer;margin-left:auto}
+    #lens-launcher img{width:100%;height:100%;object-fit:contain}
+    #lens-launcher:hover{transform:translateY(-3px)}
 
-    #lens-chat.hidden { display: none; }
+    /* HEADER - was Tailwind flex/px-4/py-4, now pure CSS */
+    .lens-header{padding:16px;background:linear-gradient(115deg,#081B3A,#123B64);color:#fff;flex-shrink:0}
+    .lens-header-top{display:flex;align-items:center;justify-content:space-between}
+    .lens-header-left{display:flex;align-items:center;gap:12px}
+    .lens-header-logo{width:40px;height:40px;border-radius:12px;background:#fff;display:flex;align-items:center;justify-content:center;flex-shrink:0;overflow:hidden}
+    .lens-header-logo img{width:100%;height:100%;object-fit:contain}
+    .lens-header-title{font-weight:800;font-size:14px;letter-spacing:-.2px}
+    .lens-header-sub{display:flex;align-items:center;gap:8px;margin-top:4px}
+    .lens-header-sub span:last-child{font-size:10px;color:#DBEAFE}
+    .lens-header-actions{display:flex;align-items:center;gap:8px}
+    .lens-icon-btn{width:32px;height:32px;border-radius:8px;background:rgba(255,255,255,.1);border:none;color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:12px}
+    .lens-icon-btn:hover{background:rgba(255,255,255,.2)}
+    .lens-header-bottom{margin-top:16px;padding-top:12px;border-top:1px solid rgba(255,255,255,.1);display:flex;justify-content:space-between;align-items:center}
+    .lens-header-bottom div{font-size:9px;letter-spacing:1.5px;font-weight:700;color:#DBEAFE;text-transform:uppercase}
+    .lens-badge{font-size:9px;background:rgba(255,255,255,.1);padding:4px 8px;border-radius:999px;color:#99F6E4}
 
-    #lens-messages {
-      scrollbar-width: thin;
-      scrollbar-color: #CBD5E1 transparent;
-      flex: 1;
-      min-height: 0;
-      overflow-y: auto;
-    }
+    /* WELCOME */
+    .lens-welcome-kicker{font-size:10px;font-weight:800;letter-spacing:2px;color:#0F766E;text-transform:uppercase}
+    .lens-welcome-title{font-size:24px;font-weight:900;color:#0A1F44;margin:12px 0 0;line-height:1.2}
+    .lens-welcome-text{font-size:12px;color:#64748B;line-height:1.6;margin:12px 0 0}
+    .lens-suggest-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+    .lens-tip{margin-top:20px;border-radius:12px;border:1px solid #CCFBF1;padding:12px;background:#EFF9F7}
+    .lens-tip-title{font-size:10px;font-weight:800;color:#115E59;text-transform:uppercase;letter-spacing:.5px}
+    .lens-tip-text{font-size:11px;color:#475569;margin-top:8px;line-height:1.6}
 
-    #lens-messages::-webkit-scrollbar { width: 5px; }
-    #lens-messages::-webkit-scrollbar-thumb {
-      background: #CBD5E1;
-      border-radius: 10px;
-    }
+    /* TYPING / FOLLOWUPS / FOOTER - in flow, never overlap */
+    #lens-typing,#lens-followups,#lens-chat > footer{flex-shrink:0}
+    #lens-typing{padding:8px 16px;background:#fff;border-top:1px solid #F1F5F9}
+    .lens-typing-row{display:flex;align-items:center;gap:8px;font-size:11px;color:#64748B}
+    #lens-followups{padding:8px 12px;background:#fff;border-top:1px solid #F1F5F9}
+    .lens-followups-title{font-size:9px;font-weight:700;color:#94A3B8;text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px}
+    #lens-followup-list{display:flex;flex-wrap:wrap;gap:8px}
+    .lens-footer{background:#fff;border-top:1px solid #E2E8F0;padding:12px}
+    .lens-form{display:flex;align-items:flex-end;gap:8px}
+    .lens-footer-note{display:flex;justify-content:space-between;align-items:center;margin-top:8px;padding:0 4px}
+    .lens-footer-note span{font-size:9px;color:#94A3B8}
 
-    .lens-message {
-      display: flex;
-      margin-bottom: 16px;
-      animation: lensAppear .2s ease-out;
-    }
-
-    @keyframes lensAppear {
-      from { opacity: 0; transform: translateY(5px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-
-    .lens-avatar {
-      width: 30px;
-      height: 30px;
-      border-radius: 10px;
-      background: #fff;
-      border: 1px solid #DFE6EF;
-      color: #087E78;
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      font-size: 11px;
-      font-weight: 900;
-      flex-shrink: 0;
-      margin-right: 9px;
-      overflow: hidden;
-    }
-
-    .lens-avatar img {
-      width: 100%;
-      height: 100%;
-      object-fit: contain;
-    }
-
-    .lens-bubble {
-      max-width: 84%;
-      padding: 12px 14px;
-      border-radius: 4px 14px 14px 14px;
-      font-size: 12px;
-      line-height: 1.7;
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
-    }
-
-    .lens-ai-bubble {
-      background: #F2F5F9;
-      color: #25364C;
-    }
-
-    .lens-user-bubble {
-      background: #0A1F44;
-      color: white;
-      border-radius: 14px 4px 14px 14px;
-    }
-
-    .lens-user-row {
-      justify-content: flex-end;
-    }
-
-    .lens-suggestion {
-      display: inline-flex;
-      padding: 9px 12px;
-      border: 1px solid #DCE5ED;
-      background: white;
-      color: #40546D;
-      font-size: 11px;
-      font-weight: 700;
-      border-radius: 10px;
-      text-align: left;
-      transition: .2s;
-      cursor: pointer;
-    }
-
-    .lens-suggestion:hover {
-      border-color: #14B8A6;
-      background: #F0FAF9;
-      color: #087E78;
-    }
-
-    .lens-send {
-      background: #0A1F44;
-      color: white;
-      border-radius: 11px;
-      min-width: 44px;
-      font-weight: 800;
-      transition: .2s;
-    }
-
-    .lens-send:hover {
-      background: #14B8A6;
-      color: #073B39;
-    }
-
-    .lens-send:disabled {
-      opacity: .45;
-      cursor: not-allowed;
-    }
-
-    .lens-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: #14B8A6;
-      animation: lensPulse 1s infinite alternate;
-    }
-
-    @keyframes lensPulse {
-      from { opacity: .3; }
-      to { opacity: 1; }
-    }
-
-    #lens-input {
-      outline: none;
-      resize: none;
-      min-height: 42px;
-      max-height: 100px;
-    }
-
-    #lens-input:focus {
-      border-color: #14B8A6;
-    }
-
-    #lens-launcher {
-      width: 62px;
-      height: 62px;
-      border-radius: 19px;
-      background: #fff;
-      box-shadow: 0 9px 30px rgba(10,31,68,.3);
-      color: white;
-      transition: .25s;
-      border: 1px solid rgba(255,255,255,.2);
-      overflow: hidden;
-      padding: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    #lens-launcher img {
-      width: 100%;
-      height: 100%;
-      object-fit: contain;
-    }
-
-    #lens-launcher:hover {
-      transform: translateY(-3px);
-    }
-
-    #lens-typing, #lens-followups, #lens-chat > footer {
-      flex-shrink: 0;
-    }
-
-    @media(max-width:480px) {
-      #lens-chat {
-        position: fixed;
-        right: 10px;
-        left: 10px;
-        bottom: 85px;
-        width: auto;
-        max-width: none;
-        height: min(680px, calc(100dvh - 110px));
-      }
-      #lens-launcher {
-        width: 57px;
-        height: 57px;
-      }
+    @media(max-width:480px){
+      #lens-chat{position:fixed;right:10px;left:10px;bottom:85px;width:auto;max-width:none;height:min(680px,calc(100dvh - 110px))}
+      #lens-launcher{width:57px;height:57px}
     }
   </style>
 
-  <!-- FLOATING LAUNCHER - LOGO from app/static/logo.png -->
   <button id="lens-launcher" type="button" aria-label="Open Lens AI" aria-expanded="false">
     <img src="/static/logo.png" alt="EvidLens" onerror="this.style.display='none';this.parentElement.textContent='EL';this.parentElement.style.cssText='background:linear-gradient(140deg,#0A1F44,#123E65);color:#fff;font-weight:900;font-size:20px;'" />
   </button>
 
-  <!-- MAIN AI INTERFACE -->
   <section id="lens-chat" class="hidden" aria-label="EvidLens AI assistant">
-
-    <!-- HEADER - LOGO from app/static/logo.png -->
-    <header class="px-4 py-4 text-white" style="background:linear-gradient(115deg,#081B3A,#123B64)">
-      <div class="flex items-center justify-between">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-xl bg-white flex items-center justify-center flex-shrink-0 overflow-hidden">
-            <img src="/static/logo.png" alt="EvidLens" class="w-full h-full object-contain" onerror="this.style.display='none';this.parentElement.style.background='linear-gradient(135deg,#14B8A6,#70D8C9)';this.parentElement.textContent='EL';this.parentElement.style.color='#073B39';this.parentElement.style.fontWeight='900';" />
-          </div>
+    <header class="lens-header">
+      <div class="lens-header-top">
+        <div class="lens-header-left">
+          <div class="lens-header-logo"><img src="/static/logo.png" alt="EvidLens" onerror="this.style.display='none';this.parentElement.textContent='EL';this.parentElement.style.background='linear-gradient(135deg,#14B8A6,#70D8C9)';this.parentElement.style.color='#073B39';this.parentElement.style.fontWeight='900';" /></div>
           <div>
-            <div class="font-extrabold text-sm tracking-tight">Lens Intelligence</div>
-            <div class="flex items-center gap-2 mt-1">
-              <span class="lens-dot"></span>
-              <span class="text-[10px] text-blue-100">EvidLens AI Assistant</span>
-            </div>
+            <div class="lens-header-title">Lens Intelligence</div>
+            <div class="lens-header-sub"><span class="lens-dot"></span><span>EvidLens AI Assistant</span></div>
           </div>
         </div>
-        <div class="flex items-center gap-2">
-          <button id="lens-clear" type="button" title="Clear conversation" class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-xs">↺</button>
-          <button id="lens-minimize" type="button" aria-label="Minimize chat" class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-lg">−</button>
+        <div class="lens-header-actions">
+          <button id="lens-clear" type="button" title="Clear conversation" class="lens-icon-btn">↺</button>
+          <button id="lens-minimize" type="button" aria-label="Minimize chat" class="lens-icon-btn">−</button>
         </div>
       </div>
-      <div class="mt-4 pt-3 border-t border-white/10 flex justify-between items-center">
-        <div class="text-[9px] tracking-[1.5px] font-bold text-blue-100 uppercase">Research · Insights · Impact</div>
-        <span class="text-[9px] bg-white/10 px-2 py-1 rounded-full text-teal-200">INTELLIGENCE DESK</span>
+      <div class="lens-header-bottom">
+        <div>Research · Insights · Impact</div>
+        <span class="lens-badge">INTELLIGENCE DESK</span>
       </div>
     </header>
 
-    <!-- CONVERSATION -->
-    <main id="lens-messages" class="p-4 overflow-y-auto" style="background:#F8FAFC">
+    <main id="lens-messages">
       <div id="lens-welcome">
-        <div class="pt-3 pb-4">
-          <div class="text-[10px] font-extrabold tracking-[2px] text-teal-700 uppercase">Welcome to EvidLens</div>
-          <h2 class="text-2xl font-black text-[#0A1F44] mt-3 leading-tight">Intelligence begins with a question.</h2>
-          <p class="text-xs text-gray-500 leading-relaxed mt-3">Explore markets, analyse opportunities, understand consumer behaviour and make better-informed decisions. What would you like to investigate?</p>
+        <div style="padding:12px 0 16px">
+          <div class="lens-welcome-kicker">Welcome to EvidLens</div>
+          <h2 class="lens-welcome-title">Intelligence begins with a question.</h2>
+          <p class="lens-welcome-text">Explore markets, analyse opportunities, understand consumer behaviour and make better-informed decisions. What would you like to investigate?</p>
         </div>
-        <div class="grid grid-cols-2 gap-2 mt-2">
-          <button class="lens-suggestion" data-prompt="Analyse the market opportunities in Kenya."><span>📊</span><span class="ml-2">Market opportunities</span></button>
-          <button class="lens-suggestion" data-prompt="Analyse consumer trends and purchasing behaviour in Kenya."><span>👥</span><span class="ml-2">Consumer insights</span></button>
-          <button class="lens-suggestion" data-prompt="Identify competitors and analyse their market positioning."><span>🏢</span><span class="ml-2">Competitor intelligence</span></button>
-          <button class="lens-suggestion" data-prompt="Identify investment and business opportunities in Kenya."><span>💡</span><span class="ml-2">Business opportunities</span></button>
-          <button class="lens-suggestion" data-prompt="Analyse agricultural market trends and opportunities in Kenya."><span>🌱</span><span class="ml-2">Agriculture</span></button>
-          <button class="lens-suggestion" data-prompt="Analyse government policies and their implications for businesses."><span>⚖️</span><span class="ml-2">Policy intelligence</span></button>
+        <div class="lens-suggest-grid">
+          <button class="lens-suggestion" data-prompt="Analyse the market opportunities in Kenya."><span>📊</span><span>Market opportunities</span></button>
+          <button class="lens-suggestion" data-prompt="Analyse consumer trends and purchasing behaviour in Kenya."><span>👥</span><span>Consumer insights</span></button>
+          <button class="lens-suggestion" data-prompt="Identify competitors and analyse their market positioning."><span>🏢</span><span>Competitor intelligence</span></button>
+          <button class="lens-suggestion" data-prompt="Identify investment and business opportunities in Kenya."><span>💡</span><span>Business opportunities</span></button>
+          <button class="lens-suggestion" data-prompt="Analyse agricultural market trends and opportunities in Kenya."><span>🌱</span><span>Agriculture</span></button>
+          <button class="lens-suggestion" data-prompt="Analyse government policies and their implications for businesses."><span>⚖️</span><span>Policy intelligence</span></button>
         </div>
-        <div class="mt-5 rounded-xl border border-teal-100 p-3" style="background:#EFF9F7">
-          <div class="text-[10px] font-extrabold text-teal-800 uppercase tracking-wider">Intelligence tip</div>
-          <p class="text-[11px] text-gray-600 mt-2 leading-relaxed">Ask specific questions. Include the county, sector, product, target audience or time period to get more focused analysis.</p>
+        <div class="lens-tip">
+          <div class="lens-tip-title">Intelligence tip</div>
+          <p class="lens-tip-text">Ask specific questions. Include the county, sector, product, target audience or time period to get more focused analysis.</p>
         </div>
       </div>
     </main>
 
-    <!-- TYPING INDICATOR -->
-    <div id="lens-typing" class="hidden px-4 py-2 bg-white border-t border-gray-100">
-      <div class="flex items-center gap-2 text-[11px] text-gray-500">
-        <span class="lens-dot"></span>
-        <span>Lens is analysing your question...</span>
-      </div>
+    <div id="lens-typing" class="hidden">
+      <div class="lens-typing-row"><span class="lens-dot"></span><span>Lens is analysing your question...</span></div>
     </div>
 
-    <!-- FOLLOW-UP SUGGESTIONS -->
-    <div id="lens-followups" class="hidden px-3 py-2 bg-white border-t border-gray-100">
-      <div class="text-[9px] font-bold text-gray-400 uppercase tracking-wider mb-2">Explore further</div>
-      <div id="lens-followup-list" class="flex flex-wrap gap-2"></div>
+    <div id="lens-followups" class="hidden">
+      <div class="lens-followups-title">Explore further</div>
+      <div id="lens-followup-list"></div>
     </div>
 
-    <!-- INPUT AREA -->
-    <footer class="bg-white border-t border-gray-200 p-3">
-      <form id="lens-form" class="flex items-end gap-2">
-        <textarea id="lens-input" rows="1" maxlength="5000" placeholder="Ask Lens anything about markets..." class="flex-1 border border-gray-200 rounded-xl px-3 py-3 text-xs leading-relaxed"></textarea>
-        <button id="lens-send" type="submit" class="lens-send px-4 h-[44px]" aria-label="Send message">↑</button>
+    <footer class="lens-footer">
+      <form id="lens-form" class="lens-form">
+        <textarea id="lens-input" rows="1" maxlength="5000" placeholder="Ask Lens anything about markets..."></textarea>
+        <button id="lens-send" type="submit" class="lens-send" aria-label="Send message">↑</button>
       </form>
-      <div class="flex justify-between items-center mt-2 px-1">
-        <span class="text-[9px] text-gray-400">Powered by EvidLens</span>
-        <span class="text-[9px] text-gray-400">AI-generated insights · Verify critical information</span>
+      <div class="lens-footer-note">
+        <span>Powered by EvidLens</span>
+        <span>AI-generated insights · Verify critical information</span>
       </div>
     </footer>
   </section>
@@ -313,23 +163,11 @@
   const followupList = root.querySelector("#lens-followup-list");
   let history = [];
   let busy = false;
-  function openChat() {
-    chat.classList.remove("hidden");
-    launcher.setAttribute("aria-expanded", "true");
-    input.focus();
-  }
-  function closeChat() {
-    chat.classList.add("hidden");
-    launcher.setAttribute("aria-expanded", "false");
-  }
-  launcher.addEventListener("click", () => {
-    if (chat.classList.contains("hidden")) openChat();
-    else closeChat();
-  });
+  function openChat() { chat.classList.remove("hidden"); launcher.setAttribute("aria-expanded", "true"); input.focus(); }
+  function closeChat() { chat.classList.add("hidden"); launcher.setAttribute("aria-expanded", "false"); }
+  launcher.addEventListener("click", () => { if (chat.classList.contains("hidden")) openChat(); else closeChat(); });
   minimize.addEventListener("click", closeChat);
-  function scrollBottom() {
-    messages.scrollTop = messages.scrollHeight;
-  }
+  function scrollBottom() { messages.scrollTop = messages.scrollHeight; }
   function addMessage(text, sender) {
     if (welcome) welcome.classList.add("hidden");
     const row = document.createElement("div");
@@ -338,8 +176,7 @@
       const avatar = document.createElement("div");
       avatar.className = "lens-avatar";
       const img = document.createElement("img");
-      img.src = "/static/logo.png";
-      img.alt = "EvidLens";
+      img.src = "/static/logo.png"; img.alt = "EvidLens";
       img.onerror = function() { avatar.textContent = "EL"; avatar.style.background = "#E8F5F4"; };
       avatar.appendChild(img);
       row.appendChild(avatar);
@@ -354,23 +191,17 @@
   function setBusy(value) {
     busy = value;
     typing.classList.toggle("hidden", !value);
-    send.disabled = value;
-    input.disabled = value;
+    send.disabled = value; input.disabled = value;
     send.textContent = value ? "…" : "↑";
     if (value) scrollBottom();
   }
-  function resetFollowups() {
-    followups.classList.add("hidden");
-    followupList.replaceChildren();
-  }
+  function resetFollowups() { followups.classList.add("hidden"); followupList.replaceChildren(); }
   function showFollowups(items) {
     resetFollowups();
     if (!Array.isArray(items) || !items.length) return;
     items.slice(0, 3).forEach(item => {
       const button = document.createElement("button");
-      button.type = "button";
-      button.className = "lens-suggestion";
-      button.textContent = String(item);
+      button.type = "button"; button.className = "lens-suggestion"; button.textContent = String(item);
       button.addEventListener("click", () => { sendMessage(String(item)); });
       followupList.appendChild(button);
     });
@@ -380,19 +211,13 @@
     const msg = String(message || "").trim();
     if (!msg || busy) return;
     addMessage(msg, "user");
-    input.value = "";
-    input.style.height = "42px";
-    resetFollowups();
-    setBusy(true);
+    input.value = ""; input.style.height = "42px";
+    resetFollowups(); setBusy(true);
     try {
       const token = localStorage.getItem("token") || "";
       const headers = { "Content-Type": "application/json" };
       if (token) headers["Authorization"] = "Bearer " + token;
-      const response = await fetch("/api/chat", {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ message: msg, history: history.slice(-12), context: { application: "EvidLens", interface: "Lens Intelligence" } })
-      });
+      const response = await fetch("/api/chat", { method: "POST", headers, body: JSON.stringify({ message: msg, history: history.slice(-12), context: { application: "EvidLens", interface: "Lens Intelligence" } }) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || data.detail || "Request failed");
       const reply = data.reply || data.response || data.answer || data.message;
@@ -400,39 +225,21 @@
       const answer = String(reply);
       history.push({role: "user", content: msg}, {role: "assistant", content: answer});
       history = history.slice(-20);
-      setBusy(false);
-      addMessage(answer, "ai");
+      setBusy(false); addMessage(answer, "ai");
       showFollowups(data.followups || data.suggested_questions || []);
-    } catch(error) {
-      setBusy(false);
-      addMessage("I couldn't complete that request. " + error.message + "\n\nPlease try again.", "ai");
-    }
+    } catch(error) { setBusy(false); addMessage("I couldn't complete that request. " + error.message + "\n\nPlease try again.", "ai"); }
   }
-  form.addEventListener("submit", function(event) {
-    event.preventDefault();
-    sendMessage(input.value);
-  });
-  root.querySelectorAll(".lens-suggestion[data-prompt]").forEach(button => {
-    button.addEventListener("click", () => { sendMessage(button.dataset.prompt); });
-  });
-  input.addEventListener("keydown", function(event) {
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      if (!busy) form.requestSubmit();
-    }
-  });
-  input.addEventListener("input", function() {
-    input.style.height = "42px";
-    input.style.height = Math.min(input.scrollHeight, 100) + "px";
-  });
+  form.addEventListener("submit", function(event) { event.preventDefault(); sendMessage(input.value); });
+  root.querySelectorAll(".lens-suggestion[data-prompt]").forEach(button => { button.addEventListener("click", () => { sendMessage(button.dataset.prompt); }); });
+  input.addEventListener("keydown", function(event) { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); if (!busy) form.requestSubmit(); } });
+  input.addEventListener("input", function() { input.style.height = "42px"; input.style.height = Math.min(input.scrollHeight, 100) + "px"; });
   clear.addEventListener("click", function() {
     if (busy) return;
     if (!confirm("Clear this conversation?")) return;
     history = [];
     messages.querySelectorAll(".lens-message").forEach(message => message.remove());
     if (welcome) welcome.classList.remove("hidden");
-    resetFollowups();
-    input.value = "";
+    resetFollowups(); input.value = "";
   });
 })();
 </script>
