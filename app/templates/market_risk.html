@@ -1,6 +1,20 @@
 {% extends "base.html" %}
 {% block title %}Risk Sentinel | EvidLens{% endblock %}
 {% block content %}
+{# Defensive defaults - if pages.py renders this without context, don't crash #}
+{% set total = total|default(0) %}
+{% set critical = critical|default(0) %}
+{% set high = high|default(0) %}
+{% set medium = medium|default(0) %}
+{% set low = low|default(0) %}
+{% set open_count = open_count|default(0) %}
+{% set mitigated = mitigated|default(0) %}
+{% set closed = closed|default(0) %}
+{% set overdue = overdue|default(0) %}
+{% set risks = risks|default([]) %}
+{% set risk_types = risk_types|default([]) %}
+{% set risk_statuses = risk_statuses|default([]) %}
+{% set today = today|default('') %}
 <div class="rs-shell">
   <header class="rs-hero">
     <div class="rs-eyebrow">EVIDLENS / ENTERPRISE INTELLIGENCE</div>
