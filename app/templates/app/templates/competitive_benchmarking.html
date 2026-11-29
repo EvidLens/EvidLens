@@ -1,0 +1,190 @@
+{% extends "competitive_engine/base.html" %}
+
+{% block title %}Competitive Benchmarking | EvidLens{% endblock %}
+
+{% block content %}
+
+<div class="container-fluid">
+
+    <h2>Competitive Benchmarking</h2>
+    <p class="text-muted mb-4">
+        Compare competitors across products, pricing, market presence and performance.
+    </p>
+
+    <div class="card shadow-sm border-0 mb-4">
+        <div class="card-header bg-white">
+            <h5>Benchmark Configuration</h5>
+        </div>
+
+        <div class="card-body">
+            <form id="benchmarkForm">
+                <div class="row g-3">
+
+                    <div class="col-md-4">
+                        <label class="form-label">Industry</label>
+                        <input type="text" id="industry" class="form-control" placeholder="e.g. FMCG">
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label">Market (Country)</label>
+                        <input type="text" id="market" class="form-control" placeholder="e.g. Kenya">
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label">Benchmark Category</label>
+                        <select id="benchmarkType" class="form-select">
+                            <option value="overall">Overall</option>
+                            <option value="pricing">Pricing</option>
+                            <option value="products">Products</option>
+                            <option value="digital">Digital Presence</option>
+                            <option value="operations">Operations</option>
+                        </select>
+                    </div>
+
+                    <div class="col-12">
+                        <button class="btn btn-primary" type="submit" id="runBtn">
+                            Generate Benchmark
+                        </button>
+                    </div>
+
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-header bg-white">
+            <h5>Benchmark Results</h5>
+        </div>
+
+        <div class="card-body">
+            <div id="benchmarkResults">
+                <p class="text-muted">
+                    Configure your benchmark to view available comparative records.
+                </p>
+            </div>
+
+            <div class="table-responsive mt-3">
+                <table class="table table-bordered" id="benchmarkTable">
+                    <thead>
+                        <tr>
+                            <th>Competitor</th>
+                            <th>Products</th>
+                            <th>Observations</th>
+                            <th>Pricing Records</th>
+                            <th>Benchmark Score</th>
+                        </tr>
+                    </thead>
+                    <tbody><tr><td colspan="5" class="text-muted text-center">No benchmark run yet.</td></tr></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="alert alert-warning mt-4">
+        Benchmark results are only as reliable as the underlying evidence.
+        Missing, estimated and non-comparable figures should not be treated as verified performance.
+    </div>
+
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function fetchJSON(url) {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(url + " failed");
+    return r.json();
+}
+
+document.getElementById("benchmarkForm").addEventListener("submit", async function(e) {
+    e.preventDefault();
+    const btn = document.getElementById("runBtn");
+    const results = document.getElementById("benchmarkResults");
+    const tbody = document.querySelector("#benchmarkTable tbody");
+    btn.disabled = true;
+    btn.textContent = "Generating…";
+    results.textContent = "Loading competitors, products, observations and pricing…";
+    tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted">Loading…</td></tr>';
+
+    const industry = document.getElementById("industry").value.trim();
+    const market = document.getElementById("market").value.trim();
+    const type = document.getElementById("benchmarkType").value;
+
+    try {
+        // FIX: There is no GET /api/competitive/benchmark endpoint - old code
+        // always got a 404 ("Benchmark could not be generated").
+        // Benchmark is now computed client-side from the real list endpoints.
+        const [competitors, products, observations, pricing] = await Promise.all([
+            fetchJSON("/api/competitive/competitors?limit=100"),
+            fetchJSON("/api/competitive/products?limit=100"),
+            fetchJSON("/api/competitive/observations?limit=100"),
+            fetchJSON("/api/competitive/pricing?limit=100"),
+        ]);
+
+        const list = (Array.isArray(competitors) ? competitors : competitors.items || [])
+            .filter(c => !industry || (c.industry || "").toLowerCase().includes(industry.toLowerCase()))
+            .filter(c => !market || (c.country || "").toLowerCase().includes(market.toLowerCase()));
+
+        if (!list.length) {
+            results.textContent = "No competitors match this industry / market filter.";
+            tbody.innerHTML = '<tr><td colspan="5" class="text-center">No competitors found.</td></tr>';
+            return;
+        }
+
+        const countBy = (rows, key) => {
+            const m = {};
+            (Array.isArray(rows) ? rows : rows.items || []).forEach(r => { m[r[key]] = (m[r[key]] || 0) + 1; });
+            return m;
+        };
+        const productCounts = countBy(products, "competitor_id");
+        const obsCounts = countBy(observations, "competitor_id");
+        const pricingCounts = countBy(pricing, "competitor_id");
+
+        // Digital / operations have no dedicated counts in the API - use
+        // observations in those categories as the closest proxy.
+        const catCounts = {};
+        (Array.isArray(observations) ? observations : observations.items || []).forEach(o => {
+            const k = `${o.competitor_id}:${(o.category || "").toLowerCase()}`;
+            catCounts[k] = (catCounts[k] || 0) + 1;
+        });
+
+        const rows = list.map(c => {
+            const p = productCounts[c.id] || 0;
+            const o = obsCounts[c.id] || 0;
+            const pr = pricingCounts[c.id] || 0;
+            let score;
+            if (type === "pricing") score = pr;
+            else if (type === "products") score = p;
+            else if (type === "digital") score = catCounts[`${c.id}:digital`] || 0;
+            else if (type === "operations") score = (catCounts[`${c.id}:expansion`] || 0) + (catCounts[`${c.id}:operations`] || 0);
+            else score = p + o + pr;
+            return { name: c.name || "Unnamed", products: p, observations: o, pricing: pr, score };
+        }).sort((a, b) => b.score - a.score);
+
+        const maxScore = Math.max(...rows.map(r => r.score), 1);
+        results.textContent = `${rows.length} competitor(s) benchmarked on ${type}. Score = activity count in that category (higher = more evidence, not verified performance).`;
+
+        tbody.innerHTML = "";
+        rows.forEach(item => {
+            const row = document.createElement("tr");
+            [item.name, item.products, item.observations, item.pricing, `${item.score} (${Math.round(item.score / maxScore * 100)}%)`].forEach(value => {
+                const cell = document.createElement("td");
+                cell.textContent = value;
+                row.appendChild(cell);
+            });
+            tbody.appendChild(row);
+        });
+
+    } catch (error) {
+        console.error(error);
+        results.textContent = "Benchmark could not be generated: " + error.message;
+        tbody.innerHTML = '<tr><td colspan="5" class="text-center text-danger">Could not load benchmark data.</td></tr>';
+    } finally {
+        btn.disabled = false;
+        btn.textContent = "Generate Benchmark";
+    }
+});
+</script>
+{% endblock %}
