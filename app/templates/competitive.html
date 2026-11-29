@@ -34,26 +34,33 @@
     {% set ns = namespace(high=0, total=0, rated=0, sum=0) %}
     {% for c in companies %}
       {% set _r_raw = c.get('rating') if c is mapping else c.__dict__.get('rating') %}
+      {% set _threat = c.get('threat_level') if c is mapping else c.__dict__.get('threat_level') %}
+      {% set _is_high = c.get('is_high_threat') if c is mapping else c.__dict__.get('is_high_threat') %}
       {% if _r_raw is not none %}
         {% set _r = _r_raw|float %}
         {% set ns.sum = ns.sum + _r %}
         {% set ns.rated = ns.rated + 1 %}
-        {% if _r >= 4 %}{% set ns.high = ns.high + 1 %}{% endif %}
+      {% endif %}
+      {% if _is_high or _threat == 'High' or (_threat is none and _r_raw is not none and (_r_raw|float) >= 4) %}
+        {% set ns.high = ns.high + 1 %}
       {% endif %}
       {% set ns.total = ns.total + 1 %}
     {% endfor %}
     <div class="grid grid-cols-3 gap-3 mb-6 text-center">
       <div class="bg-slate-50 rounded-xl p-4"><p class="text-2xl font-bold text-[#0A1F44]">{{ companies|length }}</p><p class="text-xs text-gray-500">Competitors Found</p></div>
       <div class="bg-red-50 rounded-xl p-4"><p class="text-2xl font-bold text-red-600">{{ ns.high }}</p><p class="text-xs text-gray-500">High Threat</p></div>
-      <div class="bg-teal-50 rounded-xl p-4"><p class="text-2xl font-bold text-teal-600">{% if ns.rated %}{{ ((ns.sum / ns.rated))|round(1) }}/5{% else %}—{% endif %}</p><p class="text-xs text-gray-500">Avg Rating</p></div>
+      <div class="bg-teal-50 rounded-xl p-4"><p class="text-2xl font-bold text-teal-600">{% if ns.rated %}{{ ((ns.sum / ns.rated))|round(1) }}/5{% else %}Not recorded{% endif %}</p><p class="text-xs text-gray-500">Avg Rating</p></div>
     </div>
     {% endif %}
     <div class="overflow-x-auto">
       <table class="w-full text-[14px]">
-        <thead><tr class="text-left text-sm text-gray-500 border-b"><th class="p-3">Company</th><th class="p-3">Sector</th><th class="p-3">County</th><th class="p-3">Rating</th><th class="p-3">Strength</th><th class="p-3"></th></tr></thead>
+        <thead><tr class="text-left text-sm text-gray-500 border-b"><th class="p-3">Company</th><th class="p-3">Sector</th><th class="p-3">County</th><th class="p-3">Rating</th><th class="p-3">Strength</th><th class="p-3">Threat</th><th class="p-3"></th></tr></thead>
         <tbody>
           {% for c in (companies or []) %}
           {% set _r_raw = c.get('rating') if c is mapping else c.__dict__.get('rating') %}
+          {% set _rating_display = c.get('rating_display') if c is mapping else c.__dict__.get('rating_display') %}
+          {% set _strength = c.get('strength') if c is mapping else c.__dict__.get('strength') %}
+          {% set _threat = c.get('threat_level') if c is mapping else c.__dict__.get('threat_level') %}
           {% set _name = c.get('name') if c is mapping else c.__dict__.get('name') %}
           {% set _sector = c.get('sector') if c is mapping else c.__dict__.get('sector') %}
           {% set _county = c.get('county') if c is mapping else c.__dict__.get('county') %}
@@ -67,16 +74,24 @@
           {% else %}
             {% set r = None %}
           {% endif %}
+          {# Fallback when backend did NOT send strength/threat: derive from rating #}
+          {% if not _strength %}
+            {% if r is not none and r >= 4 %}{% set _strength = 'Strong' %}{% elif r is not none and r >= 3 %}{% set _strength = 'Moderate' %}{% elif r is not none %}{% set _strength = 'Emerging' %}{% else %}{% set _strength = 'No evidence yet' %}{% endif %}
+          {% endif %}
+          {% if not _threat %}
+            {% if r is not none and r >= 4 %}{% set _threat = 'High' %}{% elif r is not none and r >= 3 %}{% set _threat = 'Medium' %}{% elif r is not none %}{% set _threat = 'Low' %}{% else %}{% set _threat = 'No evidence' %}{% endif %}
+          {% endif %}
           <tr class="border-b hover:bg-gray-50">
             <td class="p-3 font-semibold text-[#0A1F44]">{{ _name or 'Company' }}{% if _loc %}<p class="text-xs text-gray-400 font-normal">{{ _loc }}</p>{% endif %}</td>
             <td class="p-3">{{ _sector or sector or '-' }}</td>
             <td class="p-3">{{ _county or county or '-' }}</td>
-            <td class="p-3 whitespace-nowrap">{% if r is not none %}<span class="text-[#F59E0B]">{{ '★' * r }}{{ '☆' * (5 - r) }}</span> <span class="text-sm ml-1">{{ r }}/5</span>{% else %}<span class="text-slate-400">—</span>{% endif %}</td>
-            <td class="p-3">{% if r is not none and r >= 4 %}<span class="bg-red-100 text-red-700 text-xs px-2 py-1 rounded-full font-bold">High Threat</span>{% elif r is not none and r >= 3 %}<span class="bg-yellow-100 text-yellow-700 text-xs px-2 py-1 rounded-full font-bold">Medium</span>{% elif r is not none %}<span class="bg-green-100 text-green-700 text-xs px-2 py-1 rounded-full font-bold">Low</span>{% else %}<span class="bg-gray-100 text-gray-600 text-xs px-2 py-1 rounded-full font-bold">Unknown</span>{% endif %}</td>
+            <td class="p-3 whitespace-nowrap">{% if r is not none %}<span class="text-[#F59E0B]">{{ '★' * r }}{{ '☆' * (5 - r) }}</span> <span class="text-sm ml-1">{{ r }}/5</span>{% else %}<span class="text-slate-400">{{ _rating_display or 'Not recorded' }}</span>{% endif %}</td>
+            <td class="p-3"><span class="bg-teal-100 text-teal-700 text-xs px-2 py-1 rounded-full font-bold">{{ _strength }}</span></td>
+            <td class="p-3">{% if _threat == 'High' %}<span class="bg-red-100 text-red-700 text-xs px-2 py-1 rounded-full font-bold">High Threat</span>{% elif _threat == 'Medium' %}<span class="bg-yellow-100 text-yellow-700 text-xs px-2 py-1 rounded-full font-bold">Medium</span>{% elif _threat == 'Low' %}<span class="bg-green-100 text-green-700 text-xs px-2 py-1 rounded-full font-bold">Low</span>{% else %}<span class="bg-gray-100 text-gray-600 text-xs px-2 py-1 rounded-full font-bold">No evidence</span>{% endif %}</td>
             <td class="p-3 text-right">{% if _is_safe_url %}<a href="{{ _url }}" target="_blank" rel="noopener noreferrer" class="text-[#0d9488] font-bold text-[13px]">View →</a>{% elif _name %}<a href="/ai?q={{ ('Competitors of ' + _name + ' in ' + (_county or county or 'Kenya'))|urlencode }}" class="text-[#0d9488] font-bold text-[13px]">Analyze →</a>{% endif %}</td>
           </tr>
           {% else %}
-          <tr><td colspan="6" class="text-center p-10 text-gray-500">No competitors found yet. Pick a sector + county and click Analyze.<br><a href="/ai" class="text-[#0d9488] font-bold underline">Or ask Lens to find competitors for you →</a></td></tr>
+          <tr><td colspan="7" class="text-center p-10 text-gray-500">No competitors found yet. Pick a sector + county and click Analyze.<br><a href="/ai" class="text-[#0d9488] font-bold underline">Or ask Lens to find competitors for you →</a></td></tr>
           {% endfor %}
         </tbody>
       </table>
