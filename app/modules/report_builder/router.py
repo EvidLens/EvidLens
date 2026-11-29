@@ -133,8 +133,6 @@ class GenerateReportRequest(BaseModel):
         return "Agriculture"
 
     def get_report_type_str(self):
-        # Portfolio Quick Reference -> Router Logic
-        # Priority: explicit report_type (if not default) > query/title/sector text > default
         u = (self.report_type or "").upper().strip()
         explicit = {
             "EXEC_BRIEF": "EXEC_BRIEF", "EXEC": "EXEC_BRIEF", "BRIEF": "EXEC_BRIEF",
@@ -149,10 +147,8 @@ class GenerateReportRequest(BaseModel):
             "BUSINESS_PLAN": "BUSINESS_PLAN",
             "MARKET_FEASIBILITY": "MARKET_FEASIBILITY",
         }
-        # Only treat as explicit if user actually picked it - if it's the default, fall through to text routing
         if u in explicit and u != "MARKET_FEASIBILITY":
             return explicit[u]
-        # Also handle legacy substrings when report_type is a long label e.g. "Executive Intelligence Brief"
         if "EXEC" in u or "BRIEF" in u:
             return "EXEC_BRIEF"
         if "CONSUMER" in u or "INSIGHT" in u:
@@ -169,17 +165,11 @@ class GenerateReportRequest(BaseModel):
             return "KRA_TAX"
         if "BUSINESS_PLAN" in u or "BANK" in u or "LOAN" in u:
             return "BUSINESS_PLAN"
-
-        # Text routing - from query + title + sector (Section A/B/C of Portfolio Sheet)
         s = f"{self.query or ''} {self.title or ''} {self.sector or ''}".lower()
-
-        # C. Audience wins first
         if any(k in s for k in ["ceo", "board", "c-suite", "executive", "business brief", "brief"]):
             return "EXEC_BRIEF"
         if any(k in s for k in ["sector pulse", "pulse", "bulletin", "quarterly", "periodic", "monitoring"]):
             return "SECTOR_PULSE"
-
-        # B. Series
         if "industry outlook" in s or "annual industry" in s:
             return "INDUSTRY_OUTLOOK"
         if "consumer insights" in s or "consumer" in s or "customer" in s or "brand awareness" in s or "satisfaction" in s or "loyalty" in s or "segmentation" in s or "journey" in s or "behaviour" in s or "behavior" in s:
@@ -188,19 +178,14 @@ class GenerateReportRequest(BaseModel):
             return "PRODUCT_WATCH"
         if "market intelligence" in s:
             return "MARKET_FEASIBILITY"
-
-        # A. Research Type - Market & Industry
         if any(k in s for k in ["industry", "sector performance", "market landscape", "market entry", "market size", "market dynamics", "market share", "competitive intelligence", "supply", "demand", "emerging market"]):
             return "INDUSTRY_OUTLOOK"
-
-        # A. Corporate Strategy
         if "kra" in s or "tax" in s or "etim" in s:
             return "KRA_TAX"
         if "investor" in s or "investment" in s:
             return "INVESTOR_PITCH"
         if "business plan" in s or "bank" in s or "loan" in s or "feasibility" in s or "swot" in s or "benchmark" in s or "strategic" in s:
             return "BUSINESS_PLAN"
-
         return "MARKET_FEASIBILITY"
 
     def get_format_str(self):
@@ -292,8 +277,6 @@ async def funding_page(request: Request, db: Session = Depends(get_db), current_
     return templates.TemplateResponse("reports_funding.html", {"request": request, "current_user": current_user, "user": current_user, "companies": funders, "funders": funders, "counties": counties, "has_data": True})
 
 # --- NEW: EvidLens Intelligence Report View (Design System) ---
-# Uses same data source as /voice Consumer Pulse, rendered in common design system.
-# Does NOT touch /generate, /download, billing, or Report table.
 @router.get("/view", response_class=HTMLResponse)
 async def intelligence_report_view(
     request: Request,
@@ -305,7 +288,6 @@ async def intelligence_report_view(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user_optional),
 ):
-    # Accept both: ?type=market (intelligence) and ?type=MARKET_FEASIBILITY (legacy)
     raw = (type or "market").strip()
     if raw.upper() in INTEL_MAP:
         report_type = INTEL_MAP[raw.upper()]
@@ -318,14 +300,23 @@ async def intelligence_report_view(
         legacy_type = "MARKET_FEASIBILITY"
     if demo and get_demo_report:
         report = get_demo_report(report_type)
-        # Keep demo title but show requested topic
         if q and q.lower() != "coffee":
             report = dict(report)
             report["title"] = f"{q.title()} - {REPORT_TYPES.get(report_type, {}).get('label', '')}"
     elif build_report_from_feedback:
+        feedback = []
         try:
             from app.modules.consumer_voice.router import get_combined_feedback
-            feedback = get_combined_feedback(db, None, None, q, country=country, language=language)
+            # Try signatures in order - your voice router may differ
+            try:
+                feedback = get_combined_feedback(db, None, None, q, country=country, language=language)
+            except TypeError:
+                try:
+                    feedback = get_combined_feedback(db, q, country=country, language=language)
+                except TypeError:
+                    feedback = get_combined_feedback(q=q, country=country, language=language)
+            if feedback is None:
+                feedback = []
         except Exception as e:
             logger.warning(f"intelligence view feedback failed: {e}")
             feedback = []
@@ -347,12 +338,12 @@ async def intelligence_report_view(
             "q": q,
             "country": country,
             "language": language,
+            "demo": demo,  # <-- FIX: was missing, switcher dropped demo mode
         },
     )
 
 @router.get("/templates/intelligence")
 def get_intelligence_templates():
-    # For the switcher in evidlens_report.html - 6 products, not 9 legacy types
     return {"templates": reportProducts, "map": INTEL_MAP}
 
 @router.post("/generate")
