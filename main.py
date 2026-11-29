@@ -5,6 +5,7 @@ from datetime import datetime
 from datetime import timezone
 from datetime import timedelta
 from dotenv import load_dotenv
+load_dotenv()  # MUST BE FIRST - before settings / SMTP vars are read
 from fastapi import FastAPI
 from fastapi import Request
 from fastapi import Depends
@@ -33,7 +34,7 @@ from app.core.models import Competitor
 from app.core.config import settings
 from app.core.db import init_db
 from app.core.db import engine
-from app.core.scheduler import start_scheduler
+from app.core.scheduler import start_scheduler as core_start_scheduler
 from app.core.scheduler import shutdown_scheduler
 from app.modules.auth.models import AuthUser
 from app.modules.database import get_session as get_db
@@ -63,12 +64,9 @@ from app.modules.api import meta
 from app.core import billing
 from app.modules.workspaces.router import router as workspaces_router
 from app.modules.consumer_voice.enterprise import router as pulse_enterprise_router
-from app.modules.consumer_voice.scheduled_reports import start_scheduler
+# FIXED: import ONLY send_weekly_pulse - do NOT import start_scheduler here (name clash + 2nd scheduler)
+# FIXED: do NOT call send_weekly_pulse() or start_scheduler() here
 from app.modules.consumer_voice.scheduled_reports import send_weekly_pulse
-send_weekly_pulse()
-start_scheduler()
-load_dotenv()
-print("Scheduler check - if you don't see 'Weekly Pulse scheduler started' above, this line didn't run")
 UTC = timezone.utc
 scheduler = AsyncIOScheduler(
     timezone=getattr(
@@ -699,6 +697,18 @@ def on_startup():
             id="tweets_scrape",
             replace_existing=True,
         )
+        # --- FIXED: Weekly Pulse - Monday 8am Africa/Nairobi - ONE scheduler only ---
+        # Uses your existing AsyncIOScheduler, NOT a 2nd BackgroundScheduler
+        scheduler.add_job(
+            lambda: safe_job(
+                send_weekly_pulse,
+                "WEEKLY_PULSE"
+            ),
+            CronTrigger(day_of_week="mon", hour=8, minute=0),
+            id="weekly_pulse",
+            replace_existing=True,
+        )
+        print("Weekly Pulse scheduler started - Monday 8am Africa/Nairobi")
         scheduler.start()
         print("✓ Scheduler ON - PRODUCTION ONLY, NO SEED")
     except Exception as e:
