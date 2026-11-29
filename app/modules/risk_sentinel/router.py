@@ -24,6 +24,21 @@ def _parse_evidence(raw: str):
     except Exception:
         return []
 
+def _attach_evidence(risk: Risk):
+    # FIX: don't do risk.evidence = ... on SQLModel, use __dict__
+    try:
+        evidence = json.loads(risk.evidence_json or "[]")
+        if not isinstance(evidence, list):
+            evidence = []
+    except Exception:
+        evidence = []
+    risk.__dict__["evidence"] = evidence
+    return risk
+
+# ---------------------------------------------------------
+# DASHBOARD
+# ---------------------------------------------------------
+
 @router.get("/market/risk", response_class=HTMLResponse)
 def risk_dashboard(request: Request, db: Session = Depends(get_db)):
     risks = db.exec(select(Risk).order_by(Risk.risk_score.desc())).all()
@@ -32,12 +47,12 @@ def risk_dashboard(request: Request, db: Session = Depends(get_db)):
     high = sum(1 for r in risks if r.severity == "High")
     medium = sum(1 for r in risks if r.severity == "Medium")
     low = sum(1 for r in risks if r.severity == "Low")
-    open_statuses = ["New","Under Review","Monitoring","Mitigation in Progress"]
+    open_statuses = ["New", "Under Review", "Monitoring", "Mitigation in Progress"]
     open_count = sum(1 for r in risks if r.status in open_statuses)
     mitigated = sum(1 for r in risks if r.status == "Mitigated")
     closed = sum(1 for r in risks if r.status == "Closed")
     today = date.today().isoformat()
-    overdue = sum(1 for r in risks if r.next_review_date and r.next_review_date < today and r.status not in ("Mitigated","Closed"))
+    overdue = sum(1 for r in risks if r.next_review_date and r.next_review_date < today and r.status not in ("Mitigated", "Closed"))
     return templates.TemplateResponse("market_risk.html", {
         "request": request, "risks": risks, "total": total,
         "critical": critical, "high": high, "medium": medium, "low": low,
@@ -45,9 +60,14 @@ def risk_dashboard(request: Request, db: Session = Depends(get_db)):
         "overdue": overdue, "risk_types": RISK_TYPES, "risk_statuses": RISK_STATUSES, "today": today,
     })
 
+# ---------------------------------------------------------
+# CREATE - MUST be before /{risk_id}
+# ---------------------------------------------------------
+
 @router.get("/market/risk/new", response_class=HTMLResponse)
 def risk_new_form(request: Request):
-    return templates.TemplateResponse("risk_form.html", {
+    # FIX: market_forms.html, not risk_form.html
+    return templates.TemplateResponse("market_forms.html", {
         "request": request, "risk": None, "form_data": {}, "risk_types": RISK_TYPES, "risk_statuses": RISK_STATUSES,
     })
 
@@ -90,30 +110,55 @@ def risk_new(
     db.commit()
     return RedirectResponse(f"/market/risk/{risk_id}", status_code=302)
 
+# ---------------------------------------------------------
+# EXPORT - MUST be before /{risk_id}, otherwise /export = risk_id="export"
+# ---------------------------------------------------------
+
+@router.get("/market/risk/export")
+def risk_export(db: Session = Depends(get_db)):
+    import csv, io
+    risks = db.exec(select(Risk).order_by(Risk.risk_score.desc())).all()
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["risk_id", "title", "risk_type", "category", "affected_sector", "country", "county", "market", "likelihood", "impact", "risk_score", "severity", "status", "owner", "department", "next_review_date", "created_at"])
+    for r in risks:
+        writer.writerow([r.risk_id, r.title, r.risk_type, r.category, r.affected_sector, r.country, r.county, r.market, r.likelihood, r.impact, r.risk_score, r.severity, r.status, r.owner, r.department, r.next_review_date, r.created_at])
+    return PlainTextResponse(output.getvalue(), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=evidlens_risk_register.csv"})
+
+# ---------------------------------------------------------
+# API - also before /{risk_id} to be safe
+# ---------------------------------------------------------
+
+@router.post("/market/api/risk-score")
+def api_risk_score(payload: dict):
+    try:
+        score, severity = calculate_risk(payload.get("likelihood"), payload.get("impact"))
+    except Exception as e:
+        return {"success": False, "error": str(e)}
+    return {"success": True, "risk_score": score, "severity": severity}
+
+# ---------------------------------------------------------
+# DETAIL / EDIT / STATUS / REVIEW - all AFTER static routes above
+# ---------------------------------------------------------
+
 @router.get("/market/risk/{risk_id}", response_class=HTMLResponse)
 def risk_detail(risk_id: str, request: Request, db: Session = Depends(get_db)):
     risk = db.exec(select(Risk).where(Risk.risk_id == risk_id)).first()
     if not risk:
         return HTMLResponse("Risk not found", status_code=404)
     history = db.exec(select(RiskAudit).where(RiskAudit.risk_id == risk_id).order_by(RiskAudit.changed_at.desc()).limit(100)).all()
-    try:
-        evidence = json.loads(risk.evidence_json or "[]")
-    except Exception:
-        evidence = []
-    # Attach for template - template uses risk.evidence
-    risk.evidence = evidence
-    return templates.TemplateResponse("risk_detail.html", {"request": request, "risk": risk, "history": history, "risk_statuses": RISK_STATUSES})
+    _attach_evidence(risk)
+    # FIX: market_details.html, not risk_detail.html
+    return templates.TemplateResponse("market_details.html", {"request": request, "risk": risk, "history": history, "risk_statuses": RISK_STATUSES})
 
 @router.get("/market/risk/{risk_id}/edit", response_class=HTMLResponse)
 def risk_edit_form(risk_id: str, request: Request, db: Session = Depends(get_db)):
     risk = db.exec(select(Risk).where(Risk.risk_id == risk_id)).first()
     if not risk:
         return HTMLResponse("Risk not found", status_code=404)
-    try:
-        risk.evidence = json.loads(risk.evidence_json or "[]")
-    except Exception:
-        risk.evidence = []
-    return templates.TemplateResponse("risk_form.html", {"request": request, "risk": risk, "form_data": {}, "risk_types": RISK_TYPES, "risk_statuses": RISK_STATUSES})
+    _attach_evidence(risk)
+    # FIX: market_forms.html, not risk_form.html
+    return templates.TemplateResponse("market_forms.html", {"request": request, "risk": risk, "form_data": {}, "risk_types": RISK_TYPES, "risk_statuses": RISK_STATUSES})
 
 @router.post("/market/risk/{risk_id}/edit")
 def risk_edit(
@@ -176,22 +221,3 @@ def risk_review(risk_id: str, request: Request, notes: str = Form(...), db: Sess
     db.add(RiskAudit(risk_id=risk_id, action="Risk reviewed", changed_by=_actor(request), notes=notes))
     db.commit()
     return RedirectResponse(f"/market/risk/{risk_id}", status_code=302)
-
-@router.get("/market/risk/export")
-def risk_export(db: Session = Depends(get_db)):
-    import csv, io
-    risks = db.exec(select(Risk).order_by(Risk.risk_score.desc())).all()
-    output = io.StringIO()
-    writer = csv.writer(output)
-    writer.writerow(["risk_id","title","risk_type","category","affected_sector","country","county","market","likelihood","impact","risk_score","severity","status","owner","department","next_review_date","created_at"])
-    for r in risks:
-        writer.writerow([r.risk_id, r.title, r.risk_type, r.category, r.affected_sector, r.country, r.county, r.market, r.likelihood, r.impact, r.risk_score, r.severity, r.status, r.owner, r.department, r.next_review_date, r.created_at])
-    return PlainTextResponse(output.getvalue(), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=evidlens_risk_register.csv"})
-
-@router.post("/market/api/risk-score")
-def api_risk_score(payload: dict):
-    try:
-        score, severity = calculate_risk(payload.get("likelihood"), payload.get("impact"))
-    except Exception as e:
-        return {"success": False, "error": str(e)}
-    return {"success": True, "risk_score": score, "severity": severity}
