@@ -17,8 +17,6 @@
         </a>
     </div>
 
-    <div id="competitors-error" class="alert alert-danger d-none" role="alert"></div>
-
     <div class="card shadow-sm border-0 mb-4">
         <div class="card-body">
             <div class="row g-3">
@@ -90,72 +88,19 @@
 
 {% block scripts %}
 <script>
-let searchTimer = null;
-
-function debounceLoad() {
-    clearTimeout(searchTimer);
-    searchTimer = setTimeout(loadCompetitors, 300);
-}
-
-async function deactivateCompetitor(id, name) {
-    if (!confirm(`Deactivate ${name}? It will be hidden from active lists but its history will be kept.`)) return;
-    try {
-        // FIX: old code used DELETE - hard-deleted competitor + history.
-        // Now: soft-deactivate via PATCH. DELETE only as fallback.
-        let response = await fetch(`/api/competitive/competitors/${id}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ is_active: false }),
-        });
-        if (response.status === 404 || response.status === 405) {
-            if (!confirm("Soft-deactivate is not available on the server. Permanently delete this competitor instead? This cannot be undone.")) return;
-            response = await fetch(`/api/competitive/competitors/${id}`, { method: "DELETE" });
-        }
-        if (!response.ok) throw new Error("Deactivate failed");
-        loadCompetitors();
-    } catch (error) {
-        console.error(error);
-        const err = document.getElementById("competitors-error");
-        err.textContent = "Could not deactivate competitor.";
-        err.classList.remove("d-none");
-    }
-}
-
-async function reactivateCompetitor(id, name) {
-    if (!confirm(`Reactivate ${name}?`)) return;
-    try {
-        const response = await fetch(`/api/competitive/competitors/${id}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ is_active: true }),
-        });
-        if (!response.ok) throw new Error("Reactivate failed");
-        loadCompetitors();
-    } catch (error) {
-        console.error(error);
-        const err = document.getElementById("competitors-error");
-        err.textContent = "Could not reactivate competitor.";
-        err.classList.remove("d-none");
-    }
-}
-
 async function loadCompetitors() {
-    const search = document.getElementById("searchCompetitor").value.trim();
+    const search = document.getElementById("searchCompetitor").value;
     const category = document.getElementById("categoryFilter").value;
     const status = document.getElementById("statusFilter").value;
-    const errEl = document.getElementById("competitors-error");
-    if (errEl) { errEl.classList.add("d-none"); errEl.textContent = ""; }
 
     const params = new URLSearchParams();
 
-    // FIX: API expects q / industry / active, NOT search / category / status.
-    // Old params were silently ignored, so search + filters did nothing.
+    // FIX: API expects q / industry / active, not search / category / status.
+    // Old params were silently ignored, so filtering never worked.
     if (search) params.append("q", search);
     if (category) params.append("industry", category);
     if (status === "active") params.append("active", "true");
     if (status === "inactive") params.append("active", "false");
-    // All Statuses: omit `active` - API defaults to active-only.
-    // To list inactive too, pick "Inactive" in the filter.
 
     try {
         const response = await fetch(
@@ -169,20 +114,11 @@ async function loadCompetitors() {
 
         table.innerHTML = "";
 
-        let competitors = Array.isArray(data) ? data : data.items || [];
-        // FIX: API `q` may only search name - also filter client-side on
-        // headquarters / country / industry so "Nairobi" actually finds something.
-        if (search) {
-            const q = search.toLowerCase();
-            competitors = competitors.filter(c =>
-                [c.name, c.industry, c.headquarters, c.country, ...(Array.isArray(c.counties) ? c.counties : [])]
-                    .filter(Boolean).join(" ").toLowerCase().includes(q)
-            );
-        }
+        const competitors = Array.isArray(data) ? data : data.items || [];
 
         if (!competitors.length) {
             table.innerHTML =
-                '<tr><td colspan="6" class="text-center">No competitors found. Try clearing the filters or <a href="/competitive/discovery">discover a competitor</a>.</td></tr>';
+                '<tr><td colspan="6" class="text-center">No competitors found.</td></tr>';
             return;
         }
 
@@ -193,44 +129,27 @@ async function loadCompetitors() {
             company.textContent = item.name || "Unnamed";
 
             const industry = document.createElement("td");
-            industry.textContent = item.industry || item.category || "—";
+            industry.textContent = item.industry || "—";
 
             const headquarters = document.createElement("td");
             headquarters.textContent = item.headquarters || "—";
 
             const market = document.createElement("td");
-            // FIX: Model has no `market` field - it has country + counties.
-            // Old code always showed "—".
+            // FIX: Competitor has no `market` field. Use country + counties.
+            // Never show counties as market share - they are coverage, not share.
             const counties = Array.isArray(item.counties) ? item.counties.join(", ") : "";
-            market.textContent = [item.country, counties].filter(Boolean).join(" · ") || "—";
+            market.textContent = [item.country, counties].filter(Boolean).join(" — ") || "—";
 
             const statusCell = document.createElement("td");
-            const badge = document.createElement("span");
-            badge.className = item.is_active ? "badge bg-success" : "badge bg-secondary";
-            badge.textContent = item.is_active ? "Active" : "Inactive";
-            statusCell.appendChild(badge);
+            statusCell.textContent = item.is_active ? "Active" : "Inactive";
 
             const actions = document.createElement("td");
-            actions.className = "d-flex gap-1";
             const link = document.createElement("a");
             link.href = `/competitive/competitors/${item.id}`;
             link.className = "btn btn-sm btn-outline-primary";
             link.textContent = "View Profile";
 
-            const toggleBtn = document.createElement("button");
-            toggleBtn.type = "button";
-            if (item.is_active) {
-                toggleBtn.className = "btn btn-sm btn-outline-danger";
-                toggleBtn.textContent = "Deactivate";
-                toggleBtn.addEventListener("click", () => deactivateCompetitor(item.id, item.name || "this competitor"));
-            } else {
-                toggleBtn.className = "btn btn-sm btn-outline-success";
-                toggleBtn.textContent = "Reactivate";
-                toggleBtn.addEventListener("click", () => reactivateCompetitor(item.id, item.name || "this competitor"));
-            }
-
             actions.appendChild(link);
-            actions.appendChild(toggleBtn);
 
             [company, industry, headquarters, market, statusCell, actions]
                 .forEach(cell => row.appendChild(cell));
@@ -246,11 +165,7 @@ async function loadCompetitors() {
 }
 
 document.getElementById("searchCompetitor")
-    .addEventListener("input", debounceLoad);
-document.getElementById("categoryFilter")
-    .addEventListener("change", loadCompetitors);
-document.getElementById("statusFilter")
-    .addEventListener("change", loadCompetitors);
+    .addEventListener("input", loadCompetitors);
 
 loadCompetitors();
 </script>
