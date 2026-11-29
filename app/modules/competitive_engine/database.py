@@ -5,21 +5,32 @@ import os
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
-DATABASE_URL = os.getenv(
-    "DATABASE_URL",
-    "sqlite:///./evidlens.db"
-)
+# ============================================================
+# FIX: Single source of truth for the database.
+# Was: this module created its OWN engine, with fallback
+#   sqlite:///./evidlens.db
+# That meant Competitive Engine could write to a different
+# database than main.py reads from - home said 3, Competitive
+# said 0 evidence.
+# Now: reuse the ONE engine from app.core.db (the engine
+# main.py / init_db() uses). Fallback only if that import
+# is unavailable, e.g. in a standalone test.
+# ============================================================
 
-# FIX: Do NOT create a second engine. Reuse the central app engine
-# from app/core/db.py, otherwise Competitive Engine writes to a
-# different connection / DB than the rest of EvidLens.
 try:
-    from app.core.db import engine  # noqa: F401 - central engine, single source of truth
+    from app.core.db import engine
+
 except Exception:
-    # Fallback only if central DB is not available (standalone tests)
+    DATABASE_URL = os.getenv(
+        "DATABASE_URL",
+        "sqlite:///./evidlens.db"
+    )
+
     connect_args = {}
+
     if DATABASE_URL.startswith("sqlite"):
         connect_args["check_same_thread"] = False
+
     engine = create_engine(
         DATABASE_URL,
         pool_pre_ping=True,
