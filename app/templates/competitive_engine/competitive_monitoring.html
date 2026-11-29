@@ -1,0 +1,308 @@
+{% extends "competitive_engine/base.html" %}
+
+{% block title %}Competitive Monitoring | EvidLens{% endblock %}
+
+{% block content %}
+
+<div class="container-fluid">
+
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h2>Competitive Monitoring</h2>
+            <p class="text-muted">Track competitor developments and market movements.</p>
+        </div>
+
+        <button class="btn btn-primary" data-bs-toggle="modal"
+                data-bs-target="#observationModal">
+            + Record Development
+        </button>
+    </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-md-3">
+            <div class="card border-0 shadow-sm">
+                <div class="card-body">
+                    <small class="text-muted">Product Developments</small>
+                    <h3 id="product-count">0</h3>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-3">
+            <div class="card border-0 shadow-sm">
+                <div class="card-body">
+                    <small class="text-muted">Pricing Changes</small>
+                    <h3 id="pricing-count">0</h3>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-3">
+            <div class="card border-0 shadow-sm">
+                <div class="card-body">
+                    <small class="text-muted">Market Expansion</small>
+                    <h3 id="expansion-count">0</h3>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-3">
+            <div class="card border-0 shadow-sm">
+                <div class="card-body">
+                    <small class="text-muted">Other Developments</small>
+                    <h3 id="other-count">0</h3>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-header bg-white">
+            <h5>Competitive Intelligence Register</h5>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Competitor</th>
+                        <th>Development</th>
+                        <th>Category</th>
+                        <th>Evidence</th>
+                    </tr>
+                </thead>
+
+                <tbody id="monitoringTable">
+                    <tr>
+                        <td colspan="5" class="text-center">Loading records...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+</div>
+
+<div class="modal fade" id="observationModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+
+            <form id="observationForm">
+
+                <div class="modal-header">
+                    <h5 class="modal-title">Record Competitive Development</h5>
+                    <button type="button" class="btn-close"
+                            data-bs-dismiss="modal"></button>
+                </div>
+
+                <div class="modal-body">
+
+                    <div class="mb-3">
+                        <label class="form-label">Competitor *</label>
+                        <select class="form-select" id="competitor_id" required>
+                            <option value="">Select competitor...</option>
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Development Title *</label>
+                        <input type="text" class="form-control"
+                               id="title" required>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Category *</label>
+                        <select class="form-select" id="category" required>
+                            <option value="product">Product</option>
+                            <option value="pricing">Pricing</option>
+                            <option value="marketing">Marketing</option>
+                            <option value="expansion">Expansion</option>
+                            <option value="partnership">Partnership</option>
+                            <option value="leadership">Leadership</option>
+                            <option value="financial">Financial</option>
+                            <option value="regulatory">Regulatory</option>
+                            <option value="digital">Digital</option>
+                            <option value="other">Other</option>
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Date Observed</label>
+                        <input type="date" class="form-control" id="detected_at">
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Description</label>
+                        <textarea class="form-control" id="description"
+                                  rows="4"></textarea>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Evidence — Source URL / Reference *</label>
+                        <input type="text" class="form-control" id="source_url"
+                               placeholder="e.g. https://company.com/news/... or Annual Report 2025, p.12" required>
+                        <small class="text-muted">No evidence = not saved. Estimates / rumours are not accepted.</small>
+                    </div>
+
+                    <div id="observationMessage"></div>
+
+                </div>
+
+                <div class="modal-footer">
+                    <button type="submit" class="btn btn-primary">
+                        Save Development
+                    </button>
+                </div>
+
+            </form>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let competitorNames = {};
+
+async function loadCompetitorsForSelect() {
+    try {
+        const res = await fetch("/api/competitive/competitors?limit=200");
+        if (!res.ok) return;
+        const data = await res.json();
+        const list = Array.isArray(data) ? data : data.items || [];
+        const sel = document.getElementById("competitor_id");
+        list.forEach(function (c) {
+            competitorNames[c.id] = c.name;
+            const opt = document.createElement("option");
+            opt.value = c.id;
+            opt.textContent = c.name;
+            sel.appendChild(opt);
+        });
+    } catch (e) { console.error(e); }
+}
+
+async function loadMonitoring() {
+    try {
+        const response = await fetch("/api/competitive/observations?limit=200");
+        if (!response.ok) throw new Error("Unable to load observations");
+
+        const data = await response.json();
+        const records = Array.isArray(data) ? data : data.items || [];
+
+        // FIX: counts were never set. Compute from real records.
+        // Blank = 0, not —. Null does not mean zero for values, but a count of 0 records is 0.
+        const countCat = function (cat) {
+            return records.filter(function (r) { return (r.category || "").toLowerCase() === cat; }).length;
+        };
+        document.getElementById("product-count").textContent = countCat("product");
+        document.getElementById("pricing-count").textContent = countCat("pricing");
+        document.getElementById("expansion-count").textContent = countCat("expansion");
+        document.getElementById("other-count").textContent = records.length
+            - countCat("product") - countCat("pricing") - countCat("expansion");
+
+        const table = document.getElementById("monitoringTable");
+        table.innerHTML = "";
+
+        if (!records.length) {
+            table.innerHTML =
+                '<tr><td colspan="5" class="text-center">No developments recorded.</td></tr>';
+            return;
+        }
+
+        records.forEach(function (item) {
+            const row = document.createElement("tr");
+
+            const dateCell = document.createElement("td");
+            const rawDate = item.detected_at || item.created_at;
+            dateCell.textContent = rawDate ? new Date(rawDate).toLocaleDateString() : "—";
+
+            const compCell = document.createElement("td");
+            compCell.textContent = item.competitor_name || competitorNames[item.competitor_id] || ("#" + (item.competitor_id || "—"));
+
+            const titleCell = document.createElement("td");
+            titleCell.textContent = item.title || "—";
+
+            const catCell = document.createElement("td");
+            catCell.textContent = item.category || "—";
+
+            const evCell = document.createElement("td");
+            const ev = item.source_url || item.evidence_url || item.source || item.source_id;
+            if (ev && String(ev).startsWith("http")) {
+                const a = document.createElement("a");
+                a.href = ev;
+                a.target = "_blank";
+                a.rel = "noopener";
+                a.textContent = "View evidence";
+                evCell.appendChild(a);
+            } else {
+                // ONLY REAL THINGS: no evidence link = show as missing, never as verified.
+                evCell.textContent = ev || "No evidence recorded";
+            }
+
+            [dateCell, compCell, titleCell, catCell, evCell].forEach(function (c) { row.appendChild(c); });
+            table.appendChild(row);
+        });
+
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+document.getElementById("observationForm").addEventListener("submit", async function(e) {
+    e.preventDefault();
+
+    const msg = document.getElementById("observationMessage");
+    const sourceUrl = document.getElementById("source_url").value.trim();
+
+    // ONLY REAL THINGS: no evidence = not saved.
+    if (!sourceUrl) {
+        msg.className = "alert alert-danger";
+        msg.textContent = "Evidence is required. Paste a source URL or reference, or do not save this development.";
+        return;
+    }
+
+    const detected = document.getElementById("detected_at").value;
+
+    const payload = {
+        competitor_id: Number(document.getElementById("competitor_id").value),
+        title: document.getElementById("title").value.trim(),
+        category: document.getElementById("category").value,
+        description: document.getElementById("description").value.trim() || null,
+        detected_at: detected ? new Date(detected).toISOString() : null,
+        source_url: sourceUrl,
+        source: sourceUrl,
+    };
+
+    try {
+        const response = await fetch("/api/competitive/observations", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(payload)
+        });
+
+        if (!response.ok) {
+            const err = await response.json().catch(function () { return {}; });
+            throw new Error(err.detail || "Unable to save development");
+        }
+
+        msg.className = "";
+        msg.textContent = "";
+        this.reset();
+        bootstrap.Modal.getInstance(
+            document.getElementById("observationModal")
+        ).hide();
+
+        loadMonitoring();
+
+    } catch (error) {
+        msg.className = "alert alert-danger";
+        msg.textContent = error.message;
+    }
+});
+
+loadCompetitorsForSelect();
+loadMonitoring();
+</script>
+{% endblock %}
