@@ -130,6 +130,7 @@ function fmtDate(v) { if (!v) return "—"; const d = new Date(v); return isNaN(
 // Evidence fields vary by backend; normalise the common variants.
 function normalise(e) {
     return {
+        id: e.id ?? null,
         source: e.source || e.title || e.name || "—",
         source_type: e.source_type || e.type || e.category || "—",
         pub_date: e.publication_date || e.published_at || e.date || null,
@@ -140,34 +141,50 @@ function normalise(e) {
 }
 
 async function loadLibrary() {
+    const errEl = document.getElementById("library-error");
     try {
         const r = await fetch(API + "?limit=100");
         if (!r.ok) throw new Error("Evidence endpoint not available");
         const data = await r.json();
         allEvidence = (Array.isArray(data) ? data : data.items || []).map(normalise);
         // Merge browser-saved evidence (for backends without the endpoint)
-        getLocal().forEach(e => { if (!allEvidence.some(x => x.source === e.source && x.reference === e.reference)) allEvidence.push(e); });
+        // FIX: old dedupe on source+reference only - collided on same source,
+        // and duplicated same record with different excerpt. Now: id first,
+        // then source+reference+pub_date.
+        const seen = new Set(allEvidence.map(x => x.id != null ? `id:${x.id}` : `sr:${x.source}|${x.reference}|${x.pub_date}`));
+        getLocal().forEach(raw => {
+            const e = normalise(raw);
+            const key = e.id != null ? `id:${e.id}` : `sr:${e.source}|${e.reference}|${e.pub_date}`;
+            if (!seen.has(key)) { seen.add(key); allEvidence.push(e); }
+        });
+        if (errEl) { errEl.classList.add("d-none"); errEl.textContent = ""; }
     } catch (e) {
         console.warn(e);
-        allEvidence = getLocal();
+        allEvidence = getLocal().map(normalise);
+        if (errEl) {
+            errEl.textContent = "Server evidence endpoint not available - showing evidence saved in this browser only.";
+            errEl.classList.remove("d-none");
+        }
     }
     searchLibrary();
 }
 
 function searchLibrary() {
     const query = (document.getElementById("librarySearch").value || "").toLowerCase();
-    const type = document.getElementById("sourceType").value;
-    const verification = document.getElementById("verification").value;
+    const type = (document.getElementById("sourceType").value || "").toLowerCase();
+    const verification = (document.getElementById("verification").value || "").toLowerCase();
     const tbody = document.getElementById("libraryTable");
     tbody.innerHTML = "";
 
     const filtered = allEvidence.filter(e =>
         (!query || `${e.source} ${e.excerpt} ${e.reference}`.toLowerCase().includes(query)) &&
-        (!type || e.source_type === type) &&
-        (!verification || e.verification === verification));
+        // FIX: old code compared source_type exactly - API returns "media"/"Media"/"MEDIA".
+        // Now case-insensitive.
+        (!type || (e.source_type || "").toLowerCase() === type) &&
+        (!verification || (e.verification || "").toLowerCase() === verification));
 
     if (!filtered.length) {
-        tbody.innerHTML = '<tr><td colspan="5" class="text-center">No matching evidence found.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="5" class="text-center">No matching evidence found. Try clearing the filters or click "+ Add Evidence".</td></tr>';
         return;
     }
     filtered.forEach(e => {
@@ -180,12 +197,18 @@ function searchLibrary() {
         } else {
             refCell.textContent = e.reference;
         }
-        [e.source, e.source_type, fmtDate(e.pub_date), e.verification].forEach(v => {
-            const cell = document.createElement("td");
-            cell.textContent = v || "—";
-            row.appendChild(cell);
-        });
-        row.appendChild(refCell);
+        const verificationCell = document.createElement("td");
+        const badge = document.createElement("span");
+        badge.className = e.verification === "verified" ? "badge bg-success" : "badge bg-secondary";
+        badge.textContent = e.verification || "unverified";
+        verificationCell.appendChild(badge);
+        const sourceCell = document.createElement("td");
+        sourceCell.textContent = e.source || "—";
+        const typeCell = document.createElement("td");
+        typeCell.textContent = e.source_type || "—";
+        const dateCell = document.createElement("td");
+        dateCell.textContent = fmtDate(e.pub_date);
+        row.append(sourceCell, typeCell, dateCell, verificationCell, refCell);
         row.title = e.excerpt || "";
         tbody.appendChild(row);
     });
@@ -202,11 +225,20 @@ document.getElementById("evidenceForm").addEventListener("submit", async functio
     btn.disabled = true;
     errBox.classList.add("d-none");
 
+    const reference = document.getElementById("formReference").value.trim() || null;
+    // FIX: javascript: / data: URLs in Reference would run on click - validate http(s) only.
+    if (reference && !/^https?:\/\//i.test(reference)) {
+        errBox.textContent = "Reference must be a full https:// URL, or leave it blank.";
+        errBox.classList.remove("d-none");
+        btn.disabled = false;
+        return;
+    }
+
     const payload = {
         source: document.getElementById("formSource").value.trim(),
         source_type: document.getElementById("formSourceType").value,
         publication_date: document.getElementById("formPubDate").value || null,
-        reference: document.getElementById("formReference").value.trim() || null,
+        reference: reference,
         excerpt: document.getElementById("formExcerpt").value.trim() || null,
         verified: document.getElementById("formVerified").checked,
         verification_status: document.getElementById("formVerified").checked ? "verified" : "unverified",
@@ -226,7 +258,8 @@ document.getElementById("evidenceForm").addEventListener("submit", async functio
             setLocal(local);
         }
         this.reset();
-        bootstrap.Modal.getInstance(document.getElementById("evidenceModal")).hide();
+        const modal = bootstrap.Modal.getInstance(document.getElementById("evidenceModal"));
+        if (modal) modal.hide();
         loadLibrary();
     } catch (err) {
         errBox.textContent = err.message;
