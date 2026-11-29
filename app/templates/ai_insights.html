@@ -1,4 +1,3 @@
-
 <div id="lens-widget" class="fixed bottom-5 right-5 z-[9999]">
 
   <style>
@@ -21,6 +20,8 @@
       position: absolute;
       bottom: 76px;
       right: 0;
+      display: flex;
+      flex-direction: column;
     }
 
     #lens-chat.hidden { display: none; }
@@ -28,6 +29,9 @@
     #lens-messages {
       scrollbar-width: thin;
       scrollbar-color: #CBD5E1 transparent;
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
     }
 
     #lens-messages::-webkit-scrollbar { width: 5px; }
@@ -51,7 +55,8 @@
       width: 30px;
       height: 30px;
       border-radius: 10px;
-      background: #E8F5F4;
+      background: #fff;
+      border: 1px solid #DFE6EF;
       color: #087E78;
       display: flex;
       justify-content: center;
@@ -60,6 +65,13 @@
       font-weight: 900;
       flex-shrink: 0;
       margin-right: 9px;
+      overflow: hidden;
+    }
+
+    .lens-avatar img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
     }
 
     .lens-bubble {
@@ -154,16 +166,30 @@
       width: 62px;
       height: 62px;
       border-radius: 19px;
-      background: linear-gradient(140deg,#0A1F44,#123E65);
+      background: #fff;
       box-shadow: 0 9px 30px rgba(10,31,68,.3);
       color: white;
       transition: .25s;
       border: 1px solid rgba(255,255,255,.2);
+      overflow: hidden;
+      padding: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #lens-launcher img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
     }
 
     #lens-launcher:hover {
       transform: translateY(-3px);
-      background: #087E78;
+    }
+
+    #lens-typing, #lens-followups, #lens-chat > footer {
+      flex-shrink: 0;
     }
 
     @media(max-width:480px) {
@@ -176,7 +202,6 @@
         max-width: none;
         height: min(680px, calc(100dvh - 110px));
       }
-
       #lens-launcher {
         width: 57px;
         height: 57px;
@@ -184,258 +209,96 @@
     }
   </style>
 
-
-  <!-- FLOATING LAUNCHER -->
-
-  <button id="lens-launcher"
-          type="button"
-          aria-label="Open Lens AI"
-          aria-expanded="false">
-
-    <div class="flex flex-col items-center justify-center">
-      <span class="text-xl font-black tracking-tight">EL</span>
-      <span class="text-[8px] font-bold tracking-[2px]">LENS</span>
-    </div>
-
+  <!-- FLOATING LAUNCHER - LOGO from app/static/logo.png -->
+  <button id="lens-launcher" type="button" aria-label="Open Lens AI" aria-expanded="false">
+    <img src="/static/logo.png" alt="EvidLens" onerror="this.style.display='none';this.parentElement.textContent='EL';this.parentElement.style.cssText='background:linear-gradient(140deg,#0A1F44,#123E65);color:#fff;font-weight:900;font-size:20px;'" />
   </button>
 
-
   <!-- MAIN AI INTERFACE -->
+  <section id="lens-chat" class="hidden" aria-label="EvidLens AI assistant">
 
-  <section id="lens-chat"
-           class="hidden"
-           aria-label="EvidLens AI assistant">
-
-    <!-- HEADER -->
-
-    <header class="px-4 py-4 text-white"
-            style="background:linear-gradient(115deg,#081B3A,#123B64)">
-
+    <!-- HEADER - LOGO from app/static/logo.png -->
+    <header class="px-4 py-4 text-white" style="background:linear-gradient(115deg,#081B3A,#123B64)">
       <div class="flex items-center justify-between">
-
         <div class="flex items-center gap-3">
-
-          <div class="w-10 h-10 rounded-xl flex items-center justify-center font-black text-lg"
-               style="background:linear-gradient(135deg,#14B8A6,#70D8C9);color:#073B39">
-            EL
+          <div class="w-10 h-10 rounded-xl bg-white flex items-center justify-center flex-shrink-0 overflow-hidden">
+            <img src="/static/logo.png" alt="EvidLens" class="w-full h-full object-contain" onerror="this.style.display='none';this.parentElement.style.background='linear-gradient(135deg,#14B8A6,#70D8C9)';this.parentElement.textContent='EL';this.parentElement.style.color='#073B39';this.parentElement.style.fontWeight='900';" />
           </div>
-
           <div>
-            <div class="font-extrabold text-sm tracking-tight">
-              Lens Intelligence
-            </div>
-
+            <div class="font-extrabold text-sm tracking-tight">Lens Intelligence</div>
             <div class="flex items-center gap-2 mt-1">
               <span class="lens-dot"></span>
-              <span class="text-[10px] text-blue-100">
-                EvidLens AI Assistant
-              </span>
+              <span class="text-[10px] text-blue-100">EvidLens AI Assistant</span>
             </div>
           </div>
-
         </div>
-
-
         <div class="flex items-center gap-2">
-
-          <button id="lens-clear"
-                  type="button"
-                  title="Clear conversation"
-                  class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-xs">
-            ↺
-          </button>
-
-          <button id="lens-minimize"
-                  type="button"
-                  aria-label="Minimize chat"
-                  class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-lg">
-            −
-          </button>
-
+          <button id="lens-clear" type="button" title="Clear conversation" class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-xs">↺</button>
+          <button id="lens-minimize" type="button" aria-label="Minimize chat" class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-lg">−</button>
         </div>
-
       </div>
-
-
       <div class="mt-4 pt-3 border-t border-white/10 flex justify-between items-center">
-
-        <div class="text-[9px] tracking-[1.5px] font-bold text-blue-100 uppercase">
-          Research · Insights · Impact
-        </div>
-
-        <span class="text-[9px] bg-white/10 px-2 py-1 rounded-full text-teal-200">
-          INTELLIGENCE DESK
-        </span>
-
+        <div class="text-[9px] tracking-[1.5px] font-bold text-blue-100 uppercase">Research · Insights · Impact</div>
+        <span class="text-[9px] bg-white/10 px-2 py-1 rounded-full text-teal-200">INTELLIGENCE DESK</span>
       </div>
-
     </header>
 
-
     <!-- CONVERSATION -->
-
-    <main id="lens-messages"
-          class="p-4 overflow-y-auto"
-          style="height:calc(100% - 166px);background:#F8FAFC">
-
-      <!-- WELCOME SCREEN -->
-
+    <main id="lens-messages" class="p-4 overflow-y-auto" style="background:#F8FAFC">
       <div id="lens-welcome">
-
         <div class="pt-3 pb-4">
-
-          <div class="text-[10px] font-extrabold tracking-[2px] text-teal-700 uppercase">
-            Welcome to EvidLens
-          </div>
-
-          <h2 class="text-2xl font-black text-[#0A1F44] mt-3 leading-tight">
-            Intelligence begins with a question.
-          </h2>
-
-          <p class="text-xs text-gray-500 leading-relaxed mt-3">
-            Explore markets, analyse opportunities, understand
-            consumer behaviour and make better-informed decisions.
-            What would you like to investigate?
-          </p>
-
+          <div class="text-[10px] font-extrabold tracking-[2px] text-teal-700 uppercase">Welcome to EvidLens</div>
+          <h2 class="text-2xl font-black text-[#0A1F44] mt-3 leading-tight">Intelligence begins with a question.</h2>
+          <p class="text-xs text-gray-500 leading-relaxed mt-3">Explore markets, analyse opportunities, understand consumer behaviour and make better-informed decisions. What would you like to investigate?</p>
         </div>
-
-
         <div class="grid grid-cols-2 gap-2 mt-2">
-
-          <button class="lens-suggestion" data-prompt="Analyse the market opportunities in Kenya.">
-            <span>📊</span>
-            <span class="ml-2">Market opportunities</span>
-          </button>
-
-          <button class="lens-suggestion" data-prompt="Analyse consumer trends and purchasing behaviour in Kenya.">
-            <span>👥</span>
-            <span class="ml-2">Consumer insights</span>
-          </button>
-
-          <button class="lens-suggestion" data-prompt="Identify competitors and analyse their market positioning.">
-            <span>🏢</span>
-            <span class="ml-2">Competitor intelligence</span>
-          </button>
-
-          <button class="lens-suggestion" data-prompt="Identify investment and business opportunities in Kenya.">
-            <span>💡</span>
-            <span class="ml-2">Business opportunities</span>
-          </button>
-
-          <button class="lens-suggestion" data-prompt="Analyse agricultural market trends and opportunities in Kenya.">
-            <span>🌱</span>
-            <span class="ml-2">Agriculture</span>
-          </button>
-
-          <button class="lens-suggestion" data-prompt="Analyse government policies and their implications for businesses.">
-            <span>⚖️</span>
-            <span class="ml-2">Policy intelligence</span>
-          </button>
-
+          <button class="lens-suggestion" data-prompt="Analyse the market opportunities in Kenya."><span>📊</span><span class="ml-2">Market opportunities</span></button>
+          <button class="lens-suggestion" data-prompt="Analyse consumer trends and purchasing behaviour in Kenya."><span>👥</span><span class="ml-2">Consumer insights</span></button>
+          <button class="lens-suggestion" data-prompt="Identify competitors and analyse their market positioning."><span>🏢</span><span class="ml-2">Competitor intelligence</span></button>
+          <button class="lens-suggestion" data-prompt="Identify investment and business opportunities in Kenya."><span>💡</span><span class="ml-2">Business opportunities</span></button>
+          <button class="lens-suggestion" data-prompt="Analyse agricultural market trends and opportunities in Kenya."><span>🌱</span><span class="ml-2">Agriculture</span></button>
+          <button class="lens-suggestion" data-prompt="Analyse government policies and their implications for businesses."><span>⚖️</span><span class="ml-2">Policy intelligence</span></button>
         </div>
-
-
-        <div class="mt-5 rounded-xl border border-teal-100 p-3"
-             style="background:#EFF9F7">
-
-          <div class="text-[10px] font-extrabold text-teal-800 uppercase tracking-wider">
-            Intelligence tip
-          </div>
-
-          <p class="text-[11px] text-gray-600 mt-2 leading-relaxed">
-            Ask specific questions. Include the county, sector,
-            product, target audience or time period to get more
-            focused analysis.
-          </p>
-
+        <div class="mt-5 rounded-xl border border-teal-100 p-3" style="background:#EFF9F7">
+          <div class="text-[10px] font-extrabold text-teal-800 uppercase tracking-wider">Intelligence tip</div>
+          <p class="text-[11px] text-gray-600 mt-2 leading-relaxed">Ask specific questions. Include the county, sector, product, target audience or time period to get more focused analysis.</p>
         </div>
-
       </div>
-
     </main>
 
-
     <!-- TYPING INDICATOR -->
-
-    <div id="lens-typing"
-         class="hidden px-4 py-2 bg-white border-t border-gray-100">
-
+    <div id="lens-typing" class="hidden px-4 py-2 bg-white border-t border-gray-100">
       <div class="flex items-center gap-2 text-[11px] text-gray-500">
-
         <span class="lens-dot"></span>
-
         <span>Lens is analysing your question...</span>
-
       </div>
-
     </div>
-
 
     <!-- FOLLOW-UP SUGGESTIONS -->
-
-    <div id="lens-followups"
-         class="hidden px-3 py-2 bg-white border-t border-gray-100">
-
-      <div class="text-[9px] font-bold text-gray-400 uppercase tracking-wider mb-2">
-        Explore further
-      </div>
-
-      <div id="lens-followup-list"
-           class="flex flex-wrap gap-2">
-      </div>
-
+    <div id="lens-followups" class="hidden px-3 py-2 bg-white border-t border-gray-100">
+      <div class="text-[9px] font-bold text-gray-400 uppercase tracking-wider mb-2">Explore further</div>
+      <div id="lens-followup-list" class="flex flex-wrap gap-2"></div>
     </div>
 
-
     <!-- INPUT AREA -->
-
-    <footer class="absolute bottom-0 left-0 right-0 bg-white border-t border-gray-200 p-3">
-
-      <form id="lens-form"
-            class="flex items-end gap-2">
-
-        <textarea id="lens-input"
-                  rows="1"
-                  maxlength="5000"
-                  placeholder="Ask Lens anything about markets..."
-                  class="flex-1 border border-gray-200 rounded-xl px-3 py-3 text-xs leading-relaxed"></textarea>
-
-        <button id="lens-send"
-                type="submit"
-                class="lens-send px-4 h-[44px]"
-                aria-label="Send message">
-          ↑
-        </button>
-
+    <footer class="bg-white border-t border-gray-200 p-3">
+      <form id="lens-form" class="flex items-end gap-2">
+        <textarea id="lens-input" rows="1" maxlength="5000" placeholder="Ask Lens anything about markets..." class="flex-1 border border-gray-200 rounded-xl px-3 py-3 text-xs leading-relaxed"></textarea>
+        <button id="lens-send" type="submit" class="lens-send px-4 h-[44px]" aria-label="Send message">↑</button>
       </form>
-
       <div class="flex justify-between items-center mt-2 px-1">
-
-        <span class="text-[9px] text-gray-400">
-          Powered by EvidLens
-        </span>
-
-        <span class="text-[9px] text-gray-400">
-          AI-generated insights · Verify critical information
-        </span>
-
+        <span class="text-[9px] text-gray-400">Powered by EvidLens</span>
+        <span class="text-[9px] text-gray-400">AI-generated insights · Verify critical information</span>
       </div>
-
     </footer>
-
   </section>
-
 </div>
-
 
 <script>
 (function() {
-
   const root = document.getElementById("lens-widget");
   if (!root || root.dataset.initialized) return;
   root.dataset.initialized = "true";
-
   const launcher = root.querySelector("#lens-launcher");
   const chat = root.querySelector("#lens-chat");
   const minimize = root.querySelector("#lens-minimize");
@@ -448,287 +311,128 @@
   const welcome = root.querySelector("#lens-welcome");
   const followups = root.querySelector("#lens-followups");
   const followupList = root.querySelector("#lens-followup-list");
-
   let history = [];
   let busy = false;
-
   function openChat() {
     chat.classList.remove("hidden");
     launcher.setAttribute("aria-expanded", "true");
     input.focus();
   }
-
   function closeChat() {
     chat.classList.add("hidden");
     launcher.setAttribute("aria-expanded", "false");
   }
-
   launcher.addEventListener("click", () => {
     if (chat.classList.contains("hidden")) openChat();
     else closeChat();
   });
-
   minimize.addEventListener("click", closeChat);
-
-
   function scrollBottom() {
     messages.scrollTop = messages.scrollHeight;
   }
-
-
   function addMessage(text, sender) {
-
     if (welcome) welcome.classList.add("hidden");
-
     const row = document.createElement("div");
-
-    row.className = "lens-message " +
-      (sender === "user" ? "lens-user-row" : "");
-
+    row.className = "lens-message " + (sender === "user" ? "lens-user-row" : "");
     if (sender !== "user") {
-
       const avatar = document.createElement("div");
       avatar.className = "lens-avatar";
-      avatar.textContent = "EL";
+      const img = document.createElement("img");
+      img.src = "/static/logo.png";
+      img.alt = "EvidLens";
+      img.onerror = function() { avatar.textContent = "EL"; avatar.style.background = "#E8F5F4"; };
+      avatar.appendChild(img);
       row.appendChild(avatar);
-
     }
-
     const bubble = document.createElement("div");
-
-    bubble.className = "lens-bubble " +
-      (sender === "user"
-        ? "lens-user-bubble"
-        : "lens-ai-bubble");
-
-    // textContent prevents untrusted HTML execution.
+    bubble.className = "lens-bubble " + (sender === "user" ? "lens-user-bubble" : "lens-ai-bubble");
     bubble.textContent = String(text || "");
-
     row.appendChild(bubble);
     messages.appendChild(row);
-
     scrollBottom();
-
   }
-
-
   function setBusy(value) {
-
     busy = value;
     typing.classList.toggle("hidden", !value);
     send.disabled = value;
     input.disabled = value;
-
     send.textContent = value ? "…" : "↑";
-
     if (value) scrollBottom();
-
   }
-
-
   function resetFollowups() {
-
     followups.classList.add("hidden");
     followupList.replaceChildren();
-
   }
-
-
   function showFollowups(items) {
-
     resetFollowups();
-
     if (!Array.isArray(items) || !items.length) return;
-
     items.slice(0, 3).forEach(item => {
-
       const button = document.createElement("button");
-
       button.type = "button";
       button.className = "lens-suggestion";
       button.textContent = String(item);
-
-      button.addEventListener("click", () => {
-        sendMessage(String(item));
-      });
-
+      button.addEventListener("click", () => { sendMessage(String(item)); });
       followupList.appendChild(button);
-
     });
-
     followups.classList.remove("hidden");
-
   }
-
-
   async function sendMessage(message) {
-
     const msg = String(message || "").trim();
-
     if (!msg || busy) return;
-
     addMessage(msg, "user");
-
     input.value = "";
     input.style.height = "42px";
-
     resetFollowups();
     setBusy(true);
-
     try {
-
       const token = localStorage.getItem("token") || "";
-
-      const headers = {
-        "Content-Type": "application/json"
-      };
-
-      if (token) {
-        headers["Authorization"] = "Bearer " + token;
-      }
-
+      const headers = { "Content-Type": "application/json" };
+      if (token) headers["Authorization"] = "Bearer " + token;
       const response = await fetch("/api/chat", {
         method: "POST",
         headers,
-        body: JSON.stringify({
-          message: msg,
-          history: history.slice(-12),
-          context: {
-            application: "EvidLens",
-            interface: "Lens Intelligence"
-          }
-        })
+        body: JSON.stringify({ message: msg, history: history.slice(-12), context: { application: "EvidLens", interface: "Lens Intelligence" } })
       });
-
       const data = await response.json().catch(() => ({}));
-
-      if (!response.ok) {
-        throw new Error(data.error || data.detail || "Request failed");
-      }
-
-      const reply =
-        data.reply ||
-        data.response ||
-        data.answer ||
-        data.message;
-
-      if (!reply) {
-        throw new Error("The AI service returned an empty response.");
-      }
-
+      if (!response.ok) throw new Error(data.error || data.detail || "Request failed");
+      const reply = data.reply || data.response || data.answer || data.message;
+      if (!reply) throw new Error("The AI service returned an empty response.");
       const answer = String(reply);
-
-      history.push(
-        {role: "user", content: msg},
-        {role: "assistant", content: answer}
-      );
-
+      history.push({role: "user", content: msg}, {role: "assistant", content: answer});
       history = history.slice(-20);
-
       setBusy(false);
       addMessage(answer, "ai");
-
-      showFollowups(
-        data.followups ||
-        data.suggested_questions ||
-        []
-      );
-
+      showFollowups(data.followups || data.suggested_questions || []);
     } catch(error) {
-
       setBusy(false);
-
-      addMessage(
-        "I couldn't complete that request. " +
-        error.message +
-        "\n\nPlease try again.",
-        "ai"
-      );
-
+      addMessage("I couldn't complete that request. " + error.message + "\n\nPlease try again.", "ai");
     }
-
   }
-
-
   form.addEventListener("submit", function(event) {
-
     event.preventDefault();
-
     sendMessage(input.value);
-
   });
-
-
-  // Suggested welcome prompts
-
-  root.querySelectorAll(".lens-suggestion[data-prompt]")
-    .forEach(button => {
-
-      button.addEventListener("click", () => {
-
-        sendMessage(button.dataset.prompt);
-
-      });
-
-    });
-
-
-  // Enter sends. Shift + Enter creates a new line.
-
+  root.querySelectorAll(".lens-suggestion[data-prompt]").forEach(button => {
+    button.addEventListener("click", () => { sendMessage(button.dataset.prompt); });
+  });
   input.addEventListener("keydown", function(event) {
-
     if (event.key === "Enter" && !event.shiftKey) {
-
       event.preventDefault();
-
       if (!busy) form.requestSubmit();
-
     }
-
   });
-
-
-  // Dynamic input height
-
   input.addEventListener("input", function() {
-
     input.style.height = "42px";
-
-    input.style.height =
-      Math.min(input.scrollHeight, 100) + "px";
-
+    input.style.height = Math.min(input.scrollHeight, 100) + "px";
   });
-
-
-  // Clear conversation
-
   clear.addEventListener("click", function() {
-
     if (busy) return;
-
     if (!confirm("Clear this conversation?")) return;
-
     history = [];
-
-    messages.querySelectorAll(".lens-message").forEach(
-      message => message.remove()
-    );
-
+    messages.querySelectorAll(".lens-message").forEach(message => message.remove());
     if (welcome) welcome.classList.remove("hidden");
-
     resetFollowups();
-
     input.value = "";
-
   });
-
-
-  // Initial state
-
-  addMessage(
-    "Welcome to Lens Intelligence. I can help you explore markets, analyse business opportunities, understand consumer trends and investigate sector developments. What would you like to know?",
-    "ai"
-  );
-
 })();
 </script>
