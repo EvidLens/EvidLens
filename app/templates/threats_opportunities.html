@@ -1,0 +1,287 @@
+{% extends "competitive_engine/base.html" %}
+
+{% block title %}Threats and Opportunities | EvidLens{% endblock %}
+
+{% block content %}
+
+<div class="container-fluid">
+
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h2>Threats & Opportunities</h2>
+            <p class="text-muted">
+                Identify, assess and manage developments that could affect business performance.
+            </p>
+        </div>
+
+        <button class="btn btn-primary" data-bs-toggle="modal"
+                data-bs-target="#threatModal">
+            + Record Intelligence
+        </button>
+    </div>
+
+    <div id="threat-error" class="alert alert-danger d-none" role="alert"></div>
+
+    <div class="row g-3 mb-4">
+
+        <div class="col-md-6">
+            <div class="card shadow-sm border-0">
+                <div class="card-body">
+                    <small class="text-muted">Open Threats</small>
+                    <h2 id="threatCount">—</h2>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-6">
+            <div class="card shadow-sm border-0">
+                <div class="card-body">
+                    <small class="text-muted">Open Opportunities</small>
+                    <h2 id="opportunityCount">—</h2>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <div class="card shadow-sm border-0 mb-3">
+        <div class="card-body">
+            <div class="row g-2">
+                <div class="col-md-4"><select id="filterType" class="form-select"><option value="">All types</option><option value="threat">Threat</option><option value="opportunity">Opportunity</option></select></div>
+                <div class="col-md-4"><select id="filterCompetitor" class="form-select"><option value="">All competitors</option></select></div>
+                <div class="col-md-4"><select id="filterStatus" class="form-select"><option value="">All statuses</option><option value="open">Open</option><option value="in_progress">In Progress</option><option value="closed">Closed</option></select></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-header bg-white">
+            <h5>Threat and Opportunity Register</h5>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead>
+                    <tr>
+                        <th>Type</th>
+                        <th>Title</th>
+                        <th>Competitor</th>
+                        <th>Priority</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody id="threatTable">
+                    <tr>
+                        <td colspan="5" class="text-center">Loading records...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+</div>
+
+<div class="modal fade" id="threatModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+
+            <form id="threatForm">
+
+                <div class="modal-header">
+                    <h5 class="modal-title">Record Threat or Opportunity</h5>
+                    <button type="button" class="btn-close"
+                            data-bs-dismiss="modal"></button>
+                </div>
+
+                <div class="modal-body">
+                    <div id="threat-form-error" class="alert alert-danger d-none" role="alert"></div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Type</label>
+                        <select id="itemType" class="form-select">
+                            <option value="threat">Threat</option>
+                            <option value="opportunity">Opportunity</option>
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Competitor (optional)</label>
+                        <select id="formCompetitor" class="form-select"><option value="">No single competitor</option></select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Title *</label>
+                        <input type="text" id="threatTitle"
+                               class="form-control" required maxlength="255">
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Description</label>
+                        <textarea id="threatDescription"
+                                  class="form-control" rows="4"></textarea>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Priority</label>
+                            <select id="priority" class="form-select">
+                                <option value="low">Low</option>
+                                <option value="medium">Medium</option>
+                                <option value="high">High</option>
+                                <option value="critical">Critical</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Status</label>
+                            <select id="status" class="form-select">
+                                <option value="open">Open</option>
+                                <option value="in_progress">In Progress</option>
+                                <option value="closed">Closed</option>
+                            </select>
+                        </div>
+                    </div>
+
+                </div>
+
+                <div class="modal-footer">
+                    <button type="submit" class="btn btn-primary" id="saveBtn">
+                        Save Record
+                    </button>
+                </div>
+
+            </form>
+
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+// FIX: The API route is /api/competitive/threats-opportunities, not /threats.
+// Old code GET/POSTed to /threats, so it always 404'd and the table never loaded.
+const API = "/api/competitive/threats-opportunities";
+let competitorNames = {};
+let allRecords = [];
+
+const typeOf = (x) => (x.item_type || x.type || "").toLowerCase();
+const statusOf = (x) => (x.status || "open").toLowerCase();
+
+async function loadCompetitors() {
+    try {
+        const r = await fetch("/api/competitive/competitors?limit=100");
+        if (!r.ok) return;
+        const data = await r.json();
+        const list = Array.isArray(data) ? data : data.items || [];
+        list.forEach(c => { competitorNames[c.id] = c.name; });
+        [document.getElementById("formCompetitor"), document.getElementById("filterCompetitor")].forEach(sel => {
+            list.forEach(c => { const o = document.createElement("option"); o.value = c.id; o.textContent = c.name; sel.appendChild(o); });
+        });
+    } catch (e) { console.error(e); }
+}
+
+async function loadThreats() {
+    try {
+        const response = await fetch(API + "?limit=100");
+        if (!response.ok) throw new Error("Unable to retrieve records");
+
+        const data = await response.json();
+        allRecords = Array.isArray(data) ? data : data.items || [];
+
+        document.getElementById("threatCount").textContent =
+            allRecords.filter(x => typeOf(x) === "threat" && statusOf(x) !== "closed").length;
+
+        document.getElementById("opportunityCount").textContent =
+            allRecords.filter(x => typeOf(x) === "opportunity" && statusOf(x) !== "closed").length;
+
+        renderTable();
+
+    } catch (error) {
+        console.error(error);
+        document.getElementById("threatTable").innerHTML =
+            '<tr><td colspan="5" class="text-danger text-center">Could not load records.</td></tr>';
+    }
+}
+
+function renderTable() {
+    const typeF = document.getElementById("filterType").value;
+    const compF = document.getElementById("filterCompetitor").value;
+    const statusF = document.getElementById("filterStatus").value;
+    const tbody = document.getElementById("threatTable");
+    tbody.innerHTML = "";
+    const filtered = allRecords.filter(x =>
+        (!typeF || typeOf(x) === typeF) &&
+        (!compF || String(x.competitor_id) === compF) &&
+        (!statusF || statusOf(x) === statusF));
+    if (!filtered.length) {
+        tbody.innerHTML = '<tr><td colspan="5" class="text-center">No records found.</td></tr>';
+        return;
+    }
+    filtered.forEach(item => {
+        const row = document.createElement("tr");
+        [
+            typeOf(item) || "—",
+            item.title || "—",
+            competitorNames[item.competitor_id] || "—",
+            item.priority || "—",
+            item.status || "Open"
+        ].forEach(value => {
+            const cell = document.createElement("td");
+            cell.textContent = value;
+            row.appendChild(cell);
+        });
+        tbody.appendChild(row);
+    });
+}
+
+["filterType", "filterCompetitor", "filterStatus"].forEach(id =>
+    document.getElementById(id).addEventListener("change", renderTable));
+
+document.getElementById("threatForm").addEventListener("submit", async function(e) {
+    e.preventDefault();
+    const btn = document.getElementById("saveBtn");
+    const errBox = document.getElementById("threat-form-error");
+    btn.disabled = true;
+    errBox.classList.add("d-none");
+
+    const competitorId = document.getElementById("formCompetitor").value;
+    const payload = {
+        item_type: document.getElementById("itemType").value,
+        type: document.getElementById("itemType").value,
+        title: document.getElementById("threatTitle").value.trim(),
+        description: document.getElementById("threatDescription").value.trim() || null,
+        priority: document.getElementById("priority").value,
+        status: document.getElementById("status").value,
+        competitor_id: competitorId ? Number(competitorId) : null,
+    };
+
+    try {
+        const response = await fetch(API, {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(payload)
+        });
+
+        if (!response.ok) {
+            const result = await response.json().catch(() => ({}));
+            let detail = result.detail || "Unable to save record";
+            if (Array.isArray(detail)) detail = detail.map(d => `${(d.loc || []).join(".")}: ${d.msg}`).join("; ");
+            throw new Error(detail);
+        }
+
+        this.reset();
+        bootstrap.Modal.getInstance(document.getElementById("threatModal")).hide();
+        loadThreats();
+
+    } catch (error) {
+        errBox.textContent = error.message;
+        errBox.classList.remove("d-none");
+    } finally {
+        btn.disabled = false;
+    }
+});
+
+loadCompetitors().then(loadThreats);
+</script>
+{% endblock %}
