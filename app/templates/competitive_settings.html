@@ -222,12 +222,15 @@ function collect() {
 
 function applySettings(s) {
     const merged = { ...DEFAULTS, ...s, monitoring: { ...DEFAULTS.monitoring, ...(s.monitoring || {}) } };
-    document.getElementById("defaultMarket").value = merged.default_market;
-    document.getElementById("defaultCurrency").value = merged.default_currency;
+    document.getElementById("defaultMarket").value = merged.default_market || "";
+    // FIX: API may return "kes" lowercase - normalise so the select actually selects.
+    const cur = String(merged.default_currency || "KES").toUpperCase();
+    const curSel = document.getElementById("defaultCurrency");
+    if ([...curSel.options].some(o => o.value === cur || o.text === cur)) curSel.value = cur;
     document.getElementById("defaultIndustry").value = merged.default_industry || "";
-    document.getElementById("requireSource").checked = merged.require_source;
-    document.getElementById("showVerification").checked = merged.show_verification;
-    document.getElementById("showUpdated").checked = merged.show_updated;
+    document.getElementById("requireSource").checked = merged.require_source !== false;
+    document.getElementById("showVerification").checked = merged.show_verification !== false;
+    document.getElementById("showUpdated").checked = merged.show_updated !== false;
     document.querySelectorAll(".monitoring-check").forEach(c => { c.checked = merged.monitoring[c.dataset.key] !== false; });
     return merged;
 }
@@ -236,6 +239,7 @@ function showMessage(text, ok) {
     const el = document.getElementById("settings-message");
     el.className = ok ? "alert alert-success" : "alert alert-warning";
     el.textContent = text;
+    el.setAttribute("role", "alert");
 }
 
 async function loadSettings() {
@@ -276,11 +280,15 @@ document.getElementById("settingsForm").addEventListener("submit", async functio
         // Always persist locally as well, so preferences survive even if the
         // server endpoint is not implemented yet.
         localStorage.setItem(LOCAL_KEY, JSON.stringify(settings));
-        // Also mirror the alert-centre preference key used by competitive_alerts.html
-        localStorage.setItem("competitive_alert_settings", JSON.stringify({
-            minimum_priority: "low",
-            frequency: "Immediate",
-        }));
+        // FIX: Old code overwrote competitive_alert_settings with hardcoded
+        // low / Immediate on every save, wiping the user's alert preference.
+        // Now: only create it if it does not exist yet, never overwrite it.
+        if (!localStorage.getItem("competitive_alert_settings")) {
+            localStorage.setItem("competitive_alert_settings", JSON.stringify({
+                minimum_priority: "low",
+                frequency: "Immediate",
+            }));
+        }
         showMessage(r.ok ? "Settings saved successfully." : "Server endpoint not available - settings saved in this browser. Ask backend to implement GET/POST /api/competitive/settings for account-wide persistence.", true);
     } catch (err) {
         showMessage(err.message, false);
