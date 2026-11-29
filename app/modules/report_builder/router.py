@@ -4,7 +4,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Dict
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Query
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.templating import Jinja2Templates
 from sqlmodel import Session, select, desc
@@ -22,6 +22,18 @@ try:
 except ImportError:
     from .service import generate_market_report_pdf_file as generate_report_pdf_file
     from .service import generate_market_report_excel
+
+# --- EvidLens Report Design System - NEW ---
+# Maps your 9 existing report types -> 6 intelligence products
+# Same engine, different lens. Does NOT change /generate behaviour.
+try:
+    from .products import REPORT_TYPES, reportProducts
+    from .service import build_report_from_feedback, get_demo_report
+except Exception:
+    REPORT_TYPES = {}
+    reportProducts = []
+    build_report_from_feedback = None
+    get_demo_report = None
 
 router = APIRouter(prefix="/reports", tags=["Report Builder"])
 templates = Jinja2Templates(directory="app/templates")
@@ -41,6 +53,28 @@ SERIES_MAP = {
     "INVESTOR_PITCH": "InvestorPitch",
     "BUSINESS_PLAN": "BusinessPlan",
     "KRA_TAX": "KRATax",
+}
+
+# Your existing type -> Intelligence product (for /reports/view)
+INTEL_MAP = {
+    "EXEC_BRIEF": "executive",
+    "MARKET_FEASIBILITY": "market",
+    "INDUSTRY_OUTLOOK": "market",
+    "SECTOR_PULSE": "market",
+    "CONSUMER_ANALYSIS": "brand",
+    "PRODUCT_WATCH": "competitive",
+    "INVESTOR_PITCH": "executive",
+    "BUSINESS_PLAN": "market",
+    "KRA_TAX": "policy",
+}
+# Reverse: intelligence product -> your closest existing type (for switcher links)
+INTEL_TO_LEGACY = {
+    "executive": "EXEC_BRIEF",
+    "market": "MARKET_FEASIBILITY",
+    "brand": "CONSUMER_ANALYSIS",
+    "competitive": "PRODUCT_WATCH",
+    "policy": "KRA_TAX",
+    "risk": "MARKET_FEASIBILITY",
 }
 
 CURATED_FUNDERS = [
@@ -256,6 +290,70 @@ async def funding_page(request: Request, db: Session = Depends(get_db), current_
     funders = CURATED_FUNDERS
     counties = sorted(set([f["county"] for f in funders if f.get("county")]))
     return templates.TemplateResponse("reports_funding.html", {"request": request, "current_user": current_user, "user": current_user, "companies": funders, "funders": funders, "counties": counties, "has_data": True})
+
+# --- NEW: EvidLens Intelligence Report View (Design System) ---
+# Uses same data source as /voice Consumer Pulse, rendered in common design system.
+# Does NOT touch /generate, /download, billing, or Report table.
+@router.get("/view", response_class=HTMLResponse)
+async def intelligence_report_view(
+    request: Request,
+    type: str = Query("market"),
+    q: str = Query("Coffee"),
+    country: str = Query("KE"),
+    language: str = Query("all"),
+    demo: int = Query(0),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user_optional),
+):
+    # Accept both: ?type=market (intelligence) and ?type=MARKET_FEASIBILITY (legacy)
+    raw = (type or "market").strip()
+    if raw.upper() in INTEL_MAP:
+        report_type = INTEL_MAP[raw.upper()]
+        legacy_type = raw.upper()
+    elif raw.lower() in REPORT_TYPES:
+        report_type = raw.lower()
+        legacy_type = INTEL_TO_LEGACY.get(report_type, "MARKET_FEASIBILITY")
+    else:
+        report_type = "market"
+        legacy_type = "MARKET_FEASIBILITY"
+    if demo and get_demo_report:
+        report = get_demo_report(report_type)
+        # Keep demo title but show requested topic
+        if q and q.lower() != "coffee":
+            report = dict(report)
+            report["title"] = f"{q.title()} - {REPORT_TYPES.get(report_type, {}).get('label', '')}"
+    elif build_report_from_feedback:
+        try:
+            from app.modules.consumer_voice.router import get_combined_feedback
+            feedback = get_combined_feedback(db, None, None, q, country=country, language=language)
+        except Exception as e:
+            logger.warning(f"intelligence view feedback failed: {e}")
+            feedback = []
+        report = build_report_from_feedback(feedback, q=q, country=country, language=language, report_type=report_type)
+    else:
+        raise HTTPException(status_code=500, detail="Report design system not installed: missing report_builder/products.py and service.py")
+    type_meta = REPORT_TYPES.get(report_type, REPORT_TYPES.get("market", {})) if REPORT_TYPES else {}
+    return templates.TemplateResponse(
+        "reports/evidlens_report.html",
+        {
+            "request": request,
+            "report": report,
+            "reportType": report_type,
+            "legacyType": legacy_type,
+            "products": reportProducts,
+            "typeMeta": type_meta,
+            "current_user": current_user,
+            "user": current_user,
+            "q": q,
+            "country": country,
+            "language": language,
+        },
+    )
+
+@router.get("/templates/intelligence")
+def get_intelligence_templates():
+    # For the switcher in evidlens_report.html - 6 products, not 9 legacy types
+    return {"templates": reportProducts, "map": INTEL_MAP}
 
 @router.post("/generate")
 def generate_report(request: Request, req: GenerateReportRequest, db: Session = Depends(get_db), current_user=Depends(get_current_user_optional)):
