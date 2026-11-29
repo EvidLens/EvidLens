@@ -1,216 +1,891 @@
-from typing import Dict, Any, Optional
-from sqlmodel import Session, select, or_, func, desc
+"""Business logic for EvidLens Competitive Engine."""
+
 from datetime import datetime, timedelta, timezone
 
-from app.core.models import KenyaLensBusiness, Deal, Funder, NewsArticle, SocialMention
+from sqlalchemy import select, func
+from sqlalchemy.orm import Session
 
-UTC = timezone.utc
+from . import models
 
-class CompetitiveEngineService:
-    def __init__(self, db: Session):
-        self.db = db
+from .constants import THREAT_TYPES
 
-    async def company_deal_database(
-        self, sector: str, county: Optional[str] = None, company_name: Optional[str] = None
-    ) -> Dict[str, Any]:
+# ============================================================
+# AUDIT
+# ============================================================
 
-        q = select(KenyaLensBusiness).where(KenyaLensBusiness.sector.ilike(f"%{sector}%"))
+def audit(
+    db: Session,
+    action: str,
+    entity_type: str,
+    entity_id=None,
+    actor=None,
+    details=None,
+    tenant_id: str | None = None,
+):
 
-        if county:
-            q = q.where(KenyaLensBusiness.county.ilike(f"%{county}%"))
-        if company_name:
-            q = q.where(KenyaLensBusiness.name.ilike(f"%{company_name}%"))
+    event = models.AuditEvent(
+        actor=actor,
+        action=action,
+        entity_type=entity_type,
+        entity_id=entity_id,
+        details=details or {},
+        tenant_id=tenant_id,
+    )
 
-        companies = self.db.exec(q.order_by(desc(KenyaLensBusiness.id)).limit(100)).all()
+    db.add(event)
 
-        # Count deals per company
-        deal_counts: Dict[str, int] = {}
-        if companies:
-            names = [c.name for c in companies]
-            stmt = select(Deal.company_name, func.count(Deal.id)).where(
-                Deal.company_name.in_(names)
-            ).group_by(Deal.company_name)
-            for name, cnt in self.db.exec(stmt).all():
-                deal_counts[name] = cnt
+def _commit(db: Session, obj=None):
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    if obj is not None:
+        db.refresh(obj)
+    return obj
 
-        return {
-            "sector": sector,
-            "county": county,
-            "total_found": len(companies),
-            "companies": [
-                {
-                    "id": c.id,
-                    "name": c.name,
-                    "sector": c.sector,
-                    "county": c.county,
-                    "address": c.address,
-                    "lat": c.lat,
-                    "lng": c.lng,
-                    "active_deals": deal_counts.get(c.name, 0),
-                }
-                for c in companies
-            ],
-        }
+def _tenant_filter(stmt, model, tenant_id: str | None):
+    if tenant_id is not None and hasattr(model, "tenant_id"):
+        stmt = stmt.where(model.tenant_id == tenant_id)
+    return stmt
 
-    async def funding_tracker(
-        self, sector: str, county: Optional[str] = None,
-        investor_name: Optional[str] = None, date_range: str = "90d"
-    ) -> Dict[str, Any]:
+# ============================================================
+# COMPETITORS
+# ============================================================
 
-        days_map = {"7d": 7, "30d": 30, "90d": 90, "1y": 365}
-        days = days_map.get(date_range, 90)
-        since = datetime.now(UTC) - timedelta(days=days)
+def get_competitor(
+    db: Session,
+    competitor_id: int,
+    tenant_id: str | None = None,
+):
+    obj = db.get(models.Competitor, competitor_id)
+    if obj is None:
+        return None
+    if tenant_id is not None and getattr(obj, "tenant_id", None) not in (None, tenant_id):
+        return None
+    return obj
 
-        q = select(Deal).where(Deal.created_at >= since)
+def create_competitor(
+    db: Session,
+    payload: dict,
+    actor=None,
+    tenant_id: str | None = None,
+    user_id: int | None = None,
+):
 
-        if sector:
-            q = q.where(
-                or_(
-                    Deal.title.ilike(f"%{sector}%"),
-                    Deal.description.ilike(f"%{sector}%"),
-                    Deal.company_name.ilike(f"%{sector}%"),
+    data = dict(payload)
+    data.pop("id", None)
+    if tenant_id is not None:
+        data.setdefault("tenant_id", tenant_id)
+    if user_id is not None:
+        data.setdefault("user_id", user_id)
+
+    obj = models.Competitor(**data)
+
+    db.add(obj)
+    db.flush()
+
+    audit(
+        db,
+        "created",
+        "competitor",
+        obj.id,
+        actor,
+        tenant_id=tenant_id,
+    )
+
+    _commit(db, obj)
+
+    return obj
+
+def update_competitor(
+    db: Session,
+    obj,
+    payload: dict,
+    actor=None,
+    tenant_id: str | None = None,
+):
+
+    # FIX: Never allow overwriting id / tenant / created_at via update payload
+    for key in ("id", "tenant_id", "created_at"):
+        payload.pop(key, None)
+
+    for key, value in payload.items():
+        if not hasattr(obj, key):
+            continue
+        setattr(
+            obj,
+            key,
+            value,
+        )
+
+    audit(
+        db,
+        "updated",
+        "competitor",
+        obj.id,
+        actor,
+        {
+            "fields": list(payload.keys())
+        },
+        tenant_id=tenant_id,
+    )
+
+    _commit(db, obj)
+
+    return obj
+
+def delete_competitor(
+    db: Session,
+    obj,
+    actor=None,
+    tenant_id: str | None = None,
+):
+    competitor_id = obj.id
+    db.delete(obj)
+    audit(
+        db,
+        "deleted",
+        "competitor",
+        competitor_id,
+        actor,
+        tenant_id=tenant_id,
+    )
+    db.commit()
+    return True
+
+def list_competitors(
+    db: Session,
+    q=None,
+    industry=None,
+    active=True,
+    limit=100,
+    offset=0,
+    tenant_id: str | None = None,
+    competitor_type: str | None = None,
+):
+
+    stmt = select(
+        models.Competitor
+    )
+    stmt = _tenant_filter(stmt, models.Competitor, tenant_id)
+
+    if active is not None:
+
+        stmt = stmt.where(
+            models.Competitor.is_active.is_(active)
+        )
+
+    if q:
+
+        stmt = stmt.where(
+            models.Competitor.name.ilike(
+                f"%{q}%"
+            )
+        )
+
+    if industry:
+
+        stmt = stmt.where(
+            models.Competitor.industry.ilike(
+                f"%{industry}%"
+            )
+        )
+
+    if competitor_type:
+        stmt = stmt.where(
+            models.Competitor.competitor_type == competitor_type
+        )
+
+    stmt = (
+        stmt
+        .order_by(models.Competitor.name)
+        .offset(offset)
+        .limit(min(limit, 500))
+    )
+
+    return list(
+        db.scalars(stmt)
+    )
+
+# ============================================================
+# PRODUCTS
+# ============================================================
+
+def create_product(
+    db: Session,
+    payload: dict,
+    actor=None,
+    tenant_id: str | None = None,
+    user_id: int | None = None,
+):
+    if not get_competitor(db, payload.get("competitor_id"), tenant_id=tenant_id):
+        raise ValueError("Competitor does not exist.")
+    data = dict(payload)
+    data.pop("id", None)
+    if tenant_id is not None:
+        data.setdefault("tenant_id", tenant_id)
+    if user_id is not None:
+        data.setdefault("user_id", user_id)
+    obj = models.CompetitorProduct(**data)
+    db.add(obj)
+    db.flush()
+    audit(db, "created", "product", obj.id, actor, tenant_id=tenant_id)
+    _commit(db, obj)
+    return obj
+
+def list_products(
+    db: Session,
+    competitor_id: int | None = None,
+    limit=100,
+    offset=0,
+    tenant_id: str | None = None,
+):
+    stmt = select(models.CompetitorProduct)
+    stmt = _tenant_filter(stmt, models.CompetitorProduct, tenant_id)
+    if competitor_id:
+        stmt = stmt.where(models.CompetitorProduct.competitor_id == competitor_id)
+    stmt = stmt.order_by(models.CompetitorProduct.name).offset(offset).limit(min(limit, 500))
+    return list(db.scalars(stmt))
+
+# ============================================================
+# EVIDENCE
+# ============================================================
+
+def create_evidence(
+    db: Session,
+    payload: dict,
+    actor=None,
+    tenant_id: str | None = None,
+    user_id: int | None = None,
+):
+
+    data = dict(payload)
+    data.pop("id", None)
+    if tenant_id is not None:
+        data.setdefault("tenant_id", tenant_id)
+    if user_id is not None:
+        data.setdefault("user_id", user_id)
+
+    obj = models.EvidenceSource(**data)
+
+    db.add(obj)
+    db.flush()
+
+    audit(
+        db,
+        "created",
+        "evidence",
+        obj.id,
+        actor,
+        tenant_id=tenant_id,
+    )
+
+    _commit(db, obj)
+
+    return obj
+
+def list_evidence(
+    db: Session,
+    limit=100,
+    offset=0,
+    tenant_id: str | None = None,
+):
+    stmt = select(models.EvidenceSource)
+    stmt = _tenant_filter(stmt, models.EvidenceSource, tenant_id)
+    stmt = stmt.order_by(models.EvidenceSource.created_at.desc()).offset(offset).limit(min(limit, 500))
+    return list(db.scalars(stmt))
+
+# ============================================================
+# INTELLIGENCE OBSERVATIONS
+# ============================================================
+
+def create_observation(
+    db: Session,
+    payload: dict,
+    actor=None,
+    tenant_id: str | None = None,
+    user_id: int | None = None,
+):
+
+    competitor_id = payload.get(
+        "competitor_id"
+    )
+
+    source_id = payload.get(
+        "source_id"
+    )
+
+    if competitor_id:
+
+        if not db.get(
+            models.Competitor,
+            competitor_id,
+        ):
+
+            raise ValueError(
+                "Competitor does not exist."
+            )
+
+    if source_id:
+
+        if not db.get(
+            models.EvidenceSource,
+            source_id,
+        ):
+
+            raise ValueError(
+                "Evidence source does not exist."
+            )
+
+    data = dict(payload)
+    data.pop("id", None)
+    if tenant_id is not None:
+        data.setdefault("tenant_id", tenant_id)
+    if user_id is not None:
+        data.setdefault("user_id", user_id)
+
+    obj = models.IntelligenceObservation(
+        **data,
+        created_by=actor,
+    )
+
+    db.add(obj)
+    db.flush()
+
+    audit(
+        db,
+        "created",
+        "observation",
+        obj.id,
+        actor,
+        tenant_id=tenant_id,
+    )
+
+    _commit(db, obj)
+
+    return obj
+
+def get_observation(db: Session, observation_id: int, tenant_id: str | None = None):
+    obj = db.get(models.IntelligenceObservation, observation_id)
+    if obj is None:
+        return None
+    if tenant_id is not None and getattr(obj, "tenant_id", None) not in (None, tenant_id):
+        return None
+    return obj
+
+def update_observation_status(
+    db: Session,
+    obj,
+    status: str,
+    assigned_to: str | None = None,
+    actor=None,
+    tenant_id: str | None = None,
+):
+    obj.status = status
+    if assigned_to is not None:
+        obj.assigned_to = assigned_to
+    audit(db, "status_updated", "observation", obj.id, actor, {"status": status}, tenant_id=tenant_id)
+    _commit(db, obj)
+    return obj
+
+def list_observations(
+    db: Session,
+    competitor_id=None,
+    category=None,
+    status=None,
+    limit=100,
+    offset=0,
+    tenant_id: str | None = None,
+):
+
+    stmt = select(
+        models.IntelligenceObservation
+    )
+    stmt = _tenant_filter(stmt, models.IntelligenceObservation, tenant_id)
+
+    if competitor_id:
+
+        stmt = stmt.where(
+            models.IntelligenceObservation.competitor_id
+            == competitor_id
+        )
+
+    if category:
+
+        stmt = stmt.where(
+            models.IntelligenceObservation.category
+            == category
+        )
+
+    if status:
+
+        stmt = stmt.where(
+            models.IntelligenceObservation.status
+            == status
+        )
+
+    stmt = (
+        stmt
+        .order_by(
+            models.IntelligenceObservation.detected_at.desc()
+        )
+        .offset(offset)
+        .limit(min(limit, 500))
+    )
+
+    return list(
+        db.scalars(stmt)
+    )
+
+# ============================================================
+# PRICING INTELLIGENCE
+# ============================================================
+
+def create_pricing(
+    db: Session,
+    payload: dict,
+    actor=None,
+    tenant_id: str | None = None,
+    user_id: int | None = None,
+):
+
+    if not db.get(
+        models.Competitor,
+        payload["competitor_id"],
+    ):
+
+        raise ValueError(
+            "Competitor does not exist."
+        )
+
+    data = dict(payload)
+    data.pop("id", None)
+    if tenant_id is not None:
+        data.setdefault("tenant_id", tenant_id)
+    if user_id is not None:
+        data.setdefault("user_id", user_id)
+
+    obj = models.PricingObservation(
+        **data
+    )
+
+    db.add(obj)
+    db.flush()
+
+    audit(
+        db,
+        "created",
+        "pricing_observation",
+        obj.id,
+        actor,
+        tenant_id=tenant_id,
+    )
+
+    _commit(db, obj)
+
+    return obj
+
+def list_pricing(
+    db: Session,
+    competitor_id: int | None = None,
+    product_name: str | None = None,
+    limit=100,
+    offset=0,
+    tenant_id: str | None = None,
+):
+    stmt = select(models.PricingObservation)
+    stmt = _tenant_filter(stmt, models.PricingObservation, tenant_id)
+    if competitor_id:
+        stmt = stmt.where(models.PricingObservation.competitor_id == competitor_id)
+    if product_name:
+        stmt = stmt.where(models.PricingObservation.product_name.ilike(f"%{product_name}%"))
+    stmt = stmt.order_by(models.PricingObservation.observed_at.desc()).offset(offset).limit(min(limit, 500))
+    return list(db.scalars(stmt))
+
+def pricing_history(
+    db: Session,
+    competitor_id: int,
+    product_name: str,
+    tenant_id: str | None = None,
+):
+
+    stmt = (
+        select(models.PricingObservation)
+        .where(
+            models.PricingObservation.competitor_id
+            == competitor_id,
+            models.PricingObservation.product_name.ilike(
+                product_name
+            ),
+        )
+        .order_by(
+            models.PricingObservation.observed_at.asc()
+        )
+    )
+    stmt = _tenant_filter(stmt, models.PricingObservation, tenant_id)
+
+    rows = list(
+        db.scalars(stmt)
+    )
+
+    result = []
+
+    previous = None
+
+    for row in rows:
+
+        change_pct = None
+
+        if previous not in (None, 0):
+
+            change_pct = round(
+                (
+                    (row.price - previous)
+                    / previous
+                ) * 100,
+                2,
+            )
+
+        result.append(
+            {
+                "id": row.id,
+                "date": row.observed_at.isoformat() if row.observed_at else None,
+                "price": row.price,
+                "currency": row.currency,
+                "pack_size": row.pack_size,
+                "geography": row.geography,
+                "change_percent": change_pct,
+                "source_id": row.source_id,
+            }
+        )
+
+        previous = row.price
+
+    return result
+
+# ============================================================
+# THREATS AND OPPORTUNITIES
+# ============================================================
+
+def create_threat(
+    db: Session,
+    payload: dict,
+    actor=None,
+    tenant_id: str | None = None,
+    user_id: int | None = None,
+):
+
+    if payload["item_type"] not in THREAT_TYPES:
+
+        raise ValueError(
+            "item_type must be threat or opportunity."
+        )
+
+    data = dict(payload)
+    data.pop("id", None)
+    if tenant_id is not None:
+        data.setdefault("tenant_id", tenant_id)
+    if user_id is not None:
+        data.setdefault("user_id", user_id)
+
+    obj = models.ThreatOpportunity(
+        **data
+    )
+
+    db.add(obj)
+    db.flush()
+
+    audit(
+        db,
+        "created",
+        "threat_opportunity",
+        obj.id,
+        actor,
+        tenant_id=tenant_id,
+    )
+
+    _commit(db, obj)
+
+    return obj
+
+def list_threats(
+    db: Session,
+    item_type: str | None = None,
+    status: str | None = None,
+    competitor_id: int | None = None,
+    limit=100,
+    offset=0,
+    tenant_id: str | None = None,
+):
+    stmt = select(models.ThreatOpportunity)
+    stmt = _tenant_filter(stmt, models.ThreatOpportunity, tenant_id)
+    if item_type:
+        stmt = stmt.where(models.ThreatOpportunity.item_type == item_type)
+    if status:
+        stmt = stmt.where(models.ThreatOpportunity.status == status)
+    if competitor_id:
+        stmt = stmt.where(models.ThreatOpportunity.competitor_id == competitor_id)
+    stmt = stmt.order_by(models.ThreatOpportunity.created_at.desc()).offset(offset).limit(min(limit, 500))
+    return list(db.scalars(stmt))
+
+def get_threat(db: Session, threat_id: int, tenant_id: str | None = None):
+    obj = db.get(models.ThreatOpportunity, threat_id)
+    if obj is None:
+        return None
+    if tenant_id is not None and getattr(obj, "tenant_id", None) not in (None, tenant_id):
+        return None
+    return obj
+
+# ============================================================
+# STRATEGIC ANALYSIS
+# ============================================================
+
+def create_analysis(
+    db: Session,
+    payload: dict,
+    actor=None,
+    tenant_id: str | None = None,
+    user_id: int | None = None,
+):
+
+    data = dict(payload)
+    data.pop("id", None)
+    if tenant_id is not None:
+        data.setdefault("tenant_id", tenant_id)
+    if user_id is not None:
+        data.setdefault("user_id", user_id)
+
+    obj = models.StrategicAnalysis(
+        **data,
+        created_by=actor,
+    )
+
+    db.add(obj)
+    db.flush()
+
+    audit(
+        db,
+        "created",
+        "strategic_analysis",
+        obj.id,
+        actor,
+        tenant_id=tenant_id,
+    )
+
+    _commit(db, obj)
+
+    return obj
+
+def list_analyses(
+    db: Session,
+    framework: str | None = None,
+    limit=100,
+    offset=0,
+    tenant_id: str | None = None,
+):
+    stmt = select(models.StrategicAnalysis)
+    stmt = _tenant_filter(stmt, models.StrategicAnalysis, tenant_id)
+    if framework:
+        stmt = stmt.where(models.StrategicAnalysis.framework == framework)
+    stmt = stmt.order_by(models.StrategicAnalysis.created_at.desc()).offset(offset).limit(min(limit, 500))
+    return list(db.scalars(stmt))
+
+# ============================================================
+# EXECUTIVE DASHBOARD
+# ============================================================
+
+def dashboard(db: Session, tenant_id: str | None = None):
+
+    now = datetime.now(timezone.utc)
+
+    since = now - timedelta(
+        days=30
+    )
+
+    def _count(stmt):
+        return db.scalar(stmt) or 0
+
+    competitors = _count(
+        select(
+            func.count(models.Competitor.id)
+        ).where(
+            models.Competitor.is_active.is_(True)
+        )
+    ) if tenant_id is None else _count(
+        select(func.count(models.Competitor.id)).where(
+            models.Competitor.is_active.is_(True),
+            models.Competitor.tenant_id == tenant_id,
+        )
+    )
+
+    developments = _count(
+        select(
+            func.count(
+                models.IntelligenceObservation.id
+            )
+        ).where(
+            models.IntelligenceObservation.detected_at
+            >= since,
+            *( [models.IntelligenceObservation.tenant_id == tenant_id] if tenant_id else [] ),
+        )
+    )
+
+    alerts = _count(
+        select(
+            func.count(
+                models.IntelligenceObservation.id
+            )
+        ).where(
+            models.IntelligenceObservation.status
+            == "new",
+            *( [models.IntelligenceObservation.tenant_id == tenant_id] if tenant_id else [] ),
+        )
+    )
+
+    threats = _count(
+        select(
+            func.count(
+                models.ThreatOpportunity.id
+            )
+        ).where(
+            models.ThreatOpportunity.item_type == "threat",
+            models.ThreatOpportunity.status != "closed",
+            *( [models.ThreatOpportunity.tenant_id == tenant_id] if tenant_id else [] ),
+        )
+    )
+
+    opportunities = _count(
+        select(
+            func.count(
+                models.ThreatOpportunity.id
+            )
+        ).where(
+            models.ThreatOpportunity.item_type == "opportunity",
+            models.ThreatOpportunity.status != "closed",
+            *( [models.ThreatOpportunity.tenant_id == tenant_id] if tenant_id else [] ),
+        )
+    )
+
+    pricing = _count(
+        select(
+            func.count(
+                models.PricingObservation.id
+            )
+        ).where(
+            *( [models.PricingObservation.tenant_id == tenant_id] if tenant_id else [] ),
+        )
+    )
+
+    return {
+
+        "competitors_tracked": competitors,
+
+        "developments_last_30_days": developments,
+
+        "new_alerts": alerts,
+
+        "threats_open": threats,
+
+        "opportunities_open": opportunities,
+
+        "pricing_observations": pricing,
+
+        "as_of": now.isoformat(),
+
+        "note": (
+            "Counts reflect records stored in EvidLens. "
+            "They are not estimates of the external market."
+        ),
+
+    }
+
+# ============================================================
+# COMPETITIVE BENCHMARKING
+# ============================================================
+
+def benchmark(
+    db: Session,
+    competitor_ids: list[int],
+    tenant_id: str | None = None,
+):
+
+    competitors = list(
+        db.scalars(
+            select(models.Competitor).where(
+                models.Competitor.id.in_(
+                    competitor_ids
+                ),
+                *( [models.Competitor.tenant_id == tenant_id] if tenant_id else [] ),
+            )
+        )
+    )
+
+    rows = []
+
+    for competitor in competitors:
+
+        products = db.scalar(
+            select(
+                func.count(
+                    models.CompetitorProduct.id
                 )
+            ).where(
+                models.CompetitorProduct.competitor_id
+                == competitor.id
             )
-        if county:
-            q = q.where(
-                Deal.company_name.in_(
-                    select(KenyaLensBusiness.name).where(
-                        KenyaLensBusiness.county.ilike(f"%{county}%")
-                    )
+        ) or 0
+
+        observations = db.scalar(
+            select(
+                func.count(
+                    models.IntelligenceObservation.id
                 )
+            ).where(
+                models.IntelligenceObservation.competitor_id
+                == competitor.id
             )
-        if investor_name:
-            q = q.where(
-                Deal.funder_id.in_(
-                    select(Funder.id).where(Funder.name.ilike(f"%{investor_name}%"))
-                )
-            )
+        ) or 0
 
-        deals = self.db.exec(q.order_by(desc(Deal.created_at)).limit(100)).all()
+        profile = (
+            competitor.profile_data or {}
+        )
 
-        funder_ids = [d.funder_id for d in deals if d.funder_id]
-        funders = {}
-        if funder_ids:
-            flist = self.db.exec(select(Funder).where(Funder.id.in_(funder_ids))).all()
-            funders = {f.id: f for f in flist}
+        rows.append(
+            {
 
-        total = sum(float(d.amount or 0) for d in deals)
+                "competitor_id": competitor.id,
 
-        return {
-            "sector": sector,
-            "county": county,
-            "date_range": date_range,
-            "total_deals": len(deals),
-            "total_funding_kes": total,
-            "deals": [
-                {
-                    "id": d.id,
-                    "company": d.company_name,
-                    "amount": float(d.amount or 0),
-                    "type": d.deal_type,
-                    "stage": d.stage,
-                    "status": d.status,
-                    "funder": funders.get(d.funder_id).name if d.funder_id in funders else None,
-                    "created_at": d.created_at.isoformat() if d.created_at else None,
-                }
-                for d in deals
-            ],
-        }
+                "name": competitor.name,
 
-    async def digital_traffic_analyzer(self, competitor1: str, competitor2: str) -> Dict[str, Any]:
-        since = datetime.now(UTC) - timedelta(days=30)
+                "industry": competitor.industry,
 
-        c1_mentions = self.db.exec(
-            select(func.count(SocialMention.id)).where(
-                SocialMention.content.ilike(f"%{competitor1}%"),
-                SocialMention.created_at >= since,
-            )
-        ).first() or 0
+                "subsector": competitor.subsector,
 
-        c2_mentions = self.db.exec(
-            select(func.count(SocialMention.id)).where(
-                SocialMention.content.ilike(f"%{competitor2}%"),
-                SocialMention.created_at >= since,
-            )
-        ).first() or 0
+                "country": competitor.country,
 
-        c1_news = self.db.exec(
-            select(func.count(NewsArticle.id)).where(
-                NewsArticle.title.ilike(f"%{competitor1}%"),
-                NewsArticle.published_at >= since,
-            )
-        ).first() or 0
+                "counties_recorded": len(
+                    competitor.counties or []
+                ),
 
-        c2_news = self.db.exec(
-            select(func.count(NewsArticle.id)).where(
-                NewsArticle.title.ilike(f"%{competitor2}%"),
-                NewsArticle.published_at >= since,
-            )
-        ).first() or 0
+                "products_recorded": products,
 
-        return {
-            "competitor1": competitor1,
-            "competitor2": competitor2,
-            "period": "last_30_days",
-            "data_source": "EvidLens Social + News - REAL",
-            "traffic_proxy": {
-                competitor1: {
-                    "social_mentions": int(c1_mentions),
-                    "news_mentions": int(c1_news),
-                    "visibility_score": int(c1_mentions) + int(c1_news),
-                },
-                competitor2: {
-                    "social_mentions": int(c2_mentions),
-                    "news_mentions": int(c2_news),
-                    "visibility_score": int(c2_mentions) + int(c2_news),
-                },
-            },
-        }
+                "observations_recorded": observations,
 
-    async def competitor_monitor(self, competitor: str, signal_type: str) -> Dict[str, Any]:
-        since = datetime.now(UTC) - timedelta(days=14)
-        alerts = []
+                "revenue": profile.get(
+                    "revenue"
+                ),
 
-        if signal_type == "news":
-            news = self.db.exec(
-                select(NewsArticle)
-               .where(NewsArticle.title.ilike(f"%{competitor}%"), NewsArticle.published_at >= since)
-               .order_by(desc(NewsArticle.published_at))
-               .limit(10)
-            ).all()
-            alerts = [
-                {"type": "news", "title": n.title, "source": n.source, "url": n.url, "date": n.published_at.isoformat() if n.published_at else None}
-                for n in news
-            ]
+                "market_share": profile.get(
+                    "market_share"
+                ),
 
-        elif signal_type == "sentiment":
-            social = self.db.exec(
-                select(SocialMention)
-               .where(SocialMention.content.ilike(f"%{competitor}%"), SocialMention.created_at >= since)
-               .order_by(desc(SocialMention.created_at))
-               .limit(20)
-            ).all()
-            alerts = [
-                {"type": "social", "content": s.content, "platform": s.platform, "sentiment": s.sentiment, "date": s.created_at.isoformat() if s.created_at else None}
-                for s in social
-            ]
+                "data_note": (
+                    "Null means no value has been recorded; "
+                    "it does not mean zero."
+                ),
 
-        elif signal_type == "funding":
-            deals = self.db.exec(
-                select(Deal)
-               .where(Deal.company_name.ilike(f"%{competitor}%"), Deal.created_at >= since)
-               .order_by(desc(Deal.created_at))
-               .limit(5)
-            ).all()
-            alerts = [
-                {"type": "funding", "amount": float(d.amount or 0), "stage": d.stage, "status": d.status, "date": d.created_at.isoformat() if d.created_at else None}
-                for d in deals
-            ]
+            }
+        )
 
-        return {
-            "competitor": competitor,
-            "signal_type": signal_type,
-            "period": "last_14_days",
-            "alert_count": len(alerts),
-            "alerts": alerts,
-        }
+    return rows
