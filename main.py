@@ -68,6 +68,8 @@ from app.modules.consumer_voice.enterprise import router as pulse_enterprise_rou
 # FIXED: do NOT call send_weekly_pulse() or start_scheduler() here
 from app.modules.consumer_voice.scheduled_reports import send_weekly_pulse
 from app.modules.risk_sentinel.router import router as risk_router
+# FIX 1: Register Risk models so SQLModel / init_db() knows about them
+from app.modules.risk_sentinel.models import Risk, RiskAudit  # noqa: F401
 UTC = timezone.utc
 scheduler = AsyncIOScheduler(
     timezone=getattr(
@@ -404,6 +406,105 @@ def fix_live_tables():
         print("✓ LIVE TABLES MIGRATED")
     except Exception as e:
         print(f"LIVE TABLES error: {e}")
+def fix_risk_tables():
+    # FIX: Ensure Risk Sentinel tables exist even if init_db() didn't create them.
+    # Matches app/modules/risk_sentinel/models.py field names.
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS risks (
+                    id SERIAL PRIMARY KEY,
+                    risk_id VARCHAR(50) UNIQUE NOT NULL,
+                    title VARCHAR(300) NOT NULL,
+                    description TEXT,
+                    risk_type VARCHAR(100) NOT NULL,
+                    category VARCHAR(100),
+                    affected_sector VARCHAR(100),
+                    geographic_exposure TEXT,
+                    country VARCHAR(100) DEFAULT 'Kenya',
+                    county VARCHAR(100),
+                    market VARCHAR(200),
+                    likelihood INTEGER DEFAULT 3,
+                    impact INTEGER DEFAULT 3,
+                    risk_score INTEGER DEFAULT 9,
+                    severity VARCHAR(20) DEFAULT 'Medium',
+                    potential_consequences TEXT,
+                    recommended_action TEXT,
+                    owner VARCHAR(200),
+                    department VARCHAR(200),
+                    status VARCHAR(50) DEFAULT 'New',
+                    mitigation_plan TEXT,
+                    mitigation_notes TEXT,
+                    identified_date VARCHAR(20),
+                    next_review_date VARCHAR(20),
+                    last_reviewed VARCHAR(50),
+                    source_name VARCHAR(300),
+                    source_url TEXT,
+                    evidence_json TEXT DEFAULT '[]',
+                    created_at TIMESTAMP DEFAULT NOW(),
+                    updated_at TIMESTAMP DEFAULT NOW(),
+                    created_by VARCHAR(200),
+                    updated_by VARCHAR(200)
+                )
+            """))
+            conn.commit()
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS risk_audits (
+                    id SERIAL PRIMARY KEY,
+                    risk_id VARCHAR(50) NOT NULL,
+                    action VARCHAR(200),
+                    field_name VARCHAR(100),
+                    old_value TEXT,
+                    new_value TEXT,
+                    changed_by VARCHAR(200),
+                    notes TEXT,
+                    changed_at TIMESTAMP DEFAULT NOW()
+                )
+            """))
+            conn.commit()
+            # Backfill any columns missing if table already existed with older shape
+            risk_cols = [
+                "ADD COLUMN IF NOT EXISTS risk_id VARCHAR(50)",
+                "ADD COLUMN IF NOT EXISTS title VARCHAR(300)",
+                "ADD COLUMN IF NOT EXISTS description TEXT",
+                "ADD COLUMN IF NOT EXISTS risk_type VARCHAR(100)",
+                "ADD COLUMN IF NOT EXISTS category VARCHAR(100)",
+                "ADD COLUMN IF NOT EXISTS affected_sector VARCHAR(100)",
+                "ADD COLUMN IF NOT EXISTS geographic_exposure TEXT",
+                "ADD COLUMN IF NOT EXISTS country VARCHAR(100) DEFAULT 'Kenya'",
+                "ADD COLUMN IF NOT EXISTS county VARCHAR(100)",
+                "ADD COLUMN IF NOT EXISTS market VARCHAR(200)",
+                "ADD COLUMN IF NOT EXISTS likelihood INTEGER DEFAULT 3",
+                "ADD COLUMN IF NOT EXISTS impact INTEGER DEFAULT 3",
+                "ADD COLUMN IF NOT EXISTS risk_score INTEGER DEFAULT 9",
+                "ADD COLUMN IF NOT EXISTS severity VARCHAR(20) DEFAULT 'Medium'",
+                "ADD COLUMN IF NOT EXISTS potential_consequences TEXT",
+                "ADD COLUMN IF NOT EXISTS recommended_action TEXT",
+                "ADD COLUMN IF NOT EXISTS owner VARCHAR(200)",
+                "ADD COLUMN IF NOT EXISTS department VARCHAR(200)",
+                "ADD COLUMN IF NOT EXISTS status VARCHAR(50) DEFAULT 'New'",
+                "ADD COLUMN IF NOT EXISTS mitigation_plan TEXT",
+                "ADD COLUMN IF NOT EXISTS mitigation_notes TEXT",
+                "ADD COLUMN IF NOT EXISTS identified_date VARCHAR(20)",
+                "ADD COLUMN IF NOT EXISTS next_review_date VARCHAR(20)",
+                "ADD COLUMN IF NOT EXISTS last_reviewed VARCHAR(50)",
+                "ADD COLUMN IF NOT EXISTS source_name VARCHAR(300)",
+                "ADD COLUMN IF NOT EXISTS source_url TEXT",
+                "ADD COLUMN IF NOT EXISTS evidence_json TEXT DEFAULT '[]'",
+                "ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT NOW()",
+                "ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT NOW()",
+                "ADD COLUMN IF NOT EXISTS created_by VARCHAR(200)",
+                "ADD COLUMN IF NOT EXISTS updated_by VARCHAR(200)",
+            ]
+            for col in risk_cols:
+                try:
+                    conn.execute(text(f"ALTER TABLE risks {col}"))
+                    conn.commit()
+                except Exception:
+                    conn.rollback()
+        print("✓ RISK TABLES READY")
+    except Exception as e:
+        print(f"RISK TABLES error: {e}")
 def fix_workspace_fks():
     try:
         with engine.connect() as conn:
@@ -585,6 +686,60 @@ def force_create_tables():
         )
         """
     )
+    # FIX: Risk tables also ensured here as a second safety net
+    tables.append(
+        """
+        CREATE TABLE IF NOT EXISTS risks (
+            id SERIAL PRIMARY KEY,
+            risk_id VARCHAR(50) UNIQUE NOT NULL,
+            title VARCHAR(300) NOT NULL,
+            description TEXT,
+            risk_type VARCHAR(100) NOT NULL,
+            category VARCHAR(100),
+            affected_sector VARCHAR(100),
+            geographic_exposure TEXT,
+            country VARCHAR(100) DEFAULT 'Kenya',
+            county VARCHAR(100),
+            market VARCHAR(200),
+            likelihood INTEGER DEFAULT 3,
+            impact INTEGER DEFAULT 3,
+            risk_score INTEGER DEFAULT 9,
+            severity VARCHAR(20) DEFAULT 'Medium',
+            potential_consequences TEXT,
+            recommended_action TEXT,
+            owner VARCHAR(200),
+            department VARCHAR(200),
+            status VARCHAR(50) DEFAULT 'New',
+            mitigation_plan TEXT,
+            mitigation_notes TEXT,
+            identified_date VARCHAR(20),
+            next_review_date VARCHAR(20),
+            last_reviewed VARCHAR(50),
+            source_name VARCHAR(300),
+            source_url TEXT,
+            evidence_json TEXT DEFAULT '[]',
+            created_at TIMESTAMP DEFAULT NOW(),
+            updated_at TIMESTAMP DEFAULT NOW(),
+            created_by VARCHAR(200),
+            updated_by VARCHAR(200)
+        )
+        """
+    )
+    tables.append(
+        """
+        CREATE TABLE IF NOT EXISTS risk_audits (
+            id SERIAL PRIMARY KEY,
+            risk_id VARCHAR(50) NOT NULL,
+            action VARCHAR(200),
+            field_name VARCHAR(100),
+            old_value TEXT,
+            new_value TEXT,
+            changed_by VARCHAR(200),
+            notes TEXT,
+            changed_at TIMESTAMP DEFAULT NOW()
+        )
+        """
+    )
     try:
         with engine.connect() as conn:
             for sql in tables:
@@ -646,6 +801,10 @@ def on_startup():
         fix_live_tables()
     except Exception as e:
         print(f"Live tables migrate error: {e}")
+    try:
+        fix_risk_tables()
+    except Exception as e:
+        print(f"Risk tables migrate error: {e}")
     try:
         from app.modules.cron.jobs import scrape_kpin_prices
         from app.modules.cron.jobs import fetch_real_news
@@ -734,6 +893,8 @@ templates = Jinja2Templates(
     directory="app/templates",
     auto_reload=True
 )
+# FIX 2: risk_router FIRST - before pages_router, otherwise pages.py steals /market/risk
+app.include_router(risk_router)
 app.include_router(workspaces_router)
 app.include_router(analysis_router)
 app.include_router(analysis_api_router)
@@ -760,7 +921,7 @@ app.include_router(billing.router)
 app.include_router(data.router)
 app.include_router(meta.router)
 app.include_router(pulse_enterprise_router)
-app.include_router(risk_router)
+# NOTE: risk_router REMOVED from here - it is now first, above. Do not re-add it here.
 @app.get("/privacy", response_class=HTMLResponse)
 def privacy_page(request: Request):
     return templates.TemplateResponse(
@@ -1067,6 +1228,10 @@ def root(
     news_count = safe_count(
         select(func.count()).select_from(NewsArticle)
     )
+    # FIX 3: Risk Sentinel card should count real risks, not news
+    risk_count = safe_count(
+        select(func.count()).select_from(Risk)
+    )
     social_count = safe_count(
         select(func.count()).select_from(SocialMention)
     )
@@ -1135,7 +1300,7 @@ def root(
             "name": "Risk Sentinel",
             "route": "/market/risk",
             "icon": "⚠️",
-            "count": news_count
+            "count": risk_count
         }
     )
     modules.append(
