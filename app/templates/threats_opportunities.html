@@ -167,15 +167,24 @@ let allRecords = [];
 
 const typeOf = (x) => (x.item_type || x.type || "").toLowerCase();
 const statusOf = (x) => (x.status || "open").toLowerCase();
+function asList(data) {
+    if (Array.isArray(data)) return data;
+    if (data && Array.isArray(data.items)) return data.items;
+    if (data && Array.isArray(data.results)) return data.results;
+    return [];
+}
 
 async function loadCompetitors() {
     try {
         const r = await fetch("/api/competitive/competitors?limit=100");
         if (!r.ok) return;
         const data = await r.json();
-        const list = Array.isArray(data) ? data : data.items || [];
+        const list = asList(data);
+        competitorNames = {};
         list.forEach(c => { competitorNames[c.id] = c.name; });
         [document.getElementById("formCompetitor"), document.getElementById("filterCompetitor")].forEach(sel => {
+            // FIX: old code appended without clearing - dropdown duplicated on every reload.
+            while (sel.options.length > 1) sel.remove(1);
             list.forEach(c => { const o = document.createElement("option"); o.value = c.id; o.textContent = c.name; sel.appendChild(o); });
         });
     } catch (e) { console.error(e); }
@@ -187,7 +196,9 @@ async function loadThreats() {
         if (!response.ok) throw new Error("Unable to retrieve records");
 
         const data = await response.json();
-        allRecords = Array.isArray(data) ? data : data.items || [];
+        allRecords = asList(data);
+        // FIX: newest-first - old code showed oldest first.
+        allRecords.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
 
         document.getElementById("threatCount").textContent =
             allRecords.filter(x => typeOf(x) === "threat" && statusOf(x) !== "closed").length;
@@ -195,10 +206,15 @@ async function loadThreats() {
         document.getElementById("opportunityCount").textContent =
             allRecords.filter(x => typeOf(x) === "opportunity" && statusOf(x) !== "closed").length;
 
+        const errEl = document.getElementById("threat-error");
+        if (errEl) { errEl.classList.add("d-none"); errEl.textContent = ""; }
         renderTable();
 
     } catch (error) {
         console.error(error);
+        const errEl = document.getElementById("threat-error");
+        errEl.textContent = "Could not load records.";
+        errEl.classList.remove("d-none");
         document.getElementById("threatTable").innerHTML =
             '<tr><td colspan="5" class="text-danger text-center">Could not load records.</td></tr>';
     }
@@ -215,22 +231,31 @@ function renderTable() {
         (!compF || String(x.competitor_id) === compF) &&
         (!statusF || statusOf(x) === statusF));
     if (!filtered.length) {
-        tbody.innerHTML = '<tr><td colspan="5" class="text-center">No records found.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="5" class="text-center">No records found. Click "+ Record Intelligence" to add one.</td></tr>';
         return;
     }
     filtered.forEach(item => {
         const row = document.createElement("tr");
-        [
-            typeOf(item) || "—",
-            item.title || "—",
-            competitorNames[item.competitor_id] || "—",
-            item.priority || "—",
-            item.status || "Open"
-        ].forEach(value => {
-            const cell = document.createElement("td");
-            cell.textContent = value;
-            row.appendChild(cell);
-        });
+        const typeCell = document.createElement("td");
+        const typeBadge = document.createElement("span");
+        typeBadge.className = typeOf(item) === "threat" ? "badge bg-danger" : typeOf(item) === "opportunity" ? "badge bg-success" : "badge bg-secondary";
+        typeBadge.textContent = typeOf(item) || "—";
+        typeCell.appendChild(typeBadge);
+        const titleCell = document.createElement("td");
+        titleCell.textContent = item.title || "—";
+        if (item.description) titleCell.title = item.description;
+        const compCell = document.createElement("td");
+        // FIX: old code showed "—" for both "no competitor" and "competitor not loaded".
+        compCell.textContent = item.competitor_id == null ? "No single competitor" : (competitorNames[item.competitor_id] || `Competitor #${item.competitor_id}`);
+        const priorityCell = document.createElement("td");
+        const priBadge = document.createElement("span");
+        const pri = (item.priority || "").toLowerCase();
+        priBadge.className = pri === "critical" ? "badge bg-danger" : pri === "high" ? "badge bg-warning text-dark" : pri === "medium" ? "badge bg-info text-dark" : "badge bg-secondary";
+        priBadge.textContent = item.priority || "—";
+        priorityCell.appendChild(priBadge);
+        const statusCell = document.createElement("td");
+        statusCell.textContent = item.status || "Open";
+        row.append(typeCell, titleCell, compCell, priorityCell, statusCell);
         tbody.appendChild(row);
     });
 }
@@ -246,10 +271,17 @@ document.getElementById("threatForm").addEventListener("submit", async function(
     errBox.classList.add("d-none");
 
     const competitorId = document.getElementById("formCompetitor").value;
+    const title = document.getElementById("threatTitle").value.trim();
+    if (!title) {
+        errBox.textContent = "Please enter a title.";
+        errBox.classList.remove("d-none");
+        btn.disabled = false;
+        return;
+    }
     const payload = {
         item_type: document.getElementById("itemType").value,
         type: document.getElementById("itemType").value,
-        title: document.getElementById("threatTitle").value.trim(),
+        title: title,
         description: document.getElementById("threatDescription").value.trim() || null,
         priority: document.getElementById("priority").value,
         status: document.getElementById("status").value,
@@ -271,7 +303,8 @@ document.getElementById("threatForm").addEventListener("submit", async function(
         }
 
         this.reset();
-        bootstrap.Modal.getInstance(document.getElementById("threatModal")).hide();
+        const modal = bootstrap.Modal.getInstance(document.getElementById("threatModal"));
+        if (modal) modal.hide();
         loadThreats();
 
     } catch (error) {
