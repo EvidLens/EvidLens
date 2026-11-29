@@ -147,6 +147,14 @@ function formatDate(value) {
     return isNaN(d) ? esc(value) : d.toLocaleDateString();
 }
 
+function asList(data) {
+    if (Array.isArray(data)) return data;
+    if (data && Array.isArray(data.items)) return data.items;
+    if (data && Array.isArray(data.results)) return data.results;
+    if (data && Array.isArray(data.data)) return data.data;
+    return [];
+}
+
 function drawActivityChart(observations) {
     const canvas = document.getElementById("activityChart");
     const empty = document.getElementById("activity-empty");
@@ -226,25 +234,39 @@ async function loadDashboard() {
 async function loadObservations() {
     const tbody = document.getElementById("recent-observations");
     try {
-        const response = await fetch("/api/competitive/observations?limit=10&offset=0");
-        if (!response.ok) throw new Error("Observations request failed");
-        const rows = await response.json();
+        const [obsRes, compRes, evRes] = await Promise.all([
+            fetch("/api/competitive/observations?limit=100&offset=0"),
+            fetch("/api/competitive/competitors?limit=100"),
+            fetch("/api/competitive/evidence?limit=100").catch(() => null),
+        ]);
+        if (!obsRes.ok) throw new Error("Observations request failed");
+        const allObs = asList(await obsRes.json());
+        const compList = compRes && compRes.ok ? asList(await compRes.json()) : [];
+        const evList = evRes && evRes.ok ? asList(await evRes.json()) : [];
+
+        // FIX: Table showed competitor_id (e.g. "2") instead of name.
+        const compNames = {};
+        compList.forEach(c => { if (c.id != null) compNames[c.id] = c.name || `Competitor #${c.id}`; });
+        const evNames = {};
+        evList.forEach(e => { if (e.id != null) evNames[e.id] = e.title || e.name || e.url || `Source #${e.id}`; });
+
+        const rows = allObs.slice(0, 10);
         // FIX: Table was never populated - this fetch was missing entirely.
-        if (!Array.isArray(rows) || rows.length === 0) {
+        if (!rows.length) {
             tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted">No competitive developments yet. Add a competitor and log your first observation.</td></tr>';
             drawActivityChart([]);
             return;
         }
         tbody.innerHTML = rows.map((o) => `
             <tr>
-                <td>${esc(o.competitor_id ?? "—")}</td>
-                <td>${esc(o.title)}</td>
-                <td><span class="badge bg-secondary">${esc(o.category)}</span></td>
+                <td>${esc(o.competitor_name || compNames[o.competitor_id] || (o.competitor_id != null ? ("Competitor #" + o.competitor_id) : "—"))}</td>
+                <td>${esc(o.title || o.description || "—")}</td>
+                <td><span class="badge bg-secondary">${esc(o.category || "—")}</span></td>
                 <td>${formatDate(o.detected_at || o.created_at)}</td>
-                <td>${esc(o.source_id ? ("#" + o.source_id) : "—")}</td>
+                <td>${esc(o.source_name || evNames[o.source_id] || o.source || "—")}</td>
             </tr>
         `).join("");
-        drawActivityChart(rows);
+        drawActivityChart(allObs);
     } catch (error) {
         console.error("Observations error:", error);
         tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted">Could not load intelligence.</td></tr>';
