@@ -889,3 +889,169 @@ def benchmark(
         )
 
     return rows
+
+# ============================================================
+# CompetitiveEngineService - FIX: ImportError on Render
+# app/modules/api/service.py does:
+#   from app.modules.competitive_engine.service import CompetitiveEngineService
+# This file was function-only, so that import crashed startup.
+# This class wraps the functions above - no original logic changed.
+# ============================================================
+
+class CompetitiveEngineService:
+
+    def __init__(
+        self,
+        db: Session | None = None,
+        tenant_id: str | None = None,
+    ):
+        self.db = db
+        self.tenant_id = tenant_id
+
+    def _db(self, db: Session | None = None):
+        # Use passed db, else the one from __init__
+        # Raises a clear error instead of silently using None
+        resolved = db if db is not None else self.db
+        if resolved is None:
+            raise ValueError("CompetitiveEngineService requires a db Session.")
+        return resolved
+
+    # --- Dashboard / insights expected by APIService ---
+
+    def get_dashboard(
+        self,
+        db: Session | None = None,
+        tenant_id: str | None = None,
+    ):
+        return dashboard(
+            self._db(db),
+            tenant_id=tenant_id if tenant_id is not None else self.tenant_id,
+        )
+
+    def analyze(
+        self,
+        db: Session | None = None,
+        tenant_id: str | None = None,
+        **kwargs,
+    ):
+        # APIService calls analyze() with different signatures.
+        # Return the real dashboard counts, not fake estimates.
+        return self.get_dashboard(
+            db=db,
+            tenant_id=tenant_id,
+        )
+
+    def get_insights(
+        self,
+        db: Session | None = None,
+        tenant_id: str | None = None,
+        **kwargs,
+    ):
+        return self.get_dashboard(
+            db=db,
+            tenant_id=tenant_id,
+        )
+
+    # --- Competitors ---
+
+    def get_competitor(
+        self,
+        db: Session | None = None,
+        competitor_id: int | None = None,
+        tenant_id: str | None = None,
+        **kwargs,
+    ):
+        return get_competitor(
+            self._db(db),
+            competitor_id,
+            tenant_id=tenant_id if tenant_id is not None else self.tenant_id,
+        )
+
+    def get_competitors(
+        self,
+        db: Session | None = None,
+        q=None,
+        industry=None,
+        active=True,
+        limit=100,
+        offset=0,
+        tenant_id: str | None = None,
+        competitor_type: str | None = None,
+        **kwargs,
+    ):
+        return list_competitors(
+            self._db(db),
+            q=q,
+            industry=industry,
+            active=active,
+            limit=limit,
+            offset=offset,
+            tenant_id=tenant_id if tenant_id is not None else self.tenant_id,
+            competitor_type=competitor_type,
+        )
+
+    def list_competitors(
+        self,
+        db: Session | None = None,
+        **kwargs,
+    ):
+        return self.get_competitors(
+            db=db,
+            **kwargs,
+        )
+
+    def create_competitor(
+        self,
+        db: Session | None = None,
+        payload: dict | None = None,
+        actor=None,
+        tenant_id: str | None = None,
+        user_id: int | None = None,
+        **kwargs,
+    ):
+        return create_competitor(
+            self._db(db),
+            payload or kwargs,
+            actor=actor,
+            tenant_id=tenant_id if tenant_id is not None else self.tenant_id,
+            user_id=user_id,
+        )
+
+    # --- Benchmark / compare ---
+
+    def benchmark(
+        self,
+        db: Session | None = None,
+        competitor_ids: list[int] | None = None,
+        tenant_id: str | None = None,
+        **kwargs,
+    ):
+        return benchmark(
+            self._db(db),
+            competitor_ids or kwargs.get("ids") or [],
+            tenant_id=tenant_id if tenant_id is not None else self.tenant_id,
+        )
+
+    def compare(
+        self,
+        db: Session | None = None,
+        competitor_ids: list[int] | None = None,
+        tenant_id: str | None = None,
+        **kwargs,
+    ):
+        return self.benchmark(
+            db=db,
+            competitor_ids=competitor_ids,
+            tenant_id=tenant_id,
+            **kwargs,
+        )
+
+# Aliases - so any other old import name keeps working
+CompetitiveService = CompetitiveEngineService
+CompetitiveEngine = CompetitiveEngineService
+
+__all__ = [
+    "CompetitiveEngineService",
+    "CompetitiveService",
+    "CompetitiveEngine",
+]
