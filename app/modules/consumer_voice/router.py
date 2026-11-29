@@ -1,12 +1,14 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Form
 from fastapi.templating import Jinja2Templates
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from sqlmodel import Session, select, desc
 from pydantic import BaseModel
 from typing import Optional
 import logging
 import re
 import html
+import io
+import csv
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -17,11 +19,20 @@ from app.core.models import User
 from app.core.db import get_session as get_db
 from app.core.guards import require_module, consume_credits, get_current_user
 
+# --- NEW: Reuse EvidLens Report Design System for Pulse exports ---
+try:
+    from app.modules.report_builder.service import build_report_from_feedback
+    from app.modules.report_builder.products import REPORT_TYPES, reportProducts
+except Exception as _e:
+    print(f"Pulse export design system not loaded: {_e}")
+    build_report_from_feedback = None
+    REPORT_TYPES = {}
+    reportProducts = []
+
 router = APIRouter(prefix="/voice", tags=["Consumer Voice"])
 templates = Jinja2Templates(directory="app/templates")
 logger = logging.getLogger("evidlens.voice")
 
-# --- RULE-BASED SENTIMENT: English + Swahili / Sheng. No transformers, no VADER ---
 POSITIVE_WORDS = {
     "good", "great", "excellent", "amazing", "love", "loved", "best", "happy",
     "affordable", "cheap", "fair", "fresh", "quality", "poa", "safi", "sawa",
@@ -63,7 +74,6 @@ def _enum_val(v):
         return ""
     return getattr(v, "value", v)
 
-# --- ALL COUNTRIES: Africa (54) + Major World. Fallback below makes ANY code work ---
 COUNTRY_MAP = {
     "KE": {"gl": "KE", "hl": "en-KE", "ceid": "KE:en"},
     "UG": {"gl": "UG", "hl": "en-UG", "ceid": "UG:en"},
@@ -130,12 +140,7 @@ COUNTRY_MAP = {
     "CN": {"gl": "CN", "hl": "zh-CN", "ceid": "CN:zh"},
     "JP": {"gl": "JP", "hl": "ja-JP", "ceid": "JP:ja"},
 }
-
-LANGUAGE_MAP = {
-    "en": "en", "all": "en",
-    "sw": "sw", "sheng": "sw",
-    "fr": "fr",
-}
+LANGUAGE_MAP = {"en": "en", "all": "en", "sw": "sw", "sheng": "sw", "fr": "fr"}
 
 def _country_config(country: str):
     code = (country or "KE").upper().strip()[:2] or "KE"
@@ -143,7 +148,6 @@ def _country_config(country: str):
         return COUNTRY_MAP[code]
     return {"gl": code, "hl": f"en-{code}", "ceid": f"{code}:en"}
 
-# --- GOOGLE NEWS RSS: real per-country, per-language. NOT saved to DB ---
 def fetch_google_news(query: str, limit: int = 15, country: str = "KE", language: str = "all"):
     out = []
     try:
@@ -172,15 +176,7 @@ def fetch_google_news(query: str, limit: int = 15, country: str = "KE", language
             except Exception:
                 dt = datetime.now(timezone.utc)
             sentiment, score = classify_lexicon(title)
-            out.append({
-                "id": None, "text": title, "content": title, "feedback": title,
-                "sentiment": sentiment, "sentiment_label": sentiment,
-                "author": source or "Google News", "source": "google", "platform": "Google News",
-                "sector": "", "county": "", "product_or_topic": query,
-                "created_at": dt, "score": score, "sentiment_score": score,
-                "url": link, "link": link, "source_url": link,
-                "country": (country or "KE").upper(), "language": language or "all",
-            })
+            out.append({"id": None, "text": title, "content": title, "feedback": title, "sentiment": sentiment, "sentiment_label": sentiment, "author": source or "Google News", "source": "google", "platform": "Google News", "sector": "", "county": "", "product_or_topic": query, "created_at": dt, "score": score, "sentiment_score": score, "url": link, "link": link, "source_url": link, "country": (country or "KE").upper(), "language": language or "all"})
     except Exception as e:
         logger.warning(f"Google News RSS failed for '{query}' {country} {language}: {e}")
     return out
@@ -188,11 +184,7 @@ def fetch_google_news(query: str, limit: int = 15, country: str = "KE", language
 def _is_seed_row(f) -> bool:
     author = str(getattr(f, "author", "") or "").strip().lower()
     text = str(getattr(f, "content", "") or "").strip().lower()
-    seed_texts = {
-        "new supermarket opening in nyeri town",
-        "milk prices up in nairobi",
-        "maize prices in nyeri are fair this week",
-    }
+    seed_texts = {"new supermarket opening in nyeri town", "milk prices up in nairobi", "maize prices in nyeri are fair this week"}
     return author in ["kenya consumer", "consumer", "@kenya consumer"] or text in seed_texts
 
 def _normalize_feedback(f):
@@ -210,20 +202,7 @@ def _normalize_feedback(f):
         author = "Community Post"
     src = _enum_val(getattr(f, "source", None)) or "manual"
     platform = "Google News" if src == "google" else ("Market Report" if src in ("manual", "market_report") else src)
-    return {
-        "id": getattr(f, "id", None),
-        "text": text, "content": text, "feedback": text,
-        "sentiment": sentiment, "sentiment_label": sentiment,
-        "author": author,
-        "source": src, "platform": platform,
-        "sector": getattr(f, "sector", "") or "",
-        "county": getattr(f, "county", "") or "",
-        "product_or_topic": getattr(f, "product_or_topic", "") or "",
-        "created_at": getattr(f, "created_at", None),
-        "score": score, "sentiment_score": score,
-        "url": getattr(f, "source_url", "") or "", "link": getattr(f, "source_url", "") or "",
-        "source_url": getattr(f, "source_url", "") or "",
-    }
+    return {"id": getattr(f, "id", None), "text": text, "content": text, "feedback": text, "sentiment": sentiment, "sentiment_label": sentiment, "author": author, "source": src, "platform": platform, "sector": getattr(f, "sector", "") or "", "county": getattr(f, "county", "") or "", "product_or_topic": getattr(f, "product_or_topic", "") or "", "created_at": getattr(f, "created_at", None), "score": score, "sentiment_score": score, "url": getattr(f, "source_url", "") or "", "link": getattr(f, "source_url", "") or "", "source_url": getattr(f, "source_url", "") or ""}
 
 def get_combined_feedback(db: Session, sector: Optional[str], county: Optional[str], topic: str, country: str = "KE", language: str = "all"):
     feedback = []
@@ -325,17 +304,7 @@ def report_mention(request: Request, content: str = Form(...), county: str = For
         return JSONResponse({"ok": False, "error": "Write what you heard, at least 5 characters."}, status_code=400)
     sentiment_str, score = classify_lexicon(text)
     try:
-        m = ConsumerFeedback(
-            sector=(sector or (user.sector if user and getattr(user, "sector", None) else "") or "General"),
-            county=(county or "Nyeri")[:100],
-            product_or_topic=(product_or_topic or "General")[:200],
-            source=Source.manual,
-            source_url=None,
-            author=(author or "Market reporter")[:100],
-            content=text[:500],
-            sentiment=Sentiment(sentiment_str.lower()),
-            sentiment_score=score,
-        )
+        m = ConsumerFeedback(sector=(sector or (user.sector if user and getattr(user, "sector", None) else "") or "General"), county=(county or "Nyeri")[:100], product_or_topic=(product_or_topic or "General")[:200], source=Source.manual, source_url=None, author=(author or "Market reporter")[:100], content=text[:500], sentiment=Sentiment(sentiment_str.lower()), sentiment_score=score)
         db.add(m)
         db.commit()
         return {"ok": True, "sentiment": sentiment_str}
@@ -379,3 +348,77 @@ def get_summary(request: Request, sector: str, product: str, county: Optional[st
     neg = len([r for r in feedback if r["sentiment"] == "NEGATIVE"])
     neu = len([r for r in feedback if r["sentiment"] == "NEUTRAL"])
     return {"sector": sector, "product_or_topic": product, "county": county, "country": country, "language": language, "positive": pos, "negative": neg, "neutral": neu, "total": len(feedback)}
+
+# ============================================================================
+# NEW EXPORTS - Use EvidLens Report Design System
+# /voice/export/pdf now renders reports/evidlens_report.html, NOT the old plain list
+# Print / Save as PDF in browser gives you the designed PDF
+# ============================================================================
+def _pulse_feedback(db, q, country, language, start, end):
+    feedback = get_combined_feedback(db, None, None, q, country=country, language=language)
+    if start:
+        try:
+            sd = datetime.fromisoformat(start)
+            feedback = [f for f in feedback if (f.get("created_at") or datetime.min) >= sd]
+        except Exception:
+            pass
+    if end:
+        try:
+            ed = datetime.fromisoformat(end)
+            feedback = [f for f in feedback if (f.get("created_at") or datetime.max) <= ed]
+        except Exception:
+            pass
+    return feedback
+
+def _pulse_report(db, q, country, language, start, end, report_type="market"):
+    feedback = _pulse_feedback(db, q, country, language, start, end)
+    period = f"{start or ''} to {end or ''}".strip() if (start or end) else "All available data"
+    if build_report_from_feedback:
+        return build_report_from_feedback(feedback, q=q, country=country, language=language, report_type=report_type, period=period)
+    # Fallback if design system missing - never crash
+    return {"reportId": "EL-PULSE", "reportType": report_type, "title": f"{q} - Weekly Pulse", "subtitle": "Consumer Pulse", "geography": f"{country} | {q}", "period": period, "generatedAt": datetime.now(timezone.utc).strftime("%d %b %Y"), "cutoff": "", "language": language, "status": "LIVE", "executiveSummary": f"{len(feedback)} mentions found.", "assessment": "See evidence below.", "metrics": [], "sentiment": [], "shareOfVoice": [], "topics": [], "findings": [], "risks": [], "recommendations": [], "outlook": [], "sources": [], "methodology": "", "quality": [], "limitations": "", "evidence": []}
+
+@router.get("/export/pdf", response_class=HTMLResponse)
+async def export_pulse_pdf(request: Request, q: str = Query("Research"), country: str = Query("KE"), language: str = Query("all"), start: Optional[str] = Query(None), end: Optional[str] = Query(None), logo_url: Optional[str] = Query(None), db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    report = _pulse_report(db, q, country, language, start, end, report_type="market")
+    type_meta = REPORT_TYPES.get("market", {}) if REPORT_TYPES else {"label": "Market Intelligence Report", "desc": "Consumer Pulse"}
+    resp = templates.TemplateResponse("reports/evidlens_report.html", {"request": request, "report": report, "reportType": "market", "legacyType": "MARKET_FEASIBILITY", "products": reportProducts, "typeMeta": type_meta, "current_user": current_user, "user": current_user, "q": q, "country": country, "language": language, "demo": 0})
+    # Tell browser this is a printable report - user clicks Print / Save as PDF in the footer
+    return resp
+
+@router.get("/export/csv")
+async def export_pulse_csv(q: str = Query("Research"), country: str = Query("KE"), language: str = Query("all"), start: Optional[str] = Query(None), end: Optional[str] = Query(None), db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    feedback = _pulse_feedback(db, q, country, language, start, end)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["Date", "Platform", "Author", "Sentiment", "Text", "URL"])
+    for f in feedback:
+        d = f.get("created_at")
+        ds = d.strftime("%Y-%m-%d") if hasattr(d, "strftime") else str(d or "")
+        w.writerow([ds, f.get("platform", ""), f.get("author", ""), f.get("sentiment", ""), f.get("text", ""), f.get("url", "")])
+    buf.seek(0)
+    return StreamingResponse(io.BytesIO(buf.getvalue().encode("utf-8")), media_type="text/csv", headers={"Content-Disposition": f"attachment; filename=EvidLens_Pulse_{q[:20]}.csv"})
+
+@router.get("/export/ppt")
+async def export_pulse_ppt(q: str = Query("Research"), country: str = Query("KE"), language: str = Query("all"), start: Optional[str] = Query(None), end: Optional[str] = Query(None), db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    report = _pulse_report(db, q, country, language, start, end, report_type="market")
+    try:
+        from pptx import Presentation
+        from pptx.util import Inches
+        prs = Presentation()
+        slide = prs.slides.add_slide(prs.slide_layouts[1])
+        slide.shapes.title.text = report.get("title", q)
+        slide.placeholders[1].text = report.get("executiveSummary", "")
+        s2 = prs.slides.add_slide(prs.slide_layouts[1])
+        s2.shapes.title.text = "Dashboard"
+        s2.placeholders[1].text = "\n".join([f"{m['label']}: {m['value']}" for m in report.get("metrics", [])])
+        s3 = prs.slides.add_slide(prs.slide_layouts[1])
+        s3.shapes.title.text = "Evidence"
+        s3.placeholders[1].text = "\n".join([e.get("title", "")[:120] for e in report.get("evidence", [])[:10]])
+        buf = io.BytesIO()
+        prs.save(buf)
+        buf.seek(0)
+        return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation", headers={"Content-Disposition": f"attachment; filename=EvidLens_Pulse_{q[:20]}.pptx"})
+    except Exception as e:
+        logger.warning(f"PPT fallback to CSV: {e}")
+        return await export_pulse_csv(q=q, country=country, language=language, start=start, end=end, db=db, current_user=current_user)
