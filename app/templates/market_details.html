@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% block title %}{{ risk.title }} | Risk Sentinel{% endblock %}
+{% block content %}
+<div class="rd-shell">
+  <div class="rd-top">
+    <a href="/market/risk">← Back to Risk Sentinel</a>
+    <div class="rd-actions">
+      <a href="/market/risk/{{ risk.risk_id }}/edit" class="rd-edit">Edit risk</a>
+      <button onclick="window.print()" type="button" class="rd-print">Print / Save PDF</button>
+    </div>
+  </div>
+  <header class="rd-hero">
+    <div class="rd-kicker">EVIDLENS / RISK PROFILE</div>
+    <div class="rd-id">{{ risk.risk_id }}</div>
+    <h1>{{ risk.title }}</h1>
+    <p>{{ risk.description or 'No detailed description has been recorded.' }}</p>
+    <div class="rd-tags"><span class="rd-severity sev-{{ risk.severity|lower }}">{{ risk.severity }} severity</span><span>{{ risk.risk_type }}</span><span>{{ risk.status }}</span></div>
+  </header>
+  <section class="rd-score-grid">
+    <div><small>RISK SCORE</small><strong>{{ risk.risk_score }}<em>/25</em></strong></div>
+    <div><small>LIKELIHOOD</small><strong>{{ risk.likelihood }}<em>/5</em></strong></div>
+    <div><small>IMPACT</small><strong>{{ risk.impact }}<em>/5</em></strong></div>
+    <div><small>LAST REVIEWED</small><strong class="rd-date">{{ risk.last_reviewed[:10] if risk.last_reviewed else 'Not reviewed' }}</strong></div>
+  </section>
+  <div class="rd-layout">
+    <main class="rd-main">
+      <section class="rd-panel">
+        <h2>Risk identification and exposure</h2>
+        <div class="rd-info-grid">
+          <div><small>Risk type</small><strong>{{ risk.risk_type }}</strong></div>
+          <div><small>Category</small><strong>{{ risk.category or 'Not specified' }}</strong></div>
+          <div><small>Affected sector</small><strong>{{ risk.affected_sector or 'Not specified' }}</strong></div>
+          <div><small>Country</small><strong>{{ risk.country or 'Not specified' }}</strong></div>
+          <div><small>County</small><strong>{{ risk.county or 'Not specified' }}</strong></div>
+          <div><small>Market</small><strong>{{ risk.market or 'Not specified' }}</strong></div>
+          <div class="full"><small>Geographic exposure</small><strong>{{ risk.geographic_exposure or 'Not specified' }}</strong></div>
+        </div>
+      </section>
+      <section class="rd-panel"><h2>Potential business consequences</h2><p>{{ risk.potential_consequences or 'No consequences have been documented.' }}</p></section>
+      <section class="rd-panel"><h2>Recommended management action</h2><p>{{ risk.recommended_action or 'No recommended action has been recorded.' }}</p></section>
+      <section class="rd-panel"><h2>Mitigation plan and progress</h2><h3>Mitigation plan</h3><p>{{ risk.mitigation_plan or 'No mitigation plan has been documented.' }}</p><h3>Progress notes</h3><p>{{ risk.mitigation_notes or 'No mitigation progress notes have been recorded.' }}</p></section>
+      <section class="rd-panel">
+        <h2>Evidence and source material</h2>
+        {% if risk.source_name or risk.source_url %}
+        <div class="rd-evidence"><strong>{{ risk.source_name or 'Primary source' }}</strong>{% if risk.source_url %}<a href="{{ risk.source_url }}" target="_blank" rel="noopener noreferrer">Open original source ↗</a>{% endif %}</div>
+        {% endif %}
+        {% for item in risk.evidence %}
+        <div class="rd-evidence"><div><strong>{{ item.name or 'Supporting evidence' }}</strong><small>{{ item.type or 'Source' }}</small></div>{% if item.url %}<a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">Open evidence ↗</a>{% endif %}</div>
+        {% else %}
+          {% if not risk.source_name and not risk.source_url %}<p>No evidence records have been added.</p>{% endif %}
+        {% endfor %}
+      </section>
+      <section class="rd-panel">
+        <h2>Audit and review history</h2>
+        {% for item in history %}
+        <div class="rd-history"><div class="rd-history-dot"></div><div><strong>{{ item.action }}</strong>{% if item.field_name %}<p>{{ item.field_name }}: {{ item.old_value or '—' }} → {{ item.new_value or '—' }}</p>{% endif %}{% if item.notes %}<p>{{ item.notes }}</p>{% endif %}<small>{{ item.changed_at.strftime('%Y-%m-%d %H:%M') if item.changed_at and item.changed_at.strftime is defined else item.changed_at }} · {{ item.changed_by or 'System' }}</small></div></div>
+        {% else %}<p>No audit history is available.</p>{% endfor %}
+      </section>
+    </main>
+    <aside class="rd-side">
+      <section class="rd-panel">
+        <h2>Accountability</h2>
+        <div class="rd-side-item"><small>Risk owner</small><strong>{{ risk.owner or 'Unassigned' }}</strong></div>
+        <div class="rd-side-item"><small>Department</small><strong>{{ risk.department or 'Not specified' }}</strong></div>
+        <div class="rd-side-item"><small>Identified date</small><strong>{{ risk.identified_date or 'Not recorded' }}</strong></div>
+        <div class="rd-side-item"><small>Next review</small><strong>{{ risk.next_review_date or 'Not scheduled' }}</strong></div>
+        <div class="rd-side-item"><small>Created</small><strong>{{ risk.created_at.strftime('%Y-%m-%d') if risk.created_at and risk.created_at.strftime is defined else risk.created_at }}</strong></div>
+        <div class="rd-side-item"><small>Last updated</small><strong>{{ risk.updated_at.strftime('%Y-%m-%d') if risk.updated_at and risk.updated_at.strftime is defined else risk.updated_at }}</strong></div>
+      </section>
+      <section class="rd-panel">
+        <h2>Update risk status</h2>
+        <form method="POST" action="/market/risk/{{ risk.risk_id }}/status">
+          <label>Status<select name="status">{% for item in risk_statuses %}<option value="{{ item }}" {% if risk.status == item %}selected{% endif %}>{{ item }}</option>{% endfor %}</select></label>
+          <label>Change notes<textarea name="notes" rows="3" placeholder="Explain the status change or management decision."></textarea></label>
+          <button type="submit" class="rd-submit">Update status</button>
+        </form>
+      </section>
+      <section class="rd-panel">
+        <h2>Record a review</h2>
+        <form method="POST" action="/market/risk/{{ risk.risk_id }}/review">
+          <label>Review notes<textarea name="notes" rows="4" required placeholder="Record findings, changes in exposure and decisions."></textarea></label>
+          <button type="submit" class="rd-submit">Record review</button>
+        </form>
+      </section>
+      <a class="rd-ai" href="/ai?q={{ ('Prepare a management briefing for risk ' ~ risk.risk_id ~ ': ' ~ risk.title ~ '. Consider its classification, likelihood, impact, potential consequences, recommended action and mitigation plan. Distinguish recorded evidence from assumptions.')|urlencode }}">
+        <span>✳</span><strong>Analyse with Lens AI</strong><small>Prepare a management-focused risk briefing</small>
+      </a>
+    </aside>
+  </div>
+</div>
+<style>
+.rd-shell{max-width:1400px;margin:auto;padding:10px 0 40px;color:#25364b}
+.rd-top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:15px}
+.rd-top>a{font-size:11px;color:#078c83;text-decoration:none;font-weight:800}
+.rd-actions{display:flex;gap:8px}
+.rd-edit,.rd-print{border:1px solid #dce5ed;border-radius:6px;padding:9px 12px;background:white;color:#0a1f44;font-size:10px;font-weight:800;text-decoration:none;cursor:pointer}
+.rd-hero{background:linear-gradient(115deg,#081b3a,#12365d);padding:27px;border-radius:13px;color:white}
+.rd-kicker{font-size:9px;font-weight:800;letter-spacing:1.5px;color:#7ed8ce}
+.rd-id{font-size:10px;color:#9cb1c8;margin-top:17px}
+.rd-hero h1{font-size:27px;font-weight:850;color:white;margin-top:7px}
+.rd-hero p{font-size:12px;color:#c6d4e4;line-height:1.7;margin-top:8px;max-width:850px}
+.rd-tags{display:flex;gap:8px;flex-wrap:wrap;margin-top:17px}
+.rd-tags span{font-size:9px;color:#d6e1ec;border:1px solid #526b88;padding:6px 8px;border-radius:4px}
+.rd-tags .rd-severity{border:0;font-weight:900}
+.sev-critical{background:#f9e6e9!important;color:#9e293c!important}.sev-high{background:#fce9e8!important;color:#b93d39!important}.sev-medium{background:#fff3db!important;color:#986716!important}.sev-low{background:#eaf3fc!important;color:#3976ae!important}
+.rd-score-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0}
+.rd-score-grid>div{background:white;border:1px solid #e5eaf1;border-radius:9px;padding:15px}
+.rd-score-grid small{display:block;font-size:9px;color:#8190a1;font-weight:800;letter-spacing:.6px}
+.rd-score-grid strong{display:block;color:#0a1f44;font-size:26px;font-weight:850;margin-top:7px}
+.rd-score-grid em{font-size:11px;color:#94a0ae;font-style:normal}
+.rd-score-grid .rd-date{font-size:13px}
+.rd-layout{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:14px;align-items:start}
+.rd-main,.rd-side{display:flex;flex-direction:column;gap:13px}
+.rd-panel{background:white;border:1px solid #e5eaf1;border-radius:10px;padding:19px}
+.rd-panel h2{font-size:14px;font-weight:850;color:#0a1f44;margin-bottom:14px}
+.rd-panel h3{font-size:11px;color:#43566d;font-weight:800;margin:14px 0 5px}
+.rd-panel p{font-size:11px;line-height:1.8;color:#68788c;white-space:pre-wrap}
+.rd-info-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:17px}
+.rd-info-grid .full{grid-column:1/-1}
+.rd-info-grid small,.rd-side-item small{display:block;color:#8793a2;font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:.5px}
+.rd-info-grid strong,.rd-side-item strong{display:block;color:#34465d;font-size:11px;margin-top:5px;line-height:1.6}
+.rd-evidence{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid #edf1f5}
+.rd-evidence:last-child{border-bottom:0}
+.rd-evidence strong{display:block;color:#34465d;font-size:11px}
+.rd-evidence small{display:block;color:#8995a4;font-size:9px;margin-top:4px}
+.rd-evidence a{color:#078b82;font-size:10px;font-weight:800;text-decoration:none;white-space:nowrap}
+.rd-history{display:flex;gap:12px;padding:11px 0;border-bottom:1px solid #edf1f5}
+.rd-history-dot{width:8px;height:8px;flex-shrink:0;background:#14b8a6;border-radius:50%;margin-top:4px}
+.rd-history strong{font-size:11px;color:#34465d}
+.rd-history p{font-size:10px;margin-top:4px}
+.rd-history small{display:block;color:#929eac;font-size:9px;margin-top:5px}
+.rd-side-item{padding:10px 0;border-bottom:1px solid #edf1f5}
+.rd-side-item:last-child{border:0}
+.rd-panel label{display:block;font-size:10px;font-weight:800;color:#52647a;margin:12px 0}
+.rd-panel select,.rd-panel textarea{display:block;width:100%;border:1px solid #dfe6ee;border-radius:6px;padding:9px;margin-top:6px;font-size:11px;color:#34465d;background:white}
+.rd-submit{width:100%;background:#0a1f44;color:white;border:0;border-radius:6px;padding:10px;font-size:10px;font-weight:800;cursor:pointer}
+.rd-ai{display:block;background:#eaf7f5;border:1px solid #d2eeea;border-radius:9px;padding:15px;text-decoration:none}
+.rd-ai span{color:#0a9b8e;font-size:20px}
+.rd-ai strong{display:block;color:#0a1f44;font-size:12px;margin-top:7px}
+.rd-ai small{display:block;color:#708396;font-size:10px;margin-top:5px}
+@media(max-width:850px){.rd-layout{grid-template-columns:1fr}.rd-score-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:550px){.rd-hero{padding:21px}.rd-hero h1{font-size:22px}.rd-info-grid{grid-template-columns:1fr}.rd-info-grid .full{grid-column:auto}.rd-evidence{align-items:flex-start;flex-direction:column}}
+@media print{.rd-top,.rd-side form,.rd-ai{display:none!important}.rd-layout{display:block}.rd-panel,.rd-hero{break-inside:avoid}.rd-shell{max-width:none}}
+</style>
+{% endblock %}
