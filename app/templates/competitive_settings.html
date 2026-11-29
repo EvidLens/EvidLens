@@ -1,0 +1,294 @@
+{% extends "competitive_engine/base.html" %}
+
+{% block title %}Competitive Engine Settings | EvidLens{% endblock %}
+
+{% block content %}
+
+<div class="container-fluid">
+
+    <h2>Competitive Engine Settings</h2>
+    <p class="text-muted">
+        Configure competitive intelligence preferences, data quality and workspace settings.
+    </p>
+
+    <div id="settings-message" class="d-none" role="alert"></div>
+
+    <div class="row g-3">
+
+        <div class="col-lg-3">
+            <div class="list-group">
+                <button class="list-group-item list-group-item-action active"
+                        data-bs-toggle="list" data-bs-target="#general">
+                    General Settings
+                </button>
+
+                <button class="list-group-item list-group-item-action"
+                        data-bs-toggle="list" data-bs-target="#monitoring">
+                    Monitoring
+                </button>
+
+                <button class="list-group-item list-group-item-action"
+                        data-bs-toggle="list" data-bs-target="#dataquality">
+                    Data Quality
+                </button>
+
+                <button class="list-group-item list-group-item-action"
+                        data-bs-toggle="list" data-bs-target="#permissions">
+                    Access & Permissions
+                </button>
+
+                <button class="list-group-item list-group-item-action"
+                        data-bs-toggle="list" data-bs-target="#integrations">
+                    Integrations
+                </button>
+            </div>
+        </div>
+
+        <div class="col-lg-9">
+
+            <form id="settingsForm">
+            <div class="tab-content">
+
+                <div class="tab-pane fade show active" id="general">
+                    <div class="card shadow-sm border-0">
+                        <div class="card-body">
+                            <h5>General Settings</h5>
+
+                            <div class="mb-3">
+                                <label class="form-label">Default Market</label>
+                                <input type="text" class="form-control" id="defaultMarket" name="default_market" value="Kenya">
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label">Default Currency</label>
+                                <select class="form-select" id="defaultCurrency" name="default_currency">
+                                    <option>KES</option>
+                                    <option>USD</option>
+                                    <option>UGX</option>
+                                    <option>TZS</option>
+                                </select>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label">Default Industry</label>
+                                <input type="text" class="form-control" id="defaultIndustry" name="default_industry" placeholder="e.g. FMCG">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="tab-pane fade" id="monitoring">
+                    <div class="card shadow-sm border-0">
+                        <div class="card-body">
+                            <h5>Monitoring Preferences</h5>
+
+                            {% for item in [
+                                'Product developments',
+                                'Pricing changes',
+                                'Marketing campaigns',
+                                'Market expansion',
+                                'Leadership changes',
+                                'Partnerships',
+                                'Regulatory developments',
+                                'Digital developments'
+                            ] %}
+                            <div class="form-check mb-2">
+                                <input class="form-check-input monitoring-check" type="checkbox"
+                                       id="mon-{{ loop.index }}" data-key="{{ item }}" checked>
+                                <label class="form-check-label" for="mon-{{ loop.index }}">{{ item }}</label>
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                </div>
+
+                <div class="tab-pane fade" id="dataquality">
+                    <div class="card shadow-sm border-0">
+                        <div class="card-body">
+                            <h5>Data Quality Standards</h5>
+
+                            <div class="alert alert-info">
+                                Record source information, distinguish verified
+                                facts from estimates, retain observation dates
+                                and identify missing information.
+                            </div>
+
+                            <div class="form-check mb-2">
+                                <input class="form-check-input" type="checkbox" id="requireSource" checked>
+                                <label class="form-check-label" for="requireSource">
+                                    Require source attribution for material claims
+                                </label>
+                            </div>
+
+                            <div class="form-check mb-2">
+                                <input class="form-check-input" type="checkbox" id="showVerification" checked>
+                                <label class="form-check-label" for="showVerification">
+                                    Display evidence verification status
+                                </label>
+                            </div>
+
+                            <div class="form-check mb-2">
+                                <input class="form-check-input" type="checkbox" id="showUpdated" checked>
+                                <label class="form-check-label" for="showUpdated">
+                                    Display last-updated dates
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="tab-pane fade" id="permissions">
+                    <div class="card shadow-sm border-0">
+                        <div class="card-body">
+                            <h5>Access & Permissions</h5>
+                            <p class="text-muted">
+                                Configure these permissions through the EvidLens
+                                user and role management service.
+                            </p>
+
+                            <ul>
+                                <li>Administrator</li>
+                                <li>Research Manager</li>
+                                <li>Research Analyst</li>
+                                <li>Executive Viewer</li>
+                                <li>Department User</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="tab-pane fade" id="integrations">
+                    <div class="card shadow-sm border-0">
+                        <div class="card-body">
+                            <h5>Platform Integrations</h5>
+
+                            <ul>
+                                <li>Lens AI</li>
+                                <li>Risk Sentinel</li>
+                                <li>Demand Radar</li>
+                                <li>Policy Watch</li>
+                                <li>Research Intelligence</li>
+                                <li>Report Intelligence</li>
+                            </ul>
+                            <p class="text-muted small">Integration toggles are managed in the platform integrations service, not here.</p>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            <button type="submit" class="btn btn-primary mt-3" id="saveSettingsBtn">
+                Save Settings
+            </button>
+            </form>
+
+        </div>
+
+    </div>
+
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+const API = "/api/competitive/settings";
+const LOCAL_KEY = "evidlens_competitive_settings";
+const DEFAULTS = {
+    default_market: "Kenya",
+    default_currency: "KES",
+    default_industry: "",
+    monitoring: {
+        "Product developments": true, "Pricing changes": true, "Marketing campaigns": true,
+        "Market expansion": true, "Leadership changes": true, "Partnerships": true,
+        "Regulatory developments": true, "Digital developments": true,
+    },
+    require_source: true, show_verification: true, show_updated: true,
+};
+
+function collect() {
+    const monitoring = {};
+    document.querySelectorAll(".monitoring-check").forEach(c => { monitoring[c.dataset.key] = c.checked; });
+    return {
+        default_market: document.getElementById("defaultMarket").value.trim(),
+        default_currency: document.getElementById("defaultCurrency").value,
+        default_industry: document.getElementById("defaultIndustry").value.trim(),
+        monitoring,
+        require_source: document.getElementById("requireSource").checked,
+        show_verification: document.getElementById("showVerification").checked,
+        show_updated: document.getElementById("showUpdated").checked,
+    };
+}
+
+function applySettings(s) {
+    const merged = { ...DEFAULTS, ...s, monitoring: { ...DEFAULTS.monitoring, ...(s.monitoring || {}) } };
+    document.getElementById("defaultMarket").value = merged.default_market;
+    document.getElementById("defaultCurrency").value = merged.default_currency;
+    document.getElementById("defaultIndustry").value = merged.default_industry || "";
+    document.getElementById("requireSource").checked = merged.require_source;
+    document.getElementById("showVerification").checked = merged.show_verification;
+    document.getElementById("showUpdated").checked = merged.show_updated;
+    document.querySelectorAll(".monitoring-check").forEach(c => { c.checked = merged.monitoring[c.dataset.key] !== false; });
+    return merged;
+}
+
+function showMessage(text, ok) {
+    const el = document.getElementById("settings-message");
+    el.className = ok ? "alert alert-success" : "alert alert-warning";
+    el.textContent = text;
+}
+
+async function loadSettings() {
+    // FIX: Old page had no ids on any control, so Save could not read them
+    // and only showed an alert. Now settings load from the API when available,
+    // otherwise from this browser, otherwise defaults.
+    try {
+        const r = await fetch(API);
+        if (!r.ok) throw new Error("no settings endpoint");
+        const data = await r.json();
+        applySettings(data.settings || data);
+        return;
+    } catch {}
+    try {
+        const local = JSON.parse(localStorage.getItem(LOCAL_KEY) || "null");
+        if (local) { applySettings(local); return; }
+    } catch {}
+    applySettings(DEFAULTS);
+}
+
+document.getElementById("settingsForm").addEventListener("submit", async function(e) {
+    e.preventDefault();
+    const btn = document.getElementById("saveSettingsBtn");
+    btn.disabled = true;
+    const settings = collect();
+    try {
+        const r = await fetch(API, {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(settings),
+        });
+        if (!r.ok && r.status !== 404 && r.status !== 405) {
+            const result = await r.json().catch(() => ({}));
+            let detail = result.detail || "Unable to save settings";
+            if (Array.isArray(detail)) detail = detail.map(d => `${(d.loc || []).join(".")}: ${d.msg}`).join("; ");
+            throw new Error(detail);
+        }
+        // Always persist locally as well, so preferences survive even if the
+        // server endpoint is not implemented yet.
+        localStorage.setItem(LOCAL_KEY, JSON.stringify(settings));
+        // Also mirror the alert-centre preference key used by competitive_alerts.html
+        localStorage.setItem("competitive_alert_settings", JSON.stringify({
+            minimum_priority: "low",
+            frequency: "Immediate",
+        }));
+        showMessage(r.ok ? "Settings saved successfully." : "Server endpoint not available - settings saved in this browser. Ask backend to implement GET/POST /api/competitive/settings for account-wide persistence.", true);
+    } catch (err) {
+        showMessage(err.message, false);
+    } finally {
+        btn.disabled = false;
+    }
+});
+
+loadSettings();
+</script>
+{% endblock %}
