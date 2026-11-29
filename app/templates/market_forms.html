@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit Risk' if risk else 'Register Risk' }} | EvidLens{% endblock %}
+{% block content %}
+{% set v = form_data if form_data is defined and form_data else (risk or {}) %}
+<div class="rf-shell">
+  <div class="rf-header">
+    <a href="/market/risk">← Risk Sentinel</a>
+    <span class="rf-kicker">EVIDLENS / RISK MANAGEMENT</span>
+    <h1>{{ 'Update risk assessment' if risk else 'Register a new risk' }}</h1>
+    <p>Document the risk, assess exposure, assign accountability and define a response.</p>
+  </div>
+  <form method="POST" action="{% if risk %}/market/risk/{{ risk.risk_id }}/edit{% else %}/market/risk/new{% endif %}" class="rf-form">
+    <section class="rf-panel">
+      <div class="rf-panel-heading"><span>01</span><div><h2>Risk identification</h2><p>Define the risk and its classification.</p></div></div>
+      <label>Risk title <b>*</b><input name="title" required maxlength="300" value="{{ v.title or '' }}" placeholder="e.g. Proposed regulatory changes affecting import duties"></label>
+      <label>Description<textarea name="description" rows="4" placeholder="Describe the risk, what has happened and the underlying drivers.">{{ v.description or '' }}</textarea></label>
+      <div class="rf-grid">
+        <label>Risk type <b>*</b><select name="risk_type" required><option value="">Select risk type</option>{% for item in risk_types %}<option value="{{ item }}" {% if v.risk_type == item %}selected{% endif %}>{{ item }}</option>{% endfor %}</select></label>
+        <label>Category / sub-type<input name="category" value="{{ v.category or '' }}" placeholder="e.g. Taxation, currency, licensing"></label>
+        <label>Affected sector<input name="affected_sector" value="{{ v.affected_sector or '' }}" placeholder="e.g. Agriculture, manufacturing, finance"></label>
+        <label>Country<input name="country" value="{{ v.country or 'Kenya' }}"></label>
+        <label>County<input name="county" value="{{ v.county or '' }}" placeholder="e.g. Nyeri"></label>
+        <label>Market / geographic exposure<input name="market" value="{{ v.market or '' }}" placeholder="e.g. Domestic retail market"></label>
+      </div>
+      <label>Geographic exposure details<textarea name="geographic_exposure" rows="2" placeholder="Specify affected locations, regions, countries or markets.">{{ v.geographic_exposure or '' }}</textarea></label>
+    </section>
+    <section class="rf-panel">
+      <div class="rf-panel-heading"><span>02</span><div><h2>Risk assessment</h2><p>Score likelihood and impact using the EvidLens five-point assessment scale.</p></div></div>
+      <div class="rf-grid">
+        <label>Likelihood (1–5) <b>*</b><select name="likelihood" id="likelihood" required>{% for n in range(1,6) %}<option value="{{ n }}" {% if (v.likelihood|string) == (n|string) or (not v.likelihood and n==3) %}selected{% endif %}>{{ n }} — {{ ['Rare','Unlikely','Possible','Likely','Almost Certain'][n-1] }}</option>{% endfor %}</select></label>
+        <label>Impact (1–5) <b>*</b><select name="impact" id="impact" required>{% for n in range(1,6) %}<option value="{{ n }}" {% if (v.impact|string) == (n|string) or (not v.impact and n==3) %}selected{% endif %}>{{ n }} — {{ ['Insignificant','Minor','Moderate','Major','Severe'][n-1] }}</option>{% endfor %}</select></label>
+      </div>
+      <div class="rf-score"><div><small>CALCULATED RISK SCORE</small><strong id="scoreValue">{{ v.risk_score if v.risk_score is defined and v.risk_score else 9 }}</strong><small>out of 25</small></div><div><small>SEVERITY</small><strong id="severityValue">{{ v.severity or 'Medium' }}</strong><small id="scoreExplanation">Likelihood × Impact</small></div></div>
+      <p class="rf-help">Scoring bands: 1–4 Low; 5–9 Medium; 10–16 High; 17–25 Critical. This is a structured assessment scale, not a statistical probability of loss.</p>
+      <label>Potential business consequences<textarea name="potential_consequences" rows="3" placeholder="Describe possible financial, operational, regulatory, reputational or strategic consequences.">{{ v.potential_consequences or '' }}</textarea></label>
+    </section>
+    <section class="rf-panel">
+      <div class="rf-panel-heading"><span>03</span><div><h2>Response and accountability</h2><p>Define the management response and responsible persons.</p></div></div>
+      <label>Recommended management action<textarea name="recommended_action" rows="3" placeholder="What should management consider doing?">{{ v.recommended_action or '' }}</textarea></label>
+      <label>Mitigation plan<textarea name="mitigation_plan" rows="3" placeholder="Document the planned controls, interventions and mitigation steps.">{{ v.mitigation_plan or '' }}</textarea></label>
+      <label>Mitigation progress / review notes<textarea name="mitigation_notes" rows="3" placeholder="Record progress, decisions, blockers or additional observations.">{{ v.mitigation_notes or '' }}</textarea></label>
+      <div class="rf-grid">
+        <label>Responsible owner<input name="owner" value="{{ v.owner or '' }}" placeholder="Name of accountable person"></label>
+        <label>Department / business unit<input name="department" value="{{ v.department or '' }}" placeholder="e.g. Compliance, Operations"></label>
+        <label>Risk status<select name="status">{% for item in risk_statuses %}<option value="{{ item }}" {% if v.status == item or (not v.status and item=='New') %}selected{% endif %}>{{ item }}</option>{% endfor %}</select></label>
+        <label>Identified date<input type="date" name="identified_date" value="{{ v.identified_date or '' }}"></label>
+        <label>Next review date<input type="date" name="next_review_date" value="{{ v.next_review_date or '' }}"></label>
+      </div>
+    </section>
+    <section class="rf-panel">
+      <div class="rf-panel-heading"><span>04</span><div><h2>Evidence and source attribution</h2><p>Record the original information supporting this risk assessment.</p></div></div>
+      <div class="rf-grid">
+        <label>Primary source name<input name="source_name" value="{{ v.source_name or '' }}" placeholder="e.g. Government notice, regulator, news publisher"></label>
+        <label>Primary source URL<input type="url" name="source_url" value="{{ v.source_url or '' }}" placeholder="https://..."></label>
+      </div>
+      <label>Additional evidence<textarea name="evidence" rows="5" placeholder='Enter a JSON list, e.g. [{"name":"Regulator notice","url":"https://example.com","type":"Official notice"}]'>{{ (v.evidence|tojson if v.evidence is defined and v.evidence is not string else (v.evidence or '[]')) }}</textarea></label>
+      <p class="rf-help">Additional evidence must be entered as a JSON list. Each item can contain name, url and type. Use [] if there is no additional evidence.</p>
+    </section>
+    <div class="rf-actions"><a href="/market/risk">Cancel</a><button type="submit">{{ 'Save assessment changes' if risk else 'Create risk record' }}</button></div>
+  </form>
+</div>
+<style>
+.rf-shell{max-width:950px;margin:0 auto;padding:15px 0 45px;color:#26364b}
+.rf-header{background:linear-gradient(115deg,#081b3a,#12365d);border-radius:14px;padding:27px;color:white;margin-bottom:20px}
+.rf-header>a{color:#8fddd3;text-decoration:none;font-size:11px;font-weight:800}
+.rf-kicker{display:block;color:#74cfc4;font-size:9px;font-weight:800;letter-spacing:1.5px;margin-top:20px}
+.rf-header h1{font-size:27px;font-weight:850;margin-top:8px;color:white}
+.rf-header p{font-size:12px;color:#c4d2e2;margin-top:6px}
+.rf-panel{background:white;border:1px solid #e4eaf1;border-radius:11px;padding:22px;margin-bottom:14px}
+.rf-panel-heading{display:flex;gap:13px;align-items:flex-start;margin-bottom:22px}
+.rf-panel-heading>span{background:#e8f6f4;color:#098e83;padding:8px 10px;border-radius:6px;font-size:11px;font-weight:900}
+.rf-panel-heading h2{font-size:16px;color:#0a1f44;font-weight:850}
+.rf-panel-heading p{font-size:10px;color:#8390a0;margin-top:4px}
+.rf-form label{display:block;color:#45566c;font-size:11px;font-weight:800;margin-bottom:15px}
+.rf-form label b{color:#c33f4b}
+.rf-form input,.rf-form select,.rf-form textarea{display:block;width:100%;margin-top:7px;border:1px solid #dfe6ee;border-radius:6px;padding:10px 11px;color:#25364b;font-size:12px;background:#fff;outline:none}
+.rf-form input:focus,.rf-form select:focus,.rf-form textarea:focus{border-color:#14b8a6;box-shadow:0 0 0 3px #14b8a61b}
+.rf-form textarea{resize:vertical;line-height:1.6}
+.rf-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 15px}
+.rf-score{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:17px 0;background:#f1f6f9;border:1px solid #e3edf1;border-radius:9px;padding:16px}
+.rf-score>div{display:flex;flex-direction:column;gap:4px}
+.rf-score small{font-size:9px;color:#7b8999;font-weight:800;letter-spacing:.5px}
+.rf-score strong{font-size:27px;color:#0a1f44}
+.rf-help{font-size:10px;color:#8390a0;line-height:1.6;margin:8px 0 17px}
+.rf-actions{display:flex;justify-content:flex-end;gap:10px;align-items:center}
+.rf-actions a{font-size:11px;color:#64748b;text-decoration:none;padding:11px}
+.rf-actions button{border:0;background:#0a1f44;color:white;border-radius:7px;padding:12px 18px;font-size:11px;font-weight:800;cursor:pointer}
+@media(max-width:600px){.rf-grid{grid-template-columns:1fr}.rf-panel{padding:16px}.rf-header{padding:22px}.rf-actions{flex-direction:column-reverse;align-items:stretch}.rf-actions button{text-align:center}}
+</style>
+<script>
+(function(){
+  const likelihood=document.getElementById('likelihood');
+  const impact=document.getElementById('impact');
+  const score=document.getElementById('scoreValue');
+  const severity=document.getElementById('severityValue');
+  function updateScore(){
+    const value=Number(likelihood.value)*Number(impact.value);
+    let level='Low';
+    if(value>=17)level='Critical';
+    else if(value>=10)level='High';
+    else if(value>=5)level='Medium';
+    score.textContent=value; severity.textContent=level;
+  }
+  likelihood.addEventListener('change',updateScore);
+  impact.addEventListener('change',updateScore);
+  updateScore();
+})();
+</script>
+{% endblock %}
