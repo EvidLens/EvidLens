@@ -133,6 +133,12 @@ let allProducts = [];
 let allObservations = [];
 
 function fmtDate(v) { if (!v) return "—"; const d = new Date(v); return isNaN(d) ? String(v) : d.toLocaleDateString(); }
+function asList(data) {
+    if (Array.isArray(data)) return data;
+    if (data && Array.isArray(data.items)) return data.items;
+    if (data && Array.isArray(data.results)) return data.results;
+    return [];
+}
 
 async function fetchJSON(url) {
     const r = await fetch(url);
@@ -151,7 +157,8 @@ async function loadProductIntelligence() {
             fetchJSON("/api/competitive/products?limit=100"),
             fetchJSON("/api/competitive/observations?limit=100"),
         ]);
-        const compList = Array.isArray(competitors) ? competitors : competitors.items || [];
+        const compList = asList(competitors);
+        competitorNames = {};
         compList.forEach(c => { competitorNames[c.id] = c.name; });
         const filterSel = document.getElementById("filterCompetitor");
         const formSel = document.getElementById("formCompetitor");
@@ -161,8 +168,8 @@ async function loadProductIntelligence() {
             compList.forEach(c => { const o = document.createElement("option"); o.value = c.id; o.textContent = c.name; sel.appendChild(o); });
         });
 
-        allProducts = Array.isArray(products) ? products : products.items || [];
-        allObservations = (Array.isArray(observations) ? observations : observations.items || [])
+        allProducts = asList(products);
+        allObservations = asList(observations)
             .filter(x => (x.category || "").toLowerCase() === "product");
 
         document.getElementById("productTotal").textContent = allProducts.length;
@@ -173,9 +180,14 @@ async function loadProductIntelligence() {
         document.getElementById("changeTotal").textContent =
             allObservations.filter(x => /change|improv|reformulat|packag|rebrand|withdraw|discontinu/i.test(`${x.title || ""} ${x.description || ""}`)).length;
 
+        const errEl = document.getElementById("product-error");
+        if (errEl) { errEl.classList.add("d-none"); errEl.textContent = ""; }
         renderTable();
     } catch (error) {
         console.error(error);
+        const errEl = document.getElementById("product-error");
+        errEl.textContent = "Could not load product data.";
+        errEl.classList.remove("d-none");
         document.getElementById("productTable").innerHTML =
             '<tr><td colspan="5" class="text-danger text-center">Could not load product data.</td></tr>';
     }
@@ -191,29 +203,34 @@ function renderTable() {
     allProducts
         .filter(p => !filterId || String(p.competitor_id) === filterId)
         .forEach(p => rows.push({
-            competitor: competitorNames[p.competitor_id] || `#${p.competitor_id ?? "—"}`,
+            competitor: competitorNames[p.competitor_id] || (p.competitor_id != null ? `Competitor #${p.competitor_id}` : "—"),
             product: p.name || "—",
             development: p.description || p.status || "—",
             category: p.category || "—",
-            date: fmtDate(p.created_at || p.launch_date),
+            date: p.created_at || p.launch_date || null,
+            sortKey: new Date(p.created_at || p.launch_date || 0).getTime() || 0,
         }));
     allObservations
         .filter(o => !filterId || String(o.competitor_id) === filterId)
         .forEach(o => rows.push({
-            competitor: competitorNames[o.competitor_id] || `#${o.competitor_id ?? "—"}`,
-            product: "—",
+            competitor: competitorNames[o.competitor_id] || (o.competitor_id != null ? `Competitor #${o.competitor_id}` : "—"),
+            // FIX: old code always showed "—" for observations - now uses product_name if present.
+            product: o.product_name || o.product || "—",
             development: o.title || "—",
             category: o.category || "—",
-            date: fmtDate(o.detected_at || o.created_at),
+            date: o.detected_at || o.created_at || null,
+            sortKey: new Date(o.detected_at || o.created_at || 0).getTime() || 0,
         }));
+    // FIX: old code showed products then observations unsorted - newest launches buried.
+    rows.sort((a, b) => b.sortKey - a.sortKey);
 
     if (!rows.length) {
-        tbody.innerHTML = '<tr><td colspan="5" class="text-center">No products recorded.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="5" class="text-center">No products recorded. Click "+ Record Product" to add one.</td></tr>';
         return;
     }
     rows.forEach(item => {
         const row = document.createElement("tr");
-        [item.competitor, item.product, item.development, item.category, item.date].forEach(value => {
+        [item.competitor, item.product, item.development, item.category, fmtDate(item.date)].forEach(value => {
             const cell = document.createElement("td");
             cell.textContent = value || "—";
             row.appendChild(cell);
@@ -230,9 +247,18 @@ document.getElementById("productForm").addEventListener("submit", async function
     const errBox = document.getElementById("product-form-error");
     btn.disabled = true;
     errBox.classList.add("d-none");
+    // FIX: old code sent Number("") = NaN when no competitor picked.
+    const competitorRaw = document.getElementById("formCompetitor").value;
+    const name = document.getElementById("formName").value.trim();
+    if (!competitorRaw || !name) {
+        errBox.textContent = "Please select a competitor and enter a product name.";
+        errBox.classList.remove("d-none");
+        btn.disabled = false;
+        return;
+    }
     const payload = {
-        competitor_id: Number(document.getElementById("formCompetitor").value),
-        name: document.getElementById("formName").value.trim(),
+        competitor_id: Number(competitorRaw),
+        name: name,
         category: document.getElementById("formCategory").value.trim() || null,
         status: document.getElementById("formStatus").value,
         description: document.getElementById("formDescription").value.trim() || null,
@@ -250,7 +276,8 @@ document.getElementById("productForm").addEventListener("submit", async function
             throw new Error(detail);
         }
         this.reset();
-        bootstrap.Modal.getInstance(document.getElementById("productModal")).hide();
+        const modal = bootstrap.Modal.getInstance(document.getElementById("productModal"));
+        if (modal) modal.hide();
         loadProductIntelligence();
     } catch (err) {
         errBox.textContent = err.message;
