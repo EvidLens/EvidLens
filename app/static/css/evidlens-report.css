@@ -1,0 +1,84 @@
+/* EvidLens Report Design System - app/static/css/evidlens-report.css */
+:root {
+  --el-navy: #1B365D;
+  --el-teal: #00A79D;
+  --el-ink: #182433;
+  --el-muted: #637387;
+  --el-line: #dce3ea;
+  --el-bg: #f3f6f9;
+}
+.el-report { max-width: 1050px; margin: 24px auto; background: white; color: var(--el-ink); font: 15px/1.55 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; padding: 36px; box-shadow: 0 8px 36px #13263a12; }
+.el-report * { box-sizing: border-box; }
+.el-cover { background: linear-gradient(145deg, #142b49, #1B365D 65%, #176d73); color: #fff; padding: 38px 36px 30px; min-height: 320px; border-radius: 12px; display: flex; flex-direction: column; gap: 12px; }
+.el-brand { display: flex; align-items: center; gap: 12px; }
+.el-mark { background: var(--el-teal); color: white; font-weight: 900; width: 42px; height: 42px; border-radius: 9px; display: grid; place-items: center; }
+.el-brand b { font-size: 22px; display: block; }
+.el-brand small { font-size: 10px; letter-spacing: 1.5px; color: #c8d7e4; }
+.el-eyebrow { color: #80e1d5; letter-spacing: 2px; font-size: 12px; font-weight: 800; margin-top: 22px; }
+.el-cover h1 { font-size: 36px; line-height: 1.1; margin: 0; text-transform: uppercase; letter-spacing: .5px; }
+.el-cover h3 { font-size: 21px; font-weight: 500; margin: 0; }
+.el-cover p { color: #d5e1ec; margin: 0; }
+.el-coverfoot { margin-top: auto; padding-top: 24px; border-top: 1px solid #ffffff40; display: flex; justify-content: space-between; font-size: 11px; letter-spacing: .5px; }
+.el-topline { display: flex; justify-content: space-between; color: var(--el-muted); font-size: 11px; font-weight: 700; padding: 16px 0; border-bottom: 1px solid var(--el-line); }
+.el-section { padding: 28px 0; border-bottom: 1px solid var(--el-line); }
+.el-section h2 { font-size: 20px; color: var(--el-navy); margin: 0 0 18px; padding-bottom: 10px; border-bottom: 2px solid var(--el-teal); }
+.el-section h3 { font-size: 16px; margin: 18px 0 8px; }
+.el-lead { font-size: 18px; line-height: 1.65; }
+.el-assessment { background: #eef5f6; border-left: 4px solid var(--el-teal); padding: 16px 18px; margin-top: 20px; }
+.el-assessment label, .el-findhead, .el-metadata label { font-size: 10px; letter-spacing: 1px; font-weight: 800; color: var(--el-muted); }
+.el-assessment p { margin: 6px 0; }
+.el-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.el-kpi { border: 1px solid var(--el-line); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 5px; }
+.el-kpi > span { font-size: 11px; color: var(--el-muted); font-weight: 700; text-transform: uppercase; }
+.el-kpi strong { font-size: 28px; color: var(--el-navy); }
+.el-kpi small { font-size: 11px; color: var(--el-muted); }
+.el-kpi small.up { color: #078466; }
+.el-kpi small.down { color: #c04444; }
+.el-two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 22px; }
+.el-panel { border: 1px solid var(--el-line); border-radius: 10px; padding: 18px; }
+.el-panel h3 { margin: 0 0 16px; color: var(--el-navy); }
+.el-bars { display: grid; gap: 12px; }
+.el-barrow { display: grid; grid-template-columns: 110px 1fr 40px; gap: 10px; align-items: center; font-size: 12px; }
+.el-bartrack { height: 10px; background: #edf1f5; border-radius: 10px; overflow: hidden; }
+.el-bartrack i { height: 100%; display: block; background: var(--el-teal); border-radius: 10px; }
+.el-panel small { display: block; color: var(--el-muted); font-size: 10px; margin-top: 14px; }
+.el-tablewrap { overflow: auto; }
+.el-report table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.el-report th { text-align: left; color: var(--el-navy); background: #f1f5f8; font-size: 11px; text-transform: uppercase; letter-spacing: .5px; }
+.el-report th, .el-report td { padding: 11px 10px; border-bottom: 1px solid var(--el-line); vertical-align: top; }
+.el-report td a { color: #087d86; text-decoration: underline; }
+.el-findings { display: grid; gap: 18px; }
+.el-findings article { border: 1px solid var(--el-line); border-radius: 10px; padding: 18px; }
+.el-findhead { display: flex; justify-content: space-between; gap: 12px; }
+.el-findings h3 { font-size: 17px; color: var(--el-navy); margin: 12px 0 5px; }
+.el-findings p { margin: 0; }
+.el-priority { font-weight: 800; color: #a33b38; }
+.el-outlook { padding-left: 22px; }
+.el-outlook li { padding: 6px 0; }
+.el-tags { display: flex; flex-wrap: wrap; gap: 8px; }
+.el-tags span { border: 1px solid var(--el-line); padding: 6px 10px; border-radius: 20px; font-size: 12px; }
+.el-metadata { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 16px; }
+.el-metadata div { background: #f4f7f9; padding: 12px; border-radius: 8px; display: flex; flex-direction: column; gap: 4px; }
+.el-metadata b { font-size: 12px; }
+.el-footer { padding-top: 22px; display: flex; align-items: center; justify-content: space-between; gap: 15px; flex-wrap: wrap; color: var(--el-muted); font-size: 11px; }
+.el-footer b { color: var(--el-navy); }
+.el-footer button { background: var(--el-navy); color: white; border: 0; border-radius: 6px; padding: 10px 14px; cursor: pointer; }
+.el-switcher { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+.el-switcher a { padding: 8px 12px; border-radius: 8px; border: 1px solid #ccd5df; color: #1B365D; text-decoration: none; font-size: 13px; background: white; }
+.el-switcher a.active { background: #1B365D; color: white; }
+@media (max-width: 700px) {
+  .el-report { margin: 0; padding: 18px; }
+  .el-cover { padding: 26px; min-height: 290px; }
+  .el-cover h1 { font-size: 29px; }
+  .el-kpis { grid-template-columns: repeat(2, 1fr); }
+  .el-two { grid-template-columns: 1fr; }
+  .el-metadata { grid-template-columns: repeat(2, 1fr); }
+}
+@media print {
+  body { background: #fff; }
+  .el-report { box-shadow: none; margin: 0; padding: 0; max-width: none; }
+  .el-cover { border-radius: 0; min-height: 260px; break-after: page; }
+  .el-section { break-inside: avoid; }
+  .el-footer button { display: none; }
+  .el-report a { color: inherit; }
+}
