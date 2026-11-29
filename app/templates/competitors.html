@@ -98,9 +98,19 @@ function debounceLoad() {
 }
 
 async function deactivateCompetitor(id, name) {
-    if (!confirm(`Deactivate ${name}?`)) return;
+    if (!confirm(`Deactivate ${name}? It will be hidden from active lists but its history will be kept.`)) return;
     try {
-        const response = await fetch(`/api/competitive/competitors/${id}`, { method: "DELETE" });
+        // FIX: old code used DELETE - hard-deleted competitor + history.
+        // Now: soft-deactivate via PATCH. DELETE only as fallback.
+        let response = await fetch(`/api/competitive/competitors/${id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ is_active: false }),
+        });
+        if (response.status === 404 || response.status === 405) {
+            if (!confirm("Soft-deactivate is not available on the server. Permanently delete this competitor instead? This cannot be undone.")) return;
+            response = await fetch(`/api/competitive/competitors/${id}`, { method: "DELETE" });
+        }
         if (!response.ok) throw new Error("Deactivate failed");
         loadCompetitors();
     } catch (error) {
@@ -111,10 +121,30 @@ async function deactivateCompetitor(id, name) {
     }
 }
 
+async function reactivateCompetitor(id, name) {
+    if (!confirm(`Reactivate ${name}?`)) return;
+    try {
+        const response = await fetch(`/api/competitive/competitors/${id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ is_active: true }),
+        });
+        if (!response.ok) throw new Error("Reactivate failed");
+        loadCompetitors();
+    } catch (error) {
+        console.error(error);
+        const err = document.getElementById("competitors-error");
+        err.textContent = "Could not reactivate competitor.";
+        err.classList.remove("d-none");
+    }
+}
+
 async function loadCompetitors() {
     const search = document.getElementById("searchCompetitor").value.trim();
     const category = document.getElementById("categoryFilter").value;
     const status = document.getElementById("statusFilter").value;
+    const errEl = document.getElementById("competitors-error");
+    if (errEl) { errEl.classList.add("d-none"); errEl.textContent = ""; }
 
     const params = new URLSearchParams();
 
@@ -139,11 +169,20 @@ async function loadCompetitors() {
 
         table.innerHTML = "";
 
-        const competitors = Array.isArray(data) ? data : data.items || [];
+        let competitors = Array.isArray(data) ? data : data.items || [];
+        // FIX: API `q` may only search name - also filter client-side on
+        // headquarters / country / industry so "Nairobi" actually finds something.
+        if (search) {
+            const q = search.toLowerCase();
+            competitors = competitors.filter(c =>
+                [c.name, c.industry, c.headquarters, c.country, ...(Array.isArray(c.counties) ? c.counties : [])]
+                    .filter(Boolean).join(" ").toLowerCase().includes(q)
+            );
+        }
 
         if (!competitors.length) {
             table.innerHTML =
-                '<tr><td colspan="6" class="text-center">No competitors found.</td></tr>';
+                '<tr><td colspan="6" class="text-center">No competitors found. Try clearing the filters or <a href="/competitive/discovery">discover a competitor</a>.</td></tr>';
             return;
         }
 
@@ -178,15 +217,20 @@ async function loadCompetitors() {
             link.className = "btn btn-sm btn-outline-primary";
             link.textContent = "View Profile";
 
-            const deactivateBtn = document.createElement("button");
-            deactivateBtn.type = "button";
-            deactivateBtn.className = "btn btn-sm btn-outline-danger";
-            deactivateBtn.textContent = "Deactivate";
-            deactivateBtn.disabled = !item.is_active;
-            deactivateBtn.addEventListener("click", () => deactivateCompetitor(item.id, item.name || "this competitor"));
+            const toggleBtn = document.createElement("button");
+            toggleBtn.type = "button";
+            if (item.is_active) {
+                toggleBtn.className = "btn btn-sm btn-outline-danger";
+                toggleBtn.textContent = "Deactivate";
+                toggleBtn.addEventListener("click", () => deactivateCompetitor(item.id, item.name || "this competitor"));
+            } else {
+                toggleBtn.className = "btn btn-sm btn-outline-success";
+                toggleBtn.textContent = "Reactivate";
+                toggleBtn.addEventListener("click", () => reactivateCompetitor(item.id, item.name || "this competitor"));
+            }
 
             actions.appendChild(link);
-            actions.appendChild(deactivateBtn);
+            actions.appendChild(toggleBtn);
 
             [company, industry, headquarters, market, statusCell, actions]
                 .forEach(cell => row.appendChild(cell));
