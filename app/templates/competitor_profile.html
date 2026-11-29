@@ -168,6 +168,7 @@
                 <form id="editForm">
                     <div class="modal-header"><h5 class="modal-title">Edit Profile</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
                     <div class="modal-body">
+                        <div id="edit-error" class="alert alert-danger d-none" role="alert"></div>
                         <label class="form-label">Name</label>
                         <input class="form-control mb-2" name="name" value="{{ competitor.name }}" required>
                         <label class="form-label">Website</label>
@@ -179,7 +180,7 @@
                         <label class="form-label">Description</label>
                         <textarea class="form-control" name="description" rows="3">{{ competitor.description or '' }}</textarea>
                     </div>
-                    <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-primary">Save</button></div>
+                    <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-primary" id="editSaveBtn">Save</button></div>
                 </form>
             </div>
         </div>
@@ -194,9 +195,21 @@
 const COMPETITOR_ID = {{ competitor.id }};
 function esc(v) { return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 function fmtDate(v) { if (!v) return "—"; const d = new Date(v); return isNaN(d) ? esc(v) : d.toLocaleDateString(); }
+function asList(data) {
+    if (Array.isArray(data)) return data;
+    if (data && Array.isArray(data.items)) return data.items;
+    if (data && Array.isArray(data.results)) return data.results;
+    if (data && Array.isArray(data.data)) return data.data;
+    return [];
+}
 function fillBody(id, html, emptyMsg) {
     const el = document.getElementById(id);
     if (el) el.innerHTML = html || `<tr><td colspan="4" class="text-muted">${emptyMsg}</td></tr>`;
+}
+function showError(msg) {
+    const err = document.getElementById("profile-error");
+    err.textContent = msg;
+    err.classList.remove("d-none");
 }
 async function fetchJSON(url) {
     const r = await fetch(url);
@@ -205,45 +218,81 @@ async function fetchJSON(url) {
 }
 async function loadProfileTabs() {
     try {
-        const [products, activity, pricing, threats] = await Promise.all([
+        const [productsRaw, activityRaw, pricingRaw, threatsRaw] = await Promise.all([
             fetchJSON(`/api/competitive/products?competitor_id=${COMPETITOR_ID}&limit=100`),
             fetchJSON(`/api/competitive/observations?competitor_id=${COMPETITOR_ID}&limit=100`),
             fetchJSON(`/api/competitive/pricing?competitor_id=${COMPETITOR_ID}&limit=100`),
             fetchJSON(`/api/competitive/threats-opportunities?competitor_id=${COMPETITOR_ID}&limit=100`),
         ]);
+        const products = asList(productsRaw), activity = asList(activityRaw), pricing = asList(pricingRaw), threats = asList(threatsRaw);
         // FIX: Tabs were static placeholders - now they load real data.
         fillBody("products-body", products.map(p => `<tr><td>${esc(p.name)}</td><td>${esc(p.category)}</td><td>${esc(p.status)}</td></tr>`).join(""), "No products recorded.");
-        fillBody("activity-body", activity.map(o => `<tr><td>${esc(o.title)}</td><td>${esc(o.category)}</td><td>${esc(o.status)}</td><td>${fmtDate(o.detected_at)}</td></tr>`).join(""), "No activity recorded.");
-        fillBody("pricing-body", pricing.map(p => `<tr><td>${esc(p.product_name)}</td><td>${esc(p.price)} ${esc(p.currency)}</td><td>${esc(p.pack_size)}</td><td>${fmtDate(p.observed_at)}</td></tr>`).join(""), "No pricing records.");
-        fillBody("strategy-body", threats.map(t => `<tr><td>${esc(t.title)}</td><td>${esc(t.item_type)}</td><td>${esc(t.priority)}</td><td>${esc(t.status)}</td></tr>`).join(""), "No threats / opportunities recorded.");
+        fillBody("activity-body", activity.map(o => `<tr><td>${esc(o.title)}</td><td>${esc(o.category)}</td><td>${esc(o.status)}</td><td>${fmtDate(o.detected_at || o.created_at)}</td></tr>`).join(""), "No activity recorded.");
+        fillBody("pricing-body", pricing.map(p => `<tr><td>${esc(p.product_name || p.product_id || "—")}</td><td>${esc(p.price)} ${esc(p.currency || "")}</td><td>${esc(p.pack_size || "—")}</td><td>${fmtDate(p.observed_at)}</td></tr>`).join(""), "No pricing records.");
+        fillBody("strategy-body", threats.map(t => `<tr><td>${esc(t.title)}</td><td>${esc(t.item_type || t.type)}</td><td>${esc(t.priority)}</td><td>${esc(t.status)}</td></tr>`).join(""), "No threats / opportunities recorded.");
         document.getElementById("summary-observations").textContent = activity.length;
         document.getElementById("summary-pricing").textContent = pricing.length;
-        document.getElementById("summary-threats").textContent = threats.filter(t => t.item_type === "threat" && t.status !== "closed").length;
+        document.getElementById("summary-threats").textContent = threats.filter(t => (t.item_type || t.type) === "threat" && t.status !== "closed").length;
     } catch (e) {
         console.error(e);
-        const err = document.getElementById("profile-error");
-        err.textContent = "Could not load profile data.";
-        err.classList.remove("d-none");
+        showError("Could not load profile data.");
     }
 }
 async function deactivateCompetitor() {
-    if (!confirm("Deactivate this competitor?")) return;
-    const r = await fetch(`/api/competitive/competitors/${COMPETITOR_ID}`, { method: "DELETE" });
-    if (r.ok) location.reload(); else alert("Deactivate failed.");
+    if (!confirm("Deactivate this competitor? It will be hidden from active lists but its history will be kept.")) return;
+    // FIX: old code used DELETE - hard-deleted competitor + history.
+    // Now: soft-deactivate via PATCH. DELETE only as fallback if PATCH is not implemented.
+    let r = await fetch(`/api/competitive/competitors/${COMPETITOR_ID}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ is_active: false }),
+    });
+    if (r.status === 404 || r.status === 405) {
+        if (!confirm("Soft-deactivate is not available on the server. Permanently delete this competitor instead? This cannot be undone.")) return;
+        r = await fetch(`/api/competitive/competitors/${COMPETITOR_ID}`, { method: "DELETE" });
+    }
+    if (r.ok) location.reload(); else showError("Deactivate failed.");
 }
 document.getElementById("editForm").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const data = Object.fromEntries(new FormData(e.target).entries());
-    const r = await fetch(`/api/competitive/competitors/${COMPETITOR_ID}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
+    const btn = document.getElementById("editSaveBtn");
+    const errBox = document.getElementById("edit-error");
+    btn.disabled = true;
+    errBox.classList.add("d-none");
+    // FIX: old code sent "" for empty fields, overwriting real values with empty.
+    // Now: empty optional fields are sent as null.
+    const raw = Object.fromEntries(new FormData(e.target).entries());
+    const data = {};
+    Object.entries(raw).forEach(([k, v]) => {
+        const t = String(v || "").trim();
+        if (k === "name") data[k] = t;
+        else if (t) data[k] = t;
+        else data[k] = null;
     });
-    if (r.ok) location.reload();
-    else {
-        const err = document.getElementById("profile-error");
-        err.textContent = "Save failed. Check the fields and try again.";
-        err.classList.remove("d-none");
+    if (data.website && !/^https?:\/\//i.test(data.website)) {
+        errBox.textContent = "Website must start with https:// or http://";
+        errBox.classList.remove("d-none");
+        btn.disabled = false;
+        return;
+    }
+    try {
+        const r = await fetch(`/api/competitive/competitors/${COMPETITOR_ID}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(data),
+        });
+        if (!r.ok) {
+            const result = await r.json().catch(() => ({}));
+            let detail = result.detail || "Save failed. Check the fields and try again.";
+            if (Array.isArray(detail)) detail = detail.map(d => `${(d.loc || []).join(".")}: ${d.msg}`).join("; ");
+            throw new Error(detail);
+        }
+        location.reload();
+    } catch (err) {
+        errBox.textContent = err.message;
+        errBox.classList.remove("d-none");
+    } finally {
+        btn.disabled = false;
     }
 });
 loadProfileTabs();
