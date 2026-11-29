@@ -5,7 +5,7 @@ from datetime import datetime
 from datetime import timezone
 from datetime import timedelta
 from dotenv import load_dotenv
-load_dotenv()  # MUST BE FIRST - before settings / SMTP vars are read
+load_dotenv()
 from fastapi import FastAPI
 from fastapi import Request
 from fastapi import Depends
@@ -64,66 +64,23 @@ from app.modules.api import meta
 from app.core import billing
 from app.modules.workspaces.router import router as workspaces_router
 from app.modules.consumer_voice.enterprise import router as pulse_enterprise_router
-# FIXED: import ONLY send_weekly_pulse - do NOT import start_scheduler here (name clash + 2nd scheduler)
-# FIXED: do NOT call send_weekly_pulse() or start_scheduler() here
 from app.modules.consumer_voice.scheduled_reports import send_weekly_pulse
 from app.modules.risk_sentinel.router import router as risk_router
-# FIX 1: Register Risk models so SQLModel / init_db() knows about them
 from app.modules.risk_sentinel.models import Risk, RiskAudit  # noqa: F401
 UTC = timezone.utc
-scheduler = AsyncIOScheduler(
-    timezone=getattr(
-        settings,
-        "SCHEDULER_TIMEZONE",
-        "Africa/Nairobi"
-    )
-)
+scheduler = AsyncIOScheduler(timezone=getattr(settings, "SCHEDULER_TIMEZONE", "Africa/Nairobi"))
 APP_VERSION = "2.6.4"
-app = FastAPI(
-    title="EvidLens API",
-    version=APP_VERSION,
-    docs_url="/docs",
-    redoc_url="/redoc",
-)
-app.add_middleware(
-    SessionMiddleware,
-    secret_key=os.getenv(
-        "SECRET_KEY",
-        "evidlens-secret-key-change-2026-strong-random"
-    ),
-    same_site="lax",
-    https_only=True,
-)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        "https://app.evidlens.co.ke",
-        "https://evidlens.co.ke",
-        "https://www.evidlens.co.ke",
-        "http://localhost:3000",
-        "http://localhost:5173",
-        "http://localhost:8000",
-    ],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-app.add_middleware(
-    AuthMiddleware
-)
-async def get_current_user_optional(
-    request: Request,
-    db: Session = Depends(get_db),
-) -> Optional[AuthUser]:
+app = FastAPI(title="EvidLens API", version=APP_VERSION, docs_url="/docs", redoc_url="/redoc")
+app.add_middleware(SessionMiddleware, secret_key=os.getenv("SECRET_KEY", "evidlens-secret-key-change-2026-strong-random"), same_site="lax", https_only=True)
+app.add_middleware(CORSMiddleware, allow_origins=["https://app.evidlens.co.ke", "https://evidlens.co.ke", "https://www.evidlens.co.ke", "http://localhost:3000", "http://localhost:5173", "http://localhost:8000"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(AuthMiddleware)
+
+async def get_current_user_optional(request: Request, db: Session = Depends(get_db)) -> Optional[AuthUser]:
     user_id = request.cookies.get("user_id")
     if not user_id:
         return None
     try:
-        user = db.exec(
-            select(AuthUser).where(
-                AuthUser.id == int(user_id)
-            )
-        ).first()
+        user = db.exec(select(AuthUser).where(AuthUser.id == int(user_id))).first()
         if not user:
             return None
         if not user.is_active:
@@ -137,10 +94,8 @@ async def get_current_user_optional(
         except Exception:
             pass
         return None
-def safe_job(
-    job_func,
-    job_name: str,
-):
+
+def safe_job(job_func, job_name: str):
     try:
         print(f"[{job_name}] Running...")
         job_func()
@@ -148,6 +103,7 @@ def safe_job(
     except Exception as e:
         print(f"[{job_name}] FAILED: {e}")
         traceback.print_exc()
+
 def fix_auth_user_table():
     cols = []
     cols.append("ADD COLUMN IF NOT EXISTS phone VARCHAR")
@@ -173,35 +129,24 @@ def fix_auth_user_table():
         with engine.connect() as conn:
             for sql in cols:
                 try:
-                    conn.execute(
-                        text(
-                            f"ALTER TABLE auth_user {sql}"
-                        )
-                    )
+                    conn.execute(text(f"ALTER TABLE auth_user {sql}"))
                     conn.commit()
                 except Exception:
                     conn.rollback()
         print("✓ AUTH_USER MIGRATED")
     except Exception as e:
         print(f"AUTH_USER error: {e}")
+
 def fix_reports_table():
     enum_sqls = []
-    enum_sqls.append(
-        "ALTER TABLE reports ALTER COLUMN format TYPE VARCHAR(20) USING format::text"
-    )
-    enum_sqls.append(
-        "ALTER TABLE reports ALTER COLUMN status TYPE VARCHAR(50) USING status::text"
-    )
-    enum_sqls.append(
-        "ALTER TABLE reports ALTER COLUMN report_type TYPE VARCHAR(100) USING report_type::text"
-    )
+    enum_sqls.append("ALTER TABLE reports ALTER COLUMN format TYPE VARCHAR(20) USING format::text")
+    enum_sqls.append("ALTER TABLE reports ALTER COLUMN status TYPE VARCHAR(50) USING status::text")
+    enum_sqls.append("ALTER TABLE reports ALTER COLUMN report_type TYPE VARCHAR(100) USING report_type::text")
     try:
         with engine.connect() as conn:
             for sql in enum_sqls:
                 try:
-                    conn.execute(
-                        text(sql)
-                    )
+                    conn.execute(text(sql))
                     conn.commit()
                 except Exception:
                     conn.rollback()
@@ -229,17 +174,14 @@ def fix_reports_table():
         with engine.connect() as conn:
             for col in add_cols:
                 try:
-                    conn.execute(
-                        text(
-                            f"ALTER TABLE reports {col}"
-                        )
-                    )
+                    conn.execute(text(f"ALTER TABLE reports {col}"))
                     conn.commit()
                 except Exception:
                     conn.rollback()
         print("✓ REPORTS MIGRATED")
     except Exception as e:
         print(f"REPORTS error: {e}")
+
 def fix_company_table():
     cols = []
     cols.append("ADD COLUMN IF NOT EXISTS rating FLOAT DEFAULT 0")
@@ -251,90 +193,58 @@ def fix_company_table():
         with engine.connect() as conn:
             for sql in cols:
                 try:
-                    conn.execute(
-                        text(
-                            f"ALTER TABLE company {sql}"
-                        )
-                    )
+                    conn.execute(text(f"ALTER TABLE company {sql}"))
                     conn.commit()
                 except Exception:
                     conn.rollback()
         print("✓ COMPANY MIGRATED - rating + reviews added")
     except Exception as e:
         print(f"COMPANY error: {e}")
+
 def fix_export_opportunities_table():
     sqls = []
     sqls.append("ALTER TABLE export_opportunities ADD COLUMN IF NOT EXISTS county VARCHAR(100)")
     sqls.append("ALTER TABLE export_opportunities ADD COLUMN IF NOT EXISTS product VARCHAR(255)")
     sqls.append("ALTER TABLE export_opportunities ADD COLUMN IF NOT EXISTS description TEXT")
-    sqls.append(
-        "ALTER TABLE export_opportunities ALTER COLUMN country SET DEFAULT 'Kenya'"
-    )
-    sqls.append(
-        "ALTER TABLE export_opportunities ALTER COLUMN country DROP NOT NULL"
-    )
-    sqls.append(
-        "ALTER TABLE export_opportunities ALTER COLUMN opportunity_score SET DEFAULT 0"
-    )
-    sqls.append(
-        "ALTER TABLE export_opportunities ALTER COLUMN opportunity_score DROP NOT NULL"
-    )
-    sqls.append(
-        "UPDATE export_opportunities SET country = 'Kenya' WHERE country IS NULL"
-    )
-    sqls.append(
-        "UPDATE export_opportunities SET opportunity_score = 0 WHERE opportunity_score IS NULL"
-    )
+    sqls.append("ALTER TABLE export_opportunities ALTER COLUMN country SET DEFAULT 'Kenya'")
+    sqls.append("ALTER TABLE export_opportunities ALTER COLUMN country DROP NOT NULL")
+    sqls.append("ALTER TABLE export_opportunities ALTER COLUMN opportunity_score SET DEFAULT 0")
+    sqls.append("ALTER TABLE export_opportunities ALTER COLUMN opportunity_score DROP NOT NULL")
+    sqls.append("UPDATE export_opportunities SET country = 'Kenya' WHERE country IS NULL")
+    sqls.append("UPDATE export_opportunities SET opportunity_score = 0 WHERE opportunity_score IS NULL")
     try:
         with engine.connect() as conn:
             for sql in sqls:
                 try:
-                    conn.execute(
-                        text(sql)
-                    )
+                    conn.execute(text(sql))
                     conn.commit()
                 except Exception:
                     conn.rollback()
         print("✓ EXPORT_OPPORTUNITIES MIGRATED - country default Kenya")
     except Exception as e:
         print(f"EXPORT_OPPORTUNITIES error: {e}")
+
 def fix_audit_table():
     try:
         with engine.connect() as conn:
-            conn.execute(
-                text(
-                    """
-                    CREATE TABLE IF NOT EXISTS audit_logs (
-                        id SERIAL PRIMARY KEY,
-                        user_id INTEGER,
-                        action VARCHAR(100),
-                        report_id INTEGER,
-                        ip VARCHAR(50),
-                        user_agent TEXT,
-                        created_at TIMESTAMP DEFAULT NOW()
-                    )
-                    """
-                )
-            )
+            conn.execute(text("""CREATE TABLE IF NOT EXISTS audit_logs (id SERIAL PRIMARY KEY, user_id INTEGER, action VARCHAR(100), report_id INTEGER, ip VARCHAR(50), user_agent TEXT, created_at TIMESTAMP DEFAULT NOW())"""))
             conn.commit()
         print("✓ AUDIT_LOGS READY")
     except Exception as e:
         print(f"AUDIT error: {e}")
+
 def fix_reports_tenant():
     try:
         with engine.connect() as conn:
             try:
-                conn.execute(
-                    text(
-                        "ALTER TABLE reports ADD COLUMN IF NOT EXISTS tenant_id VARCHAR(100) DEFAULT 'public'"
-                    )
-                )
+                conn.execute(text("ALTER TABLE reports ADD COLUMN IF NOT EXISTS tenant_id VARCHAR(100) DEFAULT 'public'"))
                 conn.commit()
             except Exception:
                 conn.rollback()
         print("✓ REPORTS tenant_id READY")
     except Exception as e:
         print(f"REPORTS tenant error: {e}")
+
 def fix_usersubscription_table():
     cols = []
     cols.append("ADD COLUMN IF NOT EXISTS plan_name VARCHAR DEFAULT 'FREE'")
@@ -354,33 +264,20 @@ def fix_usersubscription_table():
         with engine.connect() as conn:
             for col in cols:
                 try:
-                    conn.execute(
-                        text(
-                            f"ALTER TABLE usersubscription {col}"
-                        )
-                    )
+                    conn.execute(text(f"ALTER TABLE usersubscription {col}"))
                     conn.commit()
                 except Exception:
                     conn.rollback()
             try:
-                conn.execute(
-                    text(
-                        "UPDATE usersubscription SET plan_name = COALESCE(NULLIF(plan_name, ''), plan_code, 'FREE') "
-                        "WHERE plan_name IS NULL OR plan_name = ''"
-                    )
-                )
-                conn.execute(
-                    text(
-                        "UPDATE usersubscription SET plan_code = COALESCE(NULLIF(plan_code, ''), plan_name, 'FREE') "
-                        "WHERE plan_code IS NULL OR plan_code = ''"
-                    )
-                )
+                conn.execute(text("UPDATE usersubscription SET plan_name = COALESCE(NULLIF(plan_name, ''), plan_code, 'FREE') WHERE plan_name IS NULL OR plan_name = ''"))
+                conn.execute(text("UPDATE usersubscription SET plan_code = COALESCE(NULLIF(plan_code, ''), plan_name, 'FREE') WHERE plan_code IS NULL OR plan_code = ''"))
                 conn.commit()
             except Exception:
                 conn.rollback()
         print("✓ USERSUBSCRIPTION MIGRATED")
     except Exception as e:
         print(f"USERSUBSCRIPTION error: {e}")
+
 def fix_live_tables():
     sqls = []
     sqls.append("ALTER TABLE price_data ADD COLUMN IF NOT EXISTS source_url TEXT")
@@ -406,96 +303,15 @@ def fix_live_tables():
         print("✓ LIVE TABLES MIGRATED")
     except Exception as e:
         print(f"LIVE TABLES error: {e}")
+
 def fix_risk_tables():
-    # FIX: Ensure Risk Sentinel tables exist even if init_db() didn't create them.
-    # Matches app/modules/risk_sentinel/models.py field names.
     try:
         with engine.connect() as conn:
-            conn.execute(text("""
-                CREATE TABLE IF NOT EXISTS risks (
-                    id SERIAL PRIMARY KEY,
-                    risk_id VARCHAR(50) UNIQUE NOT NULL,
-                    title VARCHAR(300) NOT NULL,
-                    description TEXT,
-                    risk_type VARCHAR(100) NOT NULL,
-                    category VARCHAR(100),
-                    affected_sector VARCHAR(100),
-                    geographic_exposure TEXT,
-                    country VARCHAR(100) DEFAULT 'Kenya',
-                    county VARCHAR(100),
-                    market VARCHAR(200),
-                    likelihood INTEGER DEFAULT 3,
-                    impact INTEGER DEFAULT 3,
-                    risk_score INTEGER DEFAULT 9,
-                    severity VARCHAR(20) DEFAULT 'Medium',
-                    potential_consequences TEXT,
-                    recommended_action TEXT,
-                    owner VARCHAR(200),
-                    department VARCHAR(200),
-                    status VARCHAR(50) DEFAULT 'New',
-                    mitigation_plan TEXT,
-                    mitigation_notes TEXT,
-                    identified_date VARCHAR(20),
-                    next_review_date VARCHAR(20),
-                    last_reviewed VARCHAR(50),
-                    source_name VARCHAR(300),
-                    source_url TEXT,
-                    evidence_json TEXT DEFAULT '[]',
-                    created_at TIMESTAMP DEFAULT NOW(),
-                    updated_at TIMESTAMP DEFAULT NOW(),
-                    created_by VARCHAR(200),
-                    updated_by VARCHAR(200)
-                )
-            """))
+            conn.execute(text("""CREATE TABLE IF NOT EXISTS risks (id SERIAL PRIMARY KEY, risk_id VARCHAR(50) UNIQUE NOT NULL, title VARCHAR(300) NOT NULL, description TEXT, risk_type VARCHAR(100) NOT NULL, category VARCHAR(100), affected_sector VARCHAR(100), geographic_exposure TEXT, country VARCHAR(100) DEFAULT 'Kenya', county VARCHAR(100), market VARCHAR(200), likelihood INTEGER DEFAULT 3, impact INTEGER DEFAULT 3, risk_score INTEGER DEFAULT 9, severity VARCHAR(20) DEFAULT 'Medium', potential_consequences TEXT, recommended_action TEXT, owner VARCHAR(200), department VARCHAR(200), status VARCHAR(50) DEFAULT 'New', mitigation_plan TEXT, mitigation_notes TEXT, identified_date VARCHAR(20), next_review_date VARCHAR(20), last_reviewed VARCHAR(50), source_name VARCHAR(300), source_url TEXT, evidence_json TEXT DEFAULT '[]', created_at TIMESTAMP DEFAULT NOW(), updated_at TIMESTAMP DEFAULT NOW(), created_by VARCHAR(200), updated_by VARCHAR(200))"""))
             conn.commit()
-            conn.execute(text("""
-                CREATE TABLE IF NOT EXISTS risk_audits (
-                    id SERIAL PRIMARY KEY,
-                    risk_id VARCHAR(50) NOT NULL,
-                    action VARCHAR(200),
-                    field_name VARCHAR(100),
-                    old_value TEXT,
-                    new_value TEXT,
-                    changed_by VARCHAR(200),
-                    notes TEXT,
-                    changed_at TIMESTAMP DEFAULT NOW()
-                )
-            """))
+            conn.execute(text("""CREATE TABLE IF NOT EXISTS risk_audits (id SERIAL PRIMARY KEY, risk_id VARCHAR(50) NOT NULL, action VARCHAR(200), field_name VARCHAR(100), old_value TEXT, new_value TEXT, changed_by VARCHAR(200), notes TEXT, changed_at TIMESTAMP DEFAULT NOW())"""))
             conn.commit()
-            # Backfill any columns missing if table already existed with older shape
-            risk_cols = [
-                "ADD COLUMN IF NOT EXISTS risk_id VARCHAR(50)",
-                "ADD COLUMN IF NOT EXISTS title VARCHAR(300)",
-                "ADD COLUMN IF NOT EXISTS description TEXT",
-                "ADD COLUMN IF NOT EXISTS risk_type VARCHAR(100)",
-                "ADD COLUMN IF NOT EXISTS category VARCHAR(100)",
-                "ADD COLUMN IF NOT EXISTS affected_sector VARCHAR(100)",
-                "ADD COLUMN IF NOT EXISTS geographic_exposure TEXT",
-                "ADD COLUMN IF NOT EXISTS country VARCHAR(100) DEFAULT 'Kenya'",
-                "ADD COLUMN IF NOT EXISTS county VARCHAR(100)",
-                "ADD COLUMN IF NOT EXISTS market VARCHAR(200)",
-                "ADD COLUMN IF NOT EXISTS likelihood INTEGER DEFAULT 3",
-                "ADD COLUMN IF NOT EXISTS impact INTEGER DEFAULT 3",
-                "ADD COLUMN IF NOT EXISTS risk_score INTEGER DEFAULT 9",
-                "ADD COLUMN IF NOT EXISTS severity VARCHAR(20) DEFAULT 'Medium'",
-                "ADD COLUMN IF NOT EXISTS potential_consequences TEXT",
-                "ADD COLUMN IF NOT EXISTS recommended_action TEXT",
-                "ADD COLUMN IF NOT EXISTS owner VARCHAR(200)",
-                "ADD COLUMN IF NOT EXISTS department VARCHAR(200)",
-                "ADD COLUMN IF NOT EXISTS status VARCHAR(50) DEFAULT 'New'",
-                "ADD COLUMN IF NOT EXISTS mitigation_plan TEXT",
-                "ADD COLUMN IF NOT EXISTS mitigation_notes TEXT",
-                "ADD COLUMN IF NOT EXISTS identified_date VARCHAR(20)",
-                "ADD COLUMN IF NOT EXISTS next_review_date VARCHAR(20)",
-                "ADD COLUMN IF NOT EXISTS last_reviewed VARCHAR(50)",
-                "ADD COLUMN IF NOT EXISTS source_name VARCHAR(300)",
-                "ADD COLUMN IF NOT EXISTS source_url TEXT",
-                "ADD COLUMN IF NOT EXISTS evidence_json TEXT DEFAULT '[]'",
-                "ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT NOW()",
-                "ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT NOW()",
-                "ADD COLUMN IF NOT EXISTS created_by VARCHAR(200)",
-                "ADD COLUMN IF NOT EXISTS updated_by VARCHAR(200)",
-            ]
+            risk_cols = ["ADD COLUMN IF NOT EXISTS risk_id VARCHAR(50)", "ADD COLUMN IF NOT EXISTS title VARCHAR(300)", "ADD COLUMN IF NOT EXISTS description TEXT", "ADD COLUMN IF NOT EXISTS risk_type VARCHAR(100)", "ADD COLUMN IF NOT EXISTS category VARCHAR(100)", "ADD COLUMN IF NOT EXISTS affected_sector VARCHAR(100)", "ADD COLUMN IF NOT EXISTS geographic_exposure TEXT", "ADD COLUMN IF NOT EXISTS country VARCHAR(100) DEFAULT 'Kenya'", "ADD COLUMN IF NOT EXISTS county VARCHAR(100)", "ADD COLUMN IF NOT EXISTS market VARCHAR(200)", "ADD COLUMN IF NOT EXISTS likelihood INTEGER DEFAULT 3", "ADD COLUMN IF NOT EXISTS impact INTEGER DEFAULT 3", "ADD COLUMN IF NOT EXISTS risk_score INTEGER DEFAULT 9", "ADD COLUMN IF NOT EXISTS severity VARCHAR(20) DEFAULT 'Medium'", "ADD COLUMN IF NOT EXISTS potential_consequences TEXT", "ADD COLUMN IF NOT EXISTS recommended_action TEXT", "ADD COLUMN IF NOT EXISTS owner VARCHAR(200)", "ADD COLUMN IF NOT EXISTS department VARCHAR(200)", "ADD COLUMN IF NOT EXISTS status VARCHAR(50) DEFAULT 'New'", "ADD COLUMN IF NOT EXISTS mitigation_plan TEXT", "ADD COLUMN IF NOT EXISTS mitigation_notes TEXT", "ADD COLUMN IF NOT EXISTS identified_date VARCHAR(20)", "ADD COLUMN IF NOT EXISTS next_review_date VARCHAR(20)", "ADD COLUMN IF NOT EXISTS last_reviewed VARCHAR(50)", "ADD COLUMN IF NOT EXISTS source_name VARCHAR(300)", "ADD COLUMN IF NOT EXISTS source_url TEXT", "ADD COLUMN IF NOT EXISTS evidence_json TEXT DEFAULT '[]'", "ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT NOW()", "ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT NOW()", "ADD COLUMN IF NOT EXISTS created_by VARCHAR(200)", "ADD COLUMN IF NOT EXISTS updated_by VARCHAR(200)"]
             for col in risk_cols:
                 try:
                     conn.execute(text(f"ALTER TABLE risks {col}"))
@@ -505,16 +321,11 @@ def fix_risk_tables():
         print("✓ RISK TABLES READY")
     except Exception as e:
         print(f"RISK TABLES error: {e}")
+
 def fix_workspace_fks():
     try:
         with engine.connect() as conn:
-            all_rows = conn.execute(text(
-                "SELECT conname, conrelid::regclass::text AS tbl, a.attname AS col, confrelid::regclass::text AS ref_tbl "
-                "FROM pg_constraint c "
-                "JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey) "
-                "WHERE c.contype = 'f' "
-                "AND conrelid::regclass::text ILIKE '%workspace%'"
-            )).fetchall()
+            all_rows = conn.execute(text("SELECT conname, conrelid::regclass::text AS tbl, a.attname AS col, confrelid::regclass::text AS ref_tbl FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey) WHERE c.contype = 'f' AND conrelid::regclass::text ILIKE '%workspace%'")).fetchall()
             for conname, tbl, col, ref_tbl in all_rows:
                 print(f"Workspace FK found: {tbl}.{conname} ({col}) -> {ref_tbl}")
             rows = [r for r in all_rows if r[3] == "user"]
@@ -539,220 +350,31 @@ def fix_workspace_fks():
                 print("✓ WORKSPACE FKs: no workspace FKs found at all - table may not exist yet")
     except Exception as e:
         print(f"WORKSPACE FK error: {e}")
+
 def force_create_tables():
     tables = []
-    tables.append(
-        """
-        CREATE TABLE IF NOT EXISTS company (
-            id SERIAL PRIMARY KEY,
-            name VARCHAR,
-            sector VARCHAR,
-            county VARCHAR,
-            description TEXT,
-            rating FLOAT DEFAULT 0,
-            reviews INTEGER DEFAULT 0,
-            lat FLOAT DEFAULT 0,
-            lng FLOAT DEFAULT 0,
-            created_at TIMESTAMP DEFAULT NOW()
-        )
-        """
-    )
-    tables.append(
-        """
-        CREATE TABLE IF NOT EXISTS market_metrics (
-            id SERIAL PRIMARY KEY,
-            product VARCHAR,
-            county VARCHAR,
-            subcounty VARCHAR,
-            sector VARCHAR,
-            company_name VARCHAR,
-            avg_price_kes FLOAT,
-            demand_score FLOAT,
-            source TEXT,
-            source_url TEXT,
-            source_name TEXT,
-            created_at TIMESTAMP DEFAULT NOW(),
-            timestamp TIMESTAMP DEFAULT NOW(),
-            user_id INTEGER
-        )
-        """
-    )
-    tables.append(
-        """
-        CREATE TABLE IF NOT EXISTS price_data (
-            id SERIAL PRIMARY KEY,
-            product_name VARCHAR,
-            county VARCHAR,
-            sector VARCHAR,
-            price FLOAT,
-            tenant_id VARCHAR,
-            source TEXT,
-            source_url TEXT,
-            source_name TEXT,
-            timestamp TIMESTAMP DEFAULT NOW(),
-            created_at TIMESTAMP DEFAULT NOW()
-        )
-        """
-    )
-    tables.append(
-        """
-        CREATE TABLE IF NOT EXISTS news_articles (
-            id SERIAL PRIMARY KEY,
-            title VARCHAR,
-            summary TEXT,
-            content TEXT,
-            source VARCHAR,
-            category VARCHAR,
-            url VARCHAR,
-            county VARCHAR,
-            published_at TIMESTAMP DEFAULT NOW(),
-            created_at TIMESTAMP DEFAULT NOW()
-        )
-        """
-    )
-    tables.append(
-        """
-        CREATE TABLE IF NOT EXISTS social_mentions (
-            id SERIAL PRIMARY KEY,
-            platform VARCHAR,
-            content TEXT,
-            author VARCHAR,
-            url VARCHAR,
-            sentiment VARCHAR,
-            county VARCHAR,
-            sector VARCHAR,
-            created_at TIMESTAMP DEFAULT NOW()
-        )
-        """
-    )
-    tables.append(
-        """
-        CREATE TABLE IF NOT EXISTS reports (
-            id SERIAL PRIMARY KEY,
-            user_id INTEGER,
-            title VARCHAR(500),
-            report_type VARCHAR(100),
-            format VARCHAR(20),
-            file_type VARCHAR(20) DEFAULT 'pdf',
-            status VARCHAR(50),
-            query TEXT,
-            sector VARCHAR,
-            country VARCHAR,
-            county VARCHAR,
-            sub_county VARCHAR,
-            ward VARCHAR,
-            town VARCHAR,
-            file_path VARCHAR,
-            file_size_kb INTEGER,
-            download_count INTEGER DEFAULT 0,
-            is_branded BOOLEAN DEFAULT FALSE,
-            kra_compliant BOOLEAN DEFAULT TRUE,
-            report_metadata JSON,
-            payment_id INTEGER,
-            is_auto_weekly BOOLEAN DEFAULT FALSE,
-            expires_at TIMESTAMP,
-            error_message TEXT,
-            data JSON,
-            tenant_id VARCHAR(100) DEFAULT 'public',
-            created_at TIMESTAMP DEFAULT NOW()
-        )
-        """
-    )
-    tables.append(
-        """
-        CREATE TABLE IF NOT EXISTS knowledge_chunks (
-            id SERIAL PRIMARY KEY,
-            sector VARCHAR,
-            county VARCHAR,
-            chunk_text TEXT,
-            chunk_type VARCHAR,
-            source VARCHAR,
-            embedding JSON,
-            chunk_metadata JSON,
-            created_at TIMESTAMP DEFAULT NOW()
-        )
-        """
-    )
-    tables.append(
-        """
-        CREATE TABLE IF NOT EXISTS audit_logs (
-            id SERIAL PRIMARY KEY,
-            user_id INTEGER,
-            action VARCHAR(100),
-            report_id INTEGER,
-            ip VARCHAR(50),
-            user_agent TEXT,
-            created_at TIMESTAMP DEFAULT NOW()
-        )
-        """
-    )
-    # FIX: Risk tables also ensured here as a second safety net
-    tables.append(
-        """
-        CREATE TABLE IF NOT EXISTS risks (
-            id SERIAL PRIMARY KEY,
-            risk_id VARCHAR(50) UNIQUE NOT NULL,
-            title VARCHAR(300) NOT NULL,
-            description TEXT,
-            risk_type VARCHAR(100) NOT NULL,
-            category VARCHAR(100),
-            affected_sector VARCHAR(100),
-            geographic_exposure TEXT,
-            country VARCHAR(100) DEFAULT 'Kenya',
-            county VARCHAR(100),
-            market VARCHAR(200),
-            likelihood INTEGER DEFAULT 3,
-            impact INTEGER DEFAULT 3,
-            risk_score INTEGER DEFAULT 9,
-            severity VARCHAR(20) DEFAULT 'Medium',
-            potential_consequences TEXT,
-            recommended_action TEXT,
-            owner VARCHAR(200),
-            department VARCHAR(200),
-            status VARCHAR(50) DEFAULT 'New',
-            mitigation_plan TEXT,
-            mitigation_notes TEXT,
-            identified_date VARCHAR(20),
-            next_review_date VARCHAR(20),
-            last_reviewed VARCHAR(50),
-            source_name VARCHAR(300),
-            source_url TEXT,
-            evidence_json TEXT DEFAULT '[]',
-            created_at TIMESTAMP DEFAULT NOW(),
-            updated_at TIMESTAMP DEFAULT NOW(),
-            created_by VARCHAR(200),
-            updated_by VARCHAR(200)
-        )
-        """
-    )
-    tables.append(
-        """
-        CREATE TABLE IF NOT EXISTS risk_audits (
-            id SERIAL PRIMARY KEY,
-            risk_id VARCHAR(50) NOT NULL,
-            action VARCHAR(200),
-            field_name VARCHAR(100),
-            old_value TEXT,
-            new_value TEXT,
-            changed_by VARCHAR(200),
-            notes TEXT,
-            changed_at TIMESTAMP DEFAULT NOW()
-        )
-        """
-    )
+    tables.append("""CREATE TABLE IF NOT EXISTS company (id SERIAL PRIMARY KEY, name VARCHAR, sector VARCHAR, county VARCHAR, description TEXT, rating FLOAT DEFAULT 0, reviews INTEGER DEFAULT 0, lat FLOAT DEFAULT 0, lng FLOAT DEFAULT 0, created_at TIMESTAMP DEFAULT NOW())""")
+    tables.append("""CREATE TABLE IF NOT EXISTS market_metrics (id SERIAL PRIMARY KEY, product VARCHAR, county VARCHAR, subcounty VARCHAR, sector VARCHAR, company_name VARCHAR, avg_price_kes FLOAT, demand_score FLOAT, source TEXT, source_url TEXT, source_name TEXT, created_at TIMESTAMP DEFAULT NOW(), timestamp TIMESTAMP DEFAULT NOW(), user_id INTEGER)""")
+    tables.append("""CREATE TABLE IF NOT EXISTS price_data (id SERIAL PRIMARY KEY, product_name VARCHAR, county VARCHAR, sector VARCHAR, price FLOAT, tenant_id VARCHAR, source TEXT, source_url TEXT, source_name TEXT, timestamp TIMESTAMP DEFAULT NOW(), created_at TIMESTAMP DEFAULT NOW())""")
+    tables.append("""CREATE TABLE IF NOT EXISTS news_articles (id SERIAL PRIMARY KEY, title VARCHAR, summary TEXT, content TEXT, source VARCHAR, category VARCHAR, url VARCHAR, county VARCHAR, published_at TIMESTAMP DEFAULT NOW(), created_at TIMESTAMP DEFAULT NOW())""")
+    tables.append("""CREATE TABLE IF NOT EXISTS social_mentions (id SERIAL PRIMARY KEY, platform VARCHAR, content TEXT, author VARCHAR, url VARCHAR, sentiment VARCHAR, county VARCHAR, sector VARCHAR, created_at TIMESTAMP DEFAULT NOW())""")
+    tables.append("""CREATE TABLE IF NOT EXISTS reports (id SERIAL PRIMARY KEY, user_id INTEGER, title VARCHAR(500), report_type VARCHAR(100), format VARCHAR(20), file_type VARCHAR(20) DEFAULT 'pdf', status VARCHAR(50), query TEXT, sector VARCHAR, country VARCHAR, county VARCHAR, sub_county VARCHAR, ward VARCHAR, town VARCHAR, file_path VARCHAR, file_size_kb INTEGER, download_count INTEGER DEFAULT 0, is_branded BOOLEAN DEFAULT FALSE, kra_compliant BOOLEAN DEFAULT TRUE, report_metadata JSON, payment_id INTEGER, is_auto_weekly BOOLEAN DEFAULT FALSE, expires_at TIMESTAMP, error_message TEXT, data JSON, tenant_id VARCHAR(100) DEFAULT 'public', created_at TIMESTAMP DEFAULT NOW())""")
+    tables.append("""CREATE TABLE IF NOT EXISTS knowledge_chunks (id SERIAL PRIMARY KEY, sector VARCHAR, county VARCHAR, chunk_text TEXT, chunk_type VARCHAR, source VARCHAR, embedding JSON, chunk_metadata JSON, created_at TIMESTAMP DEFAULT NOW())""")
+    tables.append("""CREATE TABLE IF NOT EXISTS audit_logs (id SERIAL PRIMARY KEY, user_id INTEGER, action VARCHAR(100), report_id INTEGER, ip VARCHAR(50), user_agent TEXT, created_at TIMESTAMP DEFAULT NOW())""")
+    tables.append("""CREATE TABLE IF NOT EXISTS risks (id SERIAL PRIMARY KEY, risk_id VARCHAR(50) UNIQUE NOT NULL, title VARCHAR(300) NOT NULL, description TEXT, risk_type VARCHAR(100) NOT NULL, category VARCHAR(100), affected_sector VARCHAR(100), geographic_exposure TEXT, country VARCHAR(100) DEFAULT 'Kenya', county VARCHAR(100), market VARCHAR(200), likelihood INTEGER DEFAULT 3, impact INTEGER DEFAULT 3, risk_score INTEGER DEFAULT 9, severity VARCHAR(20) DEFAULT 'Medium', potential_consequences TEXT, recommended_action TEXT, owner VARCHAR(200), department VARCHAR(200), status VARCHAR(50) DEFAULT 'New', mitigation_plan TEXT, mitigation_notes TEXT, identified_date VARCHAR(20), next_review_date VARCHAR(20), last_reviewed VARCHAR(50), source_name VARCHAR(300), source_url TEXT, evidence_json TEXT DEFAULT '[]', created_at TIMESTAMP DEFAULT NOW(), updated_at TIMESTAMP DEFAULT NOW(), created_by VARCHAR(200), updated_by VARCHAR(200))""")
+    tables.append("""CREATE TABLE IF NOT EXISTS risk_audits (id SERIAL PRIMARY KEY, risk_id VARCHAR(50) NOT NULL, action VARCHAR(200), field_name VARCHAR(100), old_value TEXT, new_value TEXT, changed_by VARCHAR(200), notes TEXT, changed_at TIMESTAMP DEFAULT NOW())""")
     try:
         with engine.connect() as conn:
             for sql in tables:
                 try:
-                    conn.execute(
-                        text(sql)
-                    )
+                    conn.execute(text(sql))
                 except Exception as e:
                     print(f"Table skip: {e}")
             conn.commit()
         print("✓ TABLES ENSURED")
     except Exception as e:
         print(f"Force create failed: {e}")
+
 @app.on_event("startup")
 def on_startup():
     try:
@@ -809,70 +431,16 @@ def on_startup():
         from app.modules.cron.jobs import scrape_kpin_prices
         from app.modules.cron.jobs import fetch_real_news
         from app.modules.cron.jobs import fetch_real_tweets
-        scheduler.add_job(
-            lambda: safe_job(
-                scrape_kpin_prices,
-                "KPIN"
-            ),
-            CronTrigger(
-                hour=getattr(
-                    settings,
-                    "KPIN_SCRAPE_HOUR",
-                    3
-                ),
-                minute=0
-            ),
-            id="kpin_scrape",
-            replace_existing=True,
-        )
-        scheduler.add_job(
-            lambda: safe_job(
-                fetch_real_news,
-                "NEWS"
-            ),
-            CronTrigger(
-                hour=getattr(
-                    settings,
-                    "NEWS_SCRAPE_HOUR",
-                    4
-                ),
-                minute=0
-            ),
-            id="news_scrape",
-            replace_existing=True,
-        )
-        scheduler.add_job(
-            lambda: safe_job(
-                fetch_real_tweets,
-                "TWEETS"
-            ),
-            CronTrigger(
-                hour=getattr(
-                    settings,
-                    "TWEETS_SCRAPE_HOUR",
-                    5
-                ),
-                minute=0
-            ),
-            id="tweets_scrape",
-            replace_existing=True,
-        )
-        # --- FIXED: Weekly Pulse - Monday 8am Africa/Nairobi - ONE scheduler only ---
-        # Uses your existing AsyncIOScheduler, NOT a 2nd BackgroundScheduler
-        scheduler.add_job(
-            lambda: safe_job(
-                send_weekly_pulse,
-                "WEEKLY_PULSE"
-            ),
-            CronTrigger(day_of_week="mon", hour=8, minute=0),
-            id="weekly_pulse",
-            replace_existing=True,
-        )
+        scheduler.add_job(lambda: safe_job(scrape_kpin_prices, "KPIN"), CronTrigger(hour=getattr(settings, "KPIN_SCRAPE_HOUR", 3), minute=0), id="kpin_scrape", replace_existing=True)
+        scheduler.add_job(lambda: safe_job(fetch_real_news, "NEWS"), CronTrigger(hour=getattr(settings, "NEWS_SCRAPE_HOUR", 4), minute=0), id="news_scrape", replace_existing=True)
+        scheduler.add_job(lambda: safe_job(fetch_real_tweets, "TWEETS"), CronTrigger(hour=getattr(settings, "TWEETS_SCRAPE_HOUR", 5), minute=0), id="tweets_scrape", replace_existing=True)
+        scheduler.add_job(lambda: safe_job(send_weekly_pulse, "WEEKLY_PULSE"), CronTrigger(day_of_week="mon", hour=8, minute=0), id="weekly_pulse", replace_existing=True)
         print("Weekly Pulse scheduler started - Monday 8am Africa/Nairobi")
         scheduler.start()
         print("✓ Scheduler ON - PRODUCTION ONLY, NO SEED")
     except Exception as e:
         print(f"Scheduler skip: {e}")
+
 @app.on_event("shutdown")
 def shutdown_event():
     try:
@@ -884,16 +452,9 @@ def shutdown_event():
         shutdown_scheduler()
     except Exception:
         pass
-app.mount(
-    "/static",
-    StaticFiles(directory="app/static"),
-    name="static"
-)
-templates = Jinja2Templates(
-    directory="app/templates",
-    auto_reload=True
-)
-# FIX 2: risk_router FIRST - before pages_router, otherwise pages.py steals /market/risk
+
+app.mount("/static", StaticFiles(directory="app/static"), name="static")
+templates = Jinja2Templates(directory="app/templates", auto_reload=True)
 app.include_router(risk_router)
 app.include_router(workspaces_router)
 app.include_router(analysis_router)
@@ -921,236 +482,205 @@ app.include_router(billing.router)
 app.include_router(data.router)
 app.include_router(meta.router)
 app.include_router(pulse_enterprise_router)
-# NOTE: risk_router REMOVED from here - it is now first, above. Do not re-add it here.
+
+# ============================================================
+# COMPETITIVE ENGINE PAGES - NEW
+# Explicit routes for the 16 existing templates.
+# Must be AFTER pages_router include, so pages_router does not steal them,
+# and BEFORE /{catch-all} style routes if any are added later.
+# Each template calls /api/competitive/* - the honest backend.
+# ============================================================
+
+def _competitive_page(request: Request, template_name: str, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
+    if current_user is None:
+        return RedirectResponse(url="/login", status_code=302)
+    return templates.TemplateResponse(template_name, {"request": request, "current_user": current_user})
+
+@app.get("/competitive", response_class=HTMLResponse)
+def competitive_home(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
+    return _competitive_page(request, "Competitive_dashboard.html", current_user)
+
+@app.get("/competitive/dashboard", response_class=HTMLResponse)
+def competitive_dashboard(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
+    return _competitive_page(request, "Competitive_dashboard.html", current_user)
+
+@app.get("/competitive/competitors", response_class=HTMLResponse)
+def competitive_competitors(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
+    return _competitive_page(request, "Competitors.html", current_user)
+
+@app.get("/competitive/competitors/{competitor_id}", response_class=HTMLResponse)
+def competitive_profile(request: Request, competitor_id: int, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
+    if current_user is None:
+        return RedirectResponse(url="/login", status_code=302)
+    return templates.TemplateResponse("Competitor_profile.html", {"request": request, "current_user": current_user, "competitor_id": competitor_id})
+
+@app.get("/competitive/discover", response_class=HTMLResponse)
+def competitive_discover(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
+    return _competitive_page(request, "Competitor_discovery.html", current_user)
+
+@app.get("/competitive/monitoring", response_class=HTMLResponse)
+def competitive_monitoring(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
+    return _competitive_page(request, "Competitive_monitoring.html", current_user)
+
+@app.get("/competitive/alerts", response_class=HTMLResponse)
+def competitive_alerts(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
+    return _competitive_page(request, "Competitive_Alerts.html", current_user)
+
+@app.get("/competitive/market-position", response_class=HTMLResponse)
+def competitive_market_position(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
+    return _competitive_page(request, "Market_position.html", current_user)
+
+@app.get("/competitive/pricing", response_class=HTMLResponse)
+def competitive_pricing(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
+    return _competitive_page(request, "Pricing_Intelligence.html", current_user)
+
+@app.get("/competitive/products", response_class=HTMLResponse)
+def competitive_products(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
+    return _competitive_page(request, "Product_Intelligence.html", current_user)
+
+@app.get("/competitive/customer", response_class=HTMLResponse)
+def competitive_customer(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
+    return _competitive_page(request, "Customer_Intelligence.html", current_user)
+
+@app.get("/competitive/strategy", response_class=HTMLResponse)
+def competitive_strategy(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
+    return _competitive_page(request, "Strategic_Analysis.html", current_user)
+
+@app.get("/competitive/threats", response_class=HTMLResponse)
+def competitive_threats(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
+    return _competitive_page(request, "Threats_opportunities.html", current_user)
+
+@app.get("/competitive/reports", response_class=HTMLResponse)
+def competitive_reports(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
+    return _competitive_page(request, "Competitive_reports.html", current_user)
+
+@app.get("/competitive/library", response_class=HTMLResponse)
+def competitive_library(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
+    return _competitive_page(request, "Intelligence_Library.html", current_user)
+
+@app.get("/competitive/settings", response_class=HTMLResponse)
+def competitive_settings(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
+    return _competitive_page(request, "Competitive_settings.html", current_user)
+
 @app.get("/privacy", response_class=HTMLResponse)
 def privacy_page(request: Request):
-    return templates.TemplateResponse(
-        "privacy.html",
-        {
-            "request": request
-        }
-    )
+    return templates.TemplateResponse("privacy.html", {"request": request})
+
 @app.get("/terms", response_class=HTMLResponse)
 def terms_page(request: Request):
-    return templates.TemplateResponse(
-        "terms.html",
-        {
-            "request": request
-        }
-    )
+    return templates.TemplateResponse("terms.html", {"request": request})
+
 @app.get("/dpa", response_class=HTMLResponse)
 def dpa_page(request: Request):
-    return templates.TemplateResponse(
-        "dpa.html",
-        {
-            "request": request
-        }
-    )
+    return templates.TemplateResponse("dpa.html", {"request": request})
+
 @app.get("/about", response_class=HTMLResponse)
 def about_page(request: Request):
-    return templates.TemplateResponse(
-        "about.html",
-        {
-            "request": request
-        }
-    )
+    return templates.TemplateResponse("about.html", {"request": request})
+
 @app.get("/signup", response_class=HTMLResponse)
-def signup_page(
-    request: Request,
-    current_user: Optional[AuthUser] = Depends(get_current_user_optional)
-):
+def signup_page(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
     if current_user is not None:
-        return RedirectResponse(
-            url="/",
-            status_code=302
-        )
-    return templates.TemplateResponse(
-        "signup.html",
-        {
-            "request": request
-        }
-    )
+        return RedirectResponse(url="/", status_code=302)
+    return templates.TemplateResponse("signup.html", {"request": request})
+
 @app.get("/register", response_class=HTMLResponse)
-def register_page(
-    request: Request,
-    current_user: Optional[AuthUser] = Depends(get_current_user_optional)
-):
+def register_page(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
     if current_user is not None:
-        return RedirectResponse(
-            url="/",
-            status_code=302
-        )
-    return templates.TemplateResponse(
-        "signup.html",
-        {
-            "request": request
-        }
-    )
+        return RedirectResponse(url="/", status_code=302)
+    return templates.TemplateResponse("signup.html", {"request": request})
+
 @app.get("/login", response_class=HTMLResponse)
-def login_page(
-    request: Request,
-    current_user: Optional[AuthUser] = Depends(get_current_user_optional)
-):
+def login_page(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
     if current_user is not None:
-        return RedirectResponse(
-            url="/",
-            status_code=302
-        )
-    return templates.TemplateResponse(
-        "login.html",
-        {
-            "request": request
-        }
-    )
+        return RedirectResponse(url="/", status_code=302)
+    return templates.TemplateResponse("login.html", {"request": request})
+
 @app.get("/signin", response_class=HTMLResponse)
-def signin_page(
-    request: Request,
-    current_user: Optional[AuthUser] = Depends(get_current_user_optional)
-):
+def signin_page(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
     if current_user is not None:
-        return RedirectResponse(
-            url="/",
-            status_code=302
-        )
-    return templates.TemplateResponse(
-        "login.html",
-        {
-            "request": request
-        }
-    )
+        return RedirectResponse(url="/", status_code=302)
+    return templates.TemplateResponse("login.html", {"request": request})
+
 @app.get("/forgot-password", response_class=HTMLResponse)
 def forgot_password_page(request: Request):
-    return templates.TemplateResponse(
-        "forgot.html",
-        {
-            "request": request
-        }
-    )
+    return templates.TemplateResponse("forgot.html", {"request": request})
+
 @app.get("/forgot", response_class=HTMLResponse)
 def forgot_alias_page(request: Request):
-    return templates.TemplateResponse(
-        "forgot.html",
-        {
-            "request": request
-        }
-    )
+    return templates.TemplateResponse("forgot.html", {"request": request})
+
 @app.get("/auth/login", response_class=HTMLResponse)
 def auth_login_alias(request: Request):
     return RedirectResponse(url="/login", status_code=302)
+
 @app.get("/auth/signin", response_class=HTMLResponse)
 def auth_signin_alias(request: Request):
     return RedirectResponse(url="/login", status_code=302)
+
 @app.get("/auth/register", response_class=HTMLResponse)
 def auth_register_alias(request: Request):
     return RedirectResponse(url="/signup", status_code=302)
+
 @app.get("/auth/signup", response_class=HTMLResponse)
 def auth_signup_alias(request: Request):
     return RedirectResponse(url="/signup", status_code=302)
+
 @app.get("/auth/create-account", response_class=HTMLResponse)
 def auth_create_account_alias(request: Request):
     return RedirectResponse(url="/signup", status_code=302)
+
 @app.get("/auth/forgot-password", response_class=HTMLResponse)
 def auth_forgot_alias(request: Request):
     return RedirectResponse(url="/forgot-password", status_code=302)
+
 @app.get("/auth/forgot", response_class=HTMLResponse)
 def auth_forgot_short_alias(request: Request):
     return RedirectResponse(url="/forgot-password", status_code=302)
+
 @app.get("/auth/reset-password", response_class=HTMLResponse)
 def auth_reset_alias(request: Request):
     return RedirectResponse(url="/forgot-password", status_code=302)
+
 @app.get("/pricing", response_class=HTMLResponse)
 def pricing_page(request: Request):
-    return templates.TemplateResponse(
-        "pricing.html",
-        {
-            "request": request
-        }
-    )
+    return templates.TemplateResponse("pricing.html", {"request": request})
+
 @app.get("/pricing-data")
 def pricing_data_alias():
-    return {
-        "plans": [
-            {"code": "FREE", "name": "Free", "monthly": 0, "annual": 0, "analyses": 5, "reports": 1, "seats": 1, "engines": 6},
-            {"code": "BASIC", "name": "Starter", "monthly": 500, "annual": 5000, "analyses": 10, "reports": 5, "seats": 1, "engines": 8},
-            {"code": "PROFESSIONAL", "name": "Pro", "monthly": 1500, "annual": 15000, "analyses": 100, "reports": 30, "seats": 1, "engines": 11},
-            {"code": "ENTERPRISE", "name": "Enterprise", "monthly": 5000, "annual": 50000, "analyses": -1, "reports": -1, "seats": 5, "engines": 12},
-        ]
-    }
+    return {"plans": [{"code": "FREE", "name": "Free", "monthly": 0, "annual": 0, "analyses": 5, "reports": 1, "seats": 1, "engines": 6}, {"code": "BASIC", "name": "Starter", "monthly": 500, "annual": 5000, "analyses": 10, "reports": 5, "seats": 1, "engines": 8}, {"code": "PROFESSIONAL", "name": "Pro", "monthly": 1500, "annual": 15000, "analyses": 100, "reports": 30, "seats": 1, "engines": 11}, {"code": "ENTERPRISE", "name": "Enterprise", "monthly": 5000, "annual": 50000, "analyses": -1, "reports": -1, "seats": 5, "engines": 12}]}
+
 @app.get("/welcome", response_class=HTMLResponse)
-def welcome_page(
-    request: Request,
-    current_user: Optional[AuthUser] = Depends(get_current_user_optional)
-):
+def welcome_page(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
     if current_user is not None:
-        return RedirectResponse(
-            url="/",
-            status_code=302
-        )
-    return templates.TemplateResponse(
-        "landing.html",
-        {
-            "request": request
-        }
-    )
+        return RedirectResponse(url="/", status_code=302)
+    return templates.TemplateResponse("landing.html", {"request": request})
+
 @app.get("/dashboard", response_class=HTMLResponse)
-def dashboard_alias(
-    request: Request,
-    current_user: Optional[AuthUser] = Depends(get_current_user_optional)
-):
+def dashboard_alias(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
     if current_user is None:
-        return RedirectResponse(
-            url="/login",
-            status_code=302
-        )
-    return RedirectResponse(
-        url="/",
-        status_code=302
-    )
+        return RedirectResponse(url="/login", status_code=302)
+    return RedirectResponse(url="/", status_code=302)
+
 @app.get("/", response_class=HTMLResponse)
-def root(
-    request: Request,
-    current_user: Optional[AuthUser] = Depends(get_current_user_optional),
-    db: Session = Depends(get_db),
-):
+def root(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     if current_user is None:
-        return RedirectResponse(
-            url="/login",
-            status_code=302
-        )
+        return RedirectResponse(url="/login", status_code=302)
     cutoff = datetime.now(UTC).replace(tzinfo=None) - timedelta(hours=48)
     real_count = 0
     try:
         source_col = getattr(MarketMetric, "source", None)
         if source_col is not None:
-            real_count = db.exec(
-                select(func.count()).select_from(MarketMetric).where(
-                    MarketMetric.created_at >= cutoff,
-                    MarketMetric.product.is_not(None),
-                    MarketMetric.product != "",
-                    func.coalesce(source_col, "").not_ilike("%seed%"),
-                    func.coalesce(source_col, "").not_ilike("%fake%"),
-                    func.coalesce(source_col, "").not_ilike("%demo%")
-                )
-            ).first() or 0
+            real_count = db.exec(select(func.count()).select_from(MarketMetric).where(MarketMetric.created_at >= cutoff, MarketMetric.product.is_not(None), MarketMetric.product != "", func.coalesce(source_col, "").not_ilike("%seed%"), func.coalesce(source_col, "").not_ilike("%fake%"), func.coalesce(source_col, "").not_ilike("%demo%"))).first() or 0
         else:
-            real_count = db.exec(
-                select(func.count()).select_from(MarketMetric).where(
-                    MarketMetric.created_at >= cutoff,
-                    MarketMetric.product.is_not(None),
-                    MarketMetric.product != ""
-                )
-            ).first() or 0
+            real_count = db.exec(select(func.count()).select_from(MarketMetric).where(MarketMetric.created_at >= cutoff, MarketMetric.product.is_not(None), MarketMetric.product != "")).first() or 0
     except Exception:
         try:
             db.rollback()
         except Exception:
             pass
         try:
-            real_count = db.exec(
-                select(func.count()).select_from(MarketMetric).where(
-                    MarketMetric.created_at >= cutoff
-                )
-            ).first() or 0
+            real_count = db.exec(select(func.count()).select_from(MarketMetric).where(MarketMetric.created_at >= cutoff)).first() or 0
         except Exception:
             try:
                 db.rollback()
@@ -1175,6 +705,7 @@ def root(
     API["search"] = "/analysis/search"
     API["logout"] = "/auth/logout"
     API["login"] = "/login"
+
     def safe_count(stmt):
         try:
             result = db.exec(stmt).first()
@@ -1189,236 +720,81 @@ def root(
             except Exception:
                 pass
             return 0
+
+    # FIX: Competitive Engine count - single source of truth.
+    # Was: max() of 5 different Competitor tables (core, pricing, competitive Company, KenyaLens, Company).
+    # That mixed different products, so home said "3" while Competitive said "0 evidence".
+    # Now: count ONLY competitive_engine.models.Competitor (active), via its own SQLAlchemy engine.
+    competitor_count = 0
+    try:
+        from app.modules.competitive_engine.database import get_db as _comp_get_db
+        _comp_db = next(_comp_get_db())
+        try:
+            from app.modules.competitive_engine import models as _comp_models
+            from sqlalchemy import select as _sa_select, func as _sa_func
+            competitor_count = _comp_db.scalar(_sa_select(_sa_func.count(_comp_models.Competitor.id)).where(_comp_models.Competitor.is_active.is_(True))) or 0
+        finally:
+            try:
+                _comp_db.close()
+            except Exception:
+                pass
+    except Exception:
+        # Fallback: old core table, so home page never crashes if competitive DB is down
+        competitor_count = safe_count(select(func.count()).select_from(Competitor))
+
     from app.modules.pricing_engine.models import ProductPrice
-    from app.modules.pricing_engine.models import Competitor as PriceCompetitor
-    from app.modules.competitive_engine.models import Company as CompCompany
-    from app.core.models import KenyaLensBusiness
-    c1 = safe_count(
-        select(func.count()).select_from(Competitor)
-    )
-    c2 = safe_count(
-        select(func.count()).select_from(PriceCompetitor)
-    )
-    c3 = safe_count(
-        select(func.count()).select_from(CompCompany)
-    )
-    c4 = safe_count(
-        select(func.count()).select_from(KenyaLensBusiness)
-    )
-    c5 = safe_count(
-        select(func.count()).select_from(Company)
-    )
-    competitor_count = max(c1, c2, c3, c4, c5)
-    p1 = safe_count(
-        select(func.count()).select_from(PriceData)
-    )
-    p2 = safe_count(
-        select(func.count()).select_from(ProductPrice)
-    )
-    p3 = safe_count(
-        select(func.count()).select_from(MarketMetric)
-    )
+    p1 = safe_count(select(func.count()).select_from(PriceData))
+    p2 = safe_count(select(func.count()).select_from(ProductPrice))
+    p3 = safe_count(select(func.count()).select_from(MarketMetric))
     price_count = max(p1, p2, p3)
-    business_count = safe_count(
-        select(func.count()).select_from(Company)
-    )
-    metric_count = safe_count(
-        select(func.count()).select_from(MarketMetric)
-    )
-    news_count = safe_count(
-        select(func.count()).select_from(NewsArticle)
-    )
-    # FIX 3: Risk Sentinel card should count real risks, not news
-    risk_count = safe_count(
-        select(func.count()).select_from(Risk)
-    )
-    social_count = safe_count(
-        select(func.count()).select_from(SocialMention)
-    )
-    report_count = safe_count(
-        select(func.count()).select_from(Report)
-    )
-    knowledge_count = safe_count(
-        select(func.count()).select_from(KnowledgeChunk)
-    )
-    export_count = safe_count(
-        select(func.count()).select_from(ExportOpportunity)
-    )
-    county_count = safe_count(
-        select(func.count(func.distinct(MarketMetric.county)))
-    )
+    business_count = safe_count(select(func.count()).select_from(Company))
+    metric_count = safe_count(select(func.count()).select_from(MarketMetric))
+    news_count = safe_count(select(func.count()).select_from(NewsArticle))
+    risk_count = safe_count(select(func.count()).select_from(Risk))
+    social_count = safe_count(select(func.count()).select_from(SocialMention))
+    report_count = safe_count(select(func.count()).select_from(Report))
+    knowledge_count = safe_count(select(func.count()).select_from(KnowledgeChunk))
+    export_count = safe_count(select(func.count()).select_from(ExportOpportunity))
+    county_count = safe_count(select(func.count(func.distinct(MarketMetric.county))))
     policy_count = news_count
     modules = []
-    modules.append(
-        {
-            "key": "Competitive Engine",
-            "name": "Competitive Engine",
-            "route": "/competitive",
-            "icon": "🎯",
-            "count": competitor_count
-        }
-    )
-    modules.append(
-        {
-            "key": "Pricing Engine",
-            "name": "Price Oracle",
-            "route": "/market/prices",
-            "icon": "💰",
-            "count": price_count
-        }
-    )
-    modules.append(
-        {
-            "key": "Market Engine",
-            "name": "Demand Radar",
-            "route": "/market/demand",
-            "icon": "📈",
-            "count": metric_count
-        }
-    )
-    modules.append(
-        {
-            "key": "Location Engine",
-            "name": "County Mapper",
-            "route": "/location/counties",
-            "icon": "🗺️",
-            "count": county_count
-        }
-    )
-    modules.append(
-        {
-            "key": "Consumer Engine",
-            "name": "Consumer Pulse",
-            "route": "/voice",
-            "icon": "👥",
-            "count": social_count
-        }
-    )
-    modules.append(
-        {
-            "key": "Core OS",
-            "name": "Risk Sentinel",
-            "route": "/market/risk",
-            "icon": "⚠️",
-            "count": risk_count
-        }
-    )
-    modules.append(
-        {
-            "key": "Regulatory Engine",
-            "name": "Policy Watch",
-            "route": "/kb/policy",
-            "icon": "📜",
-            "count": policy_count
-        }
-    )
-    modules.append(
-        {
-            "key": "Core OS",
-            "name": "Funding Radar",
-            "route": "/reports/funding",
-            "icon": "🏦",
-            "count": business_count
-        }
-    )
-    modules.append(
-        {
-            "key": "Business OS",
-            "name": "Export Navigator",
-            "route": "/market/export",
-            "icon": "🚢",
-            "count": export_count
-        }
-    )
-    modules.append(
-        {
-            "key": "Business OS",
-            "name": "Local Sales",
-            "route": "/market/local-sales",
-            "icon": "🛒",
-            "count": export_count
-        }
-    )
-    modules.append(
-        {
-            "key": "Core OS",
-            "name": "Knowledge Base",
-            "route": "/kb",
-            "icon": "📚",
-            "count": knowledge_count
-        }
-    )
-    modules.append(
-        {
-            "key": "Report Builder",
-            "name": "Report Builder",
-            "route": "/reports",
-            "icon": "📑",
-            "count": report_count
-        }
-    )
-    modules.append(
-        {
-            "key": "AI Insights",
-            "name": "AI Insights",
-            "route": "/ai",
-            "icon": "🧠",
-            "count": knowledge_count
-        }
-    )
+    modules.append({"key": "Competitive Engine", "name": "Competitive Engine", "route": "/competitive", "icon": "🎯", "count": competitor_count})
+    modules.append({"key": "Pricing Engine", "name": "Price Oracle", "route": "/market/prices", "icon": "💰", "count": price_count})
+    modules.append({"key": "Market Engine", "name": "Demand Radar", "route": "/market/demand", "icon": "📈", "count": metric_count})
+    modules.append({"key": "Location Engine", "name": "County Mapper", "route": "/location/counties", "icon": "🗺️", "count": county_count})
+    modules.append({"key": "Consumer Engine", "name": "Consumer Pulse", "route": "/voice", "icon": "👥", "count": social_count})
+    modules.append({"key": "Core OS", "name": "Risk Sentinel", "route": "/market/risk", "icon": "⚠️", "count": risk_count})
+    modules.append({"key": "Regulatory Engine", "name": "Policy Watch", "route": "/kb/policy", "icon": "📜", "count": policy_count})
+    modules.append({"key": "Core OS", "name": "Funding Radar", "route": "/reports/funding", "icon": "🏦", "count": business_count})
+    modules.append({"key": "Business OS", "name": "Export Navigator", "route": "/market/export", "icon": "🚢", "count": export_count})
+    modules.append({"key": "Business OS", "name": "Local Sales", "route": "/market/local-sales", "icon": "🛒", "count": export_count})
+    modules.append({"key": "Core OS", "name": "Knowledge Base", "route": "/kb", "icon": "📚", "count": knowledge_count})
+    modules.append({"key": "Report Builder", "name": "Report Builder", "route": "/reports", "icon": "📑", "count": report_count})
+    modules.append({"key": "AI Insights", "name": "AI Insights", "route": "/ai", "icon": "🧠", "count": knowledge_count})
     data_payload = {}
     data_payload["last_updated"] = datetime.now(UTC).strftime("%Y-%m-%d %H:%M")
-    data_payload["stats"] = {
-        "insights_generated": metric_count,
-        "reports_exported": report_count
-    }
+    data_payload["stats"] = {"insights_generated": metric_count, "reports_exported": report_count}
     data_payload["modules"] = modules
     data_payload["has_real_data"] = real_count > 0
     data_payload["real_count"] = real_count
-    return templates.TemplateResponse(
-        "dashboard.html",
-        {
-            "request": request,
-            "API": API,
-            "data": data_payload,
-            "current_user": current_user
-        }
-    )
+    return templates.TemplateResponse("dashboard.html", {"request": request, "API": API, "data": data_payload, "current_user": current_user})
+
 @app.post("/api/run-scraper")
 def run_scraper():
     from app.modules.cron.jobs import scrape_kpin_prices
     try:
         result = scrape_kpin_prices()
-        return {
-            "status": "ok",
-            "source": "KPIN",
-            "result": result
-        }
+        return {"status": "ok", "source": "KPIN", "result": result}
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return {
-            "status": "error",
-            "source": "KPIN",
-            "error": str(e)
-        }
+        return {"status": "error", "source": "KPIN", "error": str(e)}
+
 @app.get("/health")
 def health():
-    return {
-        "status": "ok",
-        "version": "2.6.4"
-    }
+    return {"status": "ok", "version": "2.6.4"}
+
 if __name__ == "__main__":
     import uvicorn
-    port = int(
-        os.getenv(
-            "PORT",
-            8000
-        )
-    )
-    uvicorn.run(
-        "main:app",
-        host="0.0.0.0",
-        port=port,
-        reload=False
-    )
+    port = int(os.getenv("PORT", 8000))
+    uvicorn.run("main:app", host="0.0.0.0", port=port, reload=False)
