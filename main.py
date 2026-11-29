@@ -68,6 +68,7 @@ from app.modules.consumer_voice.scheduled_reports import send_weekly_pulse
 send_weekly_pulse()
 start_scheduler()
 load_dotenv()
+print("Scheduler check - if you don't see 'Weekly Pulse scheduler started' above, this line didn't run")
 UTC = timezone.utc
 scheduler = AsyncIOScheduler(
     timezone=getattr(
