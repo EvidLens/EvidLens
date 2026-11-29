@@ -1,0 +1,244 @@
+{% extends "competitive_engine/base.html" %}
+
+{% block title %}Competitor Profile | EvidLens{% endblock %}
+
+{% block content %}
+
+<div class="container-fluid">
+
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <a href="/competitive/competitors" class="text-decoration-none">
+                ← Competitor Directory
+            </a>
+            <h2 class="mt-2">{{ competitor.name }}</h2>
+            <p class="text-muted">
+                {{ competitor.industry or "Industry not specified" }}
+                · {{ competitor.headquarters or "Headquarters unavailable" }}
+            </p>
+        </div>
+
+        <div>
+            <button class="btn btn-outline-primary"
+                    onclick="window.print()">Export / Print</button>
+            <button class="btn btn-primary" onclick="editCompetitor()">
+                Edit Profile
+            </button>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-4">
+
+        <div class="col-lg-8">
+            <div class="card shadow-sm border-0 h-100">
+                <div class="card-header bg-white">
+                    <h5>Company Overview</h5>
+                </div>
+                <div class="card-body">
+                    <p>{{ competitor.description or "No company overview has been added." }}</p>
+
+                    <div class="row mt-4">
+                        <div class="col-md-6">
+                            <small class="text-muted">Website</small>
+                            <p>{{ competitor.website or "Not available" }}</p>
+                        </div>
+
+                        <div class="col-md-6">
+                            <small class="text-muted">Market Coverage</small>
+                            {# FIX: Competitor has no `market` field. Coverage = country + counties. #}
+                            <p>{{ [competitor.country, (competitor.counties or [])|join(", ")]|select|join(" — ") or "Not specified" }}</p>
+                        </div>
+
+                        <div class="col-md-6">
+                            <small class="text-muted">Industry</small>
+                            <p>{{ competitor.industry or "Not specified" }}</p>
+                        </div>
+
+                        <div class="col-md-6">
+                            <small class="text-muted">Status</small>
+                            <p>{{ "Active" if competitor.is_active else "Inactive" }}</p>
+                        </div>
+
+                        <div class="col-md-6">
+                            <small class="text-muted">Revenue</small>
+                            <p>{{ competitor.revenue_range or "Not recorded" }}</p>
+                        </div>
+
+                        <div class="col-md-6">
+                            <small class="text-muted">Market Share</small>
+                            <p>
+                                {% if competitor.market_share_estimate is not none %}
+                                    {{ competitor.market_share_estimate }}%
+                                    {% if competitor.is_market_share_estimated %}<span class="badge bg-warning text-dark">Estimate</span>{% endif %}
+                                {% else %}
+                                    Not recorded
+                                {% endif %}
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-4">
+            <div class="card shadow-sm border-0 h-100">
+                <div class="card-header bg-white">
+                    <h5>Intelligence Summary</h5>
+                </div>
+                <div class="card-body">
+                    <p class="text-muted">Observations</p>
+                    <h3 id="observation_count">{{ observation_count|default(0) }}</h3>
+                    <hr>
+
+                    <p class="text-muted">Pricing Records</p>
+                    <h3 id="pricing_count">{{ pricing_count|default(0) }}</h3>
+                    <hr>
+
+                    <p class="text-muted">Open Threats</p>
+                    <h3 id="threat_count">{{ threat_count|default(0) }}</h3>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-header bg-white">
+            <ul class="nav nav-tabs card-header-tabs">
+                <li class="nav-item">
+                    <button class="nav-link active" data-bs-toggle="tab"
+                            data-bs-target="#overview">Overview</button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link" data-bs-toggle="tab"
+                            data-bs-target="#products">Products</button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link" data-bs-toggle="tab"
+                            data-bs-target="#activity">Activity</button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link" data-bs-toggle="tab"
+                            data-bs-target="#pricing">Pricing</button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link" data-bs-toggle="tab"
+                            data-bs-target="#strategy">Strategy</button>
+                </li>
+            </ul>
+        </div>
+
+        <div class="card-body tab-content">
+            <div class="tab-pane fade show active" id="overview">
+                <h5>Competitive Overview</h5>
+                <p>Detailed company intelligence and verified information.</p>
+                <p class="text-muted small">Null means no value has been recorded; it does not mean zero.</p>
+            </div>
+
+            <div class="tab-pane fade" id="products">
+                <h5>Products and Services</h5>
+                <div id="products-list" class="text-muted">Loading products...</div>
+            </div>
+
+            <div class="tab-pane fade" id="activity">
+                <h5>Competitive Activity</h5>
+                <div id="activity-list" class="text-muted">Loading activity...</div>
+            </div>
+
+            <div class="tab-pane fade" id="pricing">
+                <h5>Pricing Intelligence</h5>
+                <div id="pricing-list" class="text-muted">Loading pricing...</div>
+            </div>
+
+            <div class="tab-pane fade" id="strategy">
+                <h5>Strategic Intelligence</h5>
+                <div id="strategy-list" class="text-muted">Loading threats / opportunities...</div>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+const COMPETITOR_ID = {{ competitor.id }};
+
+function editCompetitor() {
+    window.location.href = "/competitive/competitors/{{ competitor.id }}/edit";
+}
+
+function esc(v) {
+    return String(v ?? "").replace(/[&<>"']/g, function (c) {
+        return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c];
+    });
+}
+
+function renderList(elId, rows, emptyMsg, rowFn) {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    if (!rows || rows.length === 0) {
+        el.innerHTML = '<p class="text-muted">' + emptyMsg + '</p>';
+        return;
+    }
+    el.innerHTML = '<ul class="list-group">' + rows.map(rowFn).join("") + '</ul>';
+}
+
+async function loadProfileTabs() {
+    try {
+        // Products
+        const pRes = await fetch("/api/competitive/products?competitor_id=" + COMPETITOR_ID);
+        const products = pRes.ok ? await pRes.json() : [];
+        renderList("products-list", products, "No products recorded for this competitor.", function (p) {
+            return '<li class="list-group-item"><strong>' + esc(p.name) + '</strong>'
+                + (p.category ? ' — ' + esc(p.category) : '')
+                + (p.description ? '<br><small class="text-muted">' + esc(p.description) + '</small>' : '')
+                + '</li>';
+        });
+
+        // Activity / observations
+        const oRes = await fetch("/api/competitive/observations?competitor_id=" + COMPETITOR_ID + "&limit=50");
+        const obs = oRes.ok ? await oRes.json() : [];
+        document.getElementById("observation_count").textContent = obs.length;
+        renderList("activity-list", obs, "No observations recorded for this competitor.", function (o) {
+            const date = o.detected_at ? new Date(o.detected_at).toLocaleDateString() : "—";
+            return '<li class="list-group-item"><strong>' + esc(o.title || "") + '</strong>'
+                + ' <span class="badge bg-secondary">' + esc(o.category || "") + '</span>'
+                + '<br><small class="text-muted">' + date + ' · ' + esc(o.status || "") + '</small>'
+                + (o.description ? '<br>' + esc(o.description) : '')
+                + '</li>';
+        });
+
+        // Pricing
+        const prRes = await fetch("/api/competitive/pricing?competitor_id=" + COMPETITOR_ID + "&limit=50");
+        const pricing = prRes.ok ? await prRes.json() : [];
+        document.getElementById("pricing_count").textContent = pricing.length;
+        renderList("pricing-list", pricing, "No pricing records for this competitor.", function (pr) {
+            return '<li class="list-group-item"><strong>' + esc(pr.product_name || "") + '</strong>'
+                + ' — ' + esc(pr.price ?? "") + ' ' + esc(pr.currency || "")
+                + (pr.pack_size ? ' · ' + esc(pr.pack_size) : '')
+                + (pr.geography ? ' · ' + esc(pr.geography) : '')
+                + '</li>';
+        });
+
+        // Strategy / threats
+        const tRes = await fetch("/api/competitive/threats-opportunities?competitor_id=" + COMPETITOR_ID);
+        const threats = tRes.ok ? await tRes.json() : [];
+        const openThreats = threats.filter(function (t) { return t.item_type === "threat" && t.status !== "closed"; });
+        document.getElementById("threat_count").textContent = openThreats.length;
+        renderList("strategy-list", threats, "No threats or opportunities recorded for this competitor.", function (t) {
+            return '<li class="list-group-item"><strong>' + esc(t.title || "") + '</strong>'
+                + ' <span class="badge bg-' + (t.item_type === "threat" ? "danger" : "success") + '">' + esc(t.item_type || "") + '</span>'
+                + '<br><small class="text-muted">' + esc(t.status || "") + ' · ' + esc(t.priority || "") + '</small>'
+                + (t.description ? '<br>' + esc(t.description) : '')
+                + '</li>';
+        });
+    } catch (e) {
+        console.error("Profile tabs error:", e);
+    }
+}
+
+loadProfileTabs();
+</script>
+{% endblock %}
