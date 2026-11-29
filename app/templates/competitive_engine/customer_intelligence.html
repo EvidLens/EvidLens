@@ -1,0 +1,346 @@
+{% extends "competitive_engine/base.html" %}
+
+{% block title %}Customer Intelligence | EvidLens{% endblock %}
+
+{% block content %}
+
+<div class="container-fluid">
+
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h2>Customer Intelligence</h2>
+            <p class="text-muted">
+                Understand customer perceptions, preferences, satisfaction and switching behaviour.
+            </p>
+        </div>
+        <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#customerModal">
+            + Record Customer Finding
+        </button>
+    </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-md-4">
+            <div class="card border-0 shadow-sm">
+                <div class="card-body">
+                    <small class="text-muted">Customer Findings Recorded</small>
+                    <h3 id="findingTotal">0</h3>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card border-0 shadow-sm">
+                <div class="card-body">
+                    <small class="text-muted">Primary Research (survey / FGD / interview / audit)</small>
+                    <h3 id="primaryTotal">0</h3>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card border-0 shadow-sm">
+                <div class="card-body">
+                    <small class="text-muted">Secondary Research (reviews / social / feedback)</small>
+                    <h3 id="secondaryTotal">0</h3>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-4">
+        {% for title, description in [
+            ('Brand Awareness', 'Unaided and aided awareness.'),
+            ('Customer Satisfaction', 'Experience and satisfaction measures.'),
+            ('Brand Preference', 'Customer choice and preference patterns.'),
+            ('Customer Loyalty', 'Retention, repeat purchase and advocacy.'),
+            ('Switching Behaviour', 'Reasons for moving between competitors.'),
+            ('Unmet Needs', 'Customer pain points and market gaps.')
+        ] %}
+        <div class="col-md-4">
+            <div class="card shadow-sm border-0 h-100">
+                <div class="card-body">
+                    <h5>{{ title }}</h5>
+                    <p class="text-muted">{{ description }}</p>
+                    <p class="mb-0"><strong id="count-{{ title|lower|replace(' ', '-') }}">Not recorded</strong></p>
+                    <small class="text-muted">Verified findings in this theme. Blank = no verified finding, not 0%.</small>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+
+    <div class="card shadow-sm border-0 mb-4">
+        <div class="card-header bg-white">
+            <h5>Customer Research Sources</h5>
+        </div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-3">Household surveys</div>
+                <div class="col-md-3">Focus group discussions</div>
+                <div class="col-md-3">In-depth interviews</div>
+                <div class="col-md-3">Retail audits</div>
+                <div class="col-md-3">Mystery shopping</div>
+                <div class="col-md-3">Customer feedback</div>
+                <div class="col-md-3">Online reviews</div>
+                <div class="col-md-3">Social listening</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-header bg-white">
+            <h5>Customer Intelligence Workspace</h5>
+        </div>
+        <div class="card-body">
+            <div class="table-responsive">
+                <table class="table table-hover">
+                    <thead>
+                        <tr>
+                            <th>Competitor</th>
+                            <th>Finding</th>
+                            <th>Theme</th>
+                            <th>Source Type</th>
+                            <th>Method / Sample</th>
+                            <th>Date</th>
+                            <th>Evidence</th>
+                        </tr>
+                    </thead>
+                    <tbody id="customerTable">
+                        <tr><td colspan="7" class="text-center">Loading customer findings...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="alert alert-info mt-3 mb-0">
+                Primary research findings and secondary-source findings are identified separately. Do not present estimated customer perceptions as measured survey results.
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<div class="modal fade" id="customerModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <form id="customerForm">
+                <div class="modal-header">
+                    <h5 class="modal-title">Record Customer Finding</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label">Competitor *</label>
+                        <select class="form-select" id="customerCompetitor" required>
+                            <option value="">Select competitor...</option>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Finding Title *</label>
+                        <input type="text" class="form-control" id="customerTitle" required>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Theme *</label>
+                            <select class="form-select" id="customerTheme" required>
+                                <option value="brand-awareness">Brand Awareness</option>
+                                <option value="customer-satisfaction">Customer Satisfaction</option>
+                                <option value="brand-preference">Brand Preference</option>
+                                <option value="customer-loyalty">Customer Loyalty</option>
+                                <option value="switching-behaviour">Switching Behaviour</option>
+                                <option value="unmet-needs">Unmet Needs</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Source Type *</label>
+                            <select class="form-select" id="customerSourceType" required>
+                                <option value="primary">Primary — survey / FGD / interview / audit / mystery shopping</option>
+                                <option value="secondary">Secondary — reviews / social listening / feedback</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Method *</label>
+                            <select class="form-select" id="customerMethod" required>
+                                <option value="Household survey">Household survey</option>
+                                <option value="Focus group discussion">Focus group discussion</option>
+                                <option value="In-depth interview">In-depth interview</option>
+                                <option value="Retail audit">Retail audit</option>
+                                <option value="Mystery shopping">Mystery shopping</option>
+                                <option value="Customer feedback">Customer feedback</option>
+                                <option value="Online reviews">Online reviews</option>
+                                <option value="Social listening">Social listening</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Sample Size / Coverage *</label>
+                            <input type="text" class="form-control" id="customerSample" placeholder="e.g. n=120, Nyeri" required>
+                            <small class="text-muted">A finding without a sample is not a measured result.</small>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Date Observed *</label>
+                        <input type="date" class="form-control" id="customerDate" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Description</label>
+                        <textarea class="form-control" id="customerDescription" rows="3" placeholder="What was actually observed / measured? Quote the finding, do not paraphrase into a score."></textarea>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Evidence — Source URL / Reference *</label>
+                        <input type="text" class="form-control" id="customerEvidence" placeholder="e.g. Survey report 2026, p.4 or https://..." required>
+                        <small class="text-muted">No evidence = not saved. Estimates are not accepted as measured results.</small>
+                    </div>
+                    <div id="customerMessage"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="submit" class="btn btn-primary">Save Finding</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let competitorNames = {};
+
+async function loadCompetitorsForSelect() {
+    try {
+        const res = await fetch("/api/competitive/competitors?limit=200");
+        if (!res.ok) return;
+        const data = await res.json();
+        const list = Array.isArray(data) ? data : data.items || [];
+        const sel = document.getElementById("customerCompetitor");
+        list.forEach(function (c) {
+            competitorNames[c.id] = c.name;
+            const opt = document.createElement("option");
+            opt.value = c.id;
+            opt.textContent = c.name;
+            sel.appendChild(opt);
+        });
+    } catch (e) { console.error(e); }
+}
+
+function themeLabel(slug) {
+    const map = {
+        "brand-awareness": "Brand Awareness",
+        "customer-satisfaction": "Customer Satisfaction",
+        "brand-preference": "Brand Preference",
+        "customer-loyalty": "Customer Loyalty",
+        "switching-behaviour": "Switching Behaviour",
+        "unmet-needs": "Unmet Needs",
+    };
+    return map[slug] || slug || "—";
+}
+
+async function loadCustomerIntelligence() {
+    try {
+        // Customer findings are stored as observations with category=customer
+        const res = await fetch("/api/competitive/observations?category=customer&limit=500");
+        if (!res.ok) throw new Error("Could not load customer findings");
+        const data = await res.json();
+        const records = Array.isArray(data) ? data : data.items || [];
+
+        document.getElementById("findingTotal").textContent = records.length;
+        document.getElementById("primaryTotal").textContent =
+            records.filter(function (r) { return (r.source_type || r.sourceType || "").toLowerCase() === "primary"; }).length;
+        document.getElementById("secondaryTotal").textContent =
+            records.filter(function (r) { return (r.source_type || r.sourceType || "").toLowerCase() === "secondary"; }).length;
+
+        // Theme counts - real counts of findings, never invented % scores
+        ["brand-awareness", "customer-satisfaction", "brand-preference", "customer-loyalty", "switching-behaviour", "unmet-needs"].forEach(function (slug) {
+            const el = document.getElementById("count-" + slug);
+            if (!el) return;
+            const n = records.filter(function (r) { return (r.theme || r.subcategory || "") === slug; }).length;
+            el.textContent = n ? n + " finding(s)" : "Not recorded";
+        });
+
+        const tbody = document.getElementById("customerTable");
+        tbody.innerHTML = "";
+        if (!records.length) {
+            tbody.innerHTML = '<tr><td colspan="7" class="text-center">No customer findings recorded. No scores are shown because none have been measured.</td></tr>';
+            return;
+        }
+
+        records.forEach(function (item) {
+            const row = document.createElement("tr");
+            const comp = document.createElement("td");
+            comp.textContent = item.competitor_name || competitorNames[item.competitor_id] || ("#" + (item.competitor_id || "—"));
+            const title = document.createElement("td");
+            title.textContent = item.title || "—";
+            const theme = document.createElement("td");
+            theme.textContent = themeLabel(item.theme || item.subcategory);
+            const st = document.createElement("td");
+            st.textContent = (item.source_type || item.sourceType || "—");
+            const method = document.createElement("td");
+            method.textContent = [item.method, item.sample_size || item.sample].filter(Boolean).join(" · ") || "—";
+            const date = document.createElement("td");
+            date.textContent = (item.detected_at || item.created_at) ? new Date(item.detected_at || item.created_at).toLocaleDateString() : "—";
+            const ev = document.createElement("td");
+            const evVal = item.source_url || item.evidence_url || item.source;
+            if (evVal && String(evVal).startsWith("http")) {
+                const a = document.createElement("a");
+                a.href = evVal; a.target = "_blank"; a.rel = "noopener"; a.textContent = "View evidence";
+                ev.appendChild(a);
+            } else {
+                ev.textContent = evVal || "No evidence recorded";
+            }
+            [comp, title, theme, st, method, date, ev].forEach(function (c) { row.appendChild(c); });
+            tbody.appendChild(row);
+        });
+    } catch (e) { console.error(e); }
+}
+
+document.getElementById("customerForm").addEventListener("submit", async function (e) {
+    e.preventDefault();
+    const msg = document.getElementById("customerMessage");
+    const evidence = document.getElementById("customerEvidence").value.trim();
+    const sample = document.getElementById("customerSample").value.trim();
+    const dateVal = document.getElementById("customerDate").value;
+
+    if (!evidence || !sample || !dateVal) {
+        msg.className = "alert alert-danger";
+        msg.textContent = "Evidence, sample size, and date are required. A finding without them is not a measured result.";
+        return;
+    }
+
+    const payload = {
+        competitor_id: Number(document.getElementById("customerCompetitor").value),
+        title: document.getElementById("customerTitle").value.trim(),
+        category: "customer",
+        theme: document.getElementById("customerTheme").value,
+        subcategory: document.getElementById("customerTheme").value,
+        source_type: document.getElementById("customerSourceType").value,
+        method: document.getElementById("customerMethod").value,
+        sample_size: sample,
+        sample: sample,
+        description: document.getElementById("customerDescription").value.trim() || null,
+        detected_at: new Date(dateVal).toISOString(),
+        source_url: evidence,
+        source: evidence,
+    };
+
+    try {
+        const res = await fetch("/api/competitive/observations", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        });
+        if (!res.ok) {
+            const err = await res.json().catch(function () { return {}; });
+            throw new Error(err.detail || "Unable to save finding");
+        }
+        msg.className = ""; msg.textContent = "";
+        this.reset();
+        bootstrap.Modal.getInstance(document.getElementById("customerModal")).hide();
+        loadCustomerIntelligence();
+    } catch (err) {
+        msg.className = "alert alert-danger";
+        msg.textContent = err.message;
+    }
+});
+
+loadCompetitorsForSelect();
+loadCustomerIntelligence();
+</script>
+{% endblock %}
