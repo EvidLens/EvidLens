@@ -182,6 +182,13 @@
 {% block scripts %}
 <script>
 let competitorNames = {};
+let evidenceNames = {};
+
+function esc(v) {
+    return String(v ?? "").replace(/[&<>"']/g, (c) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    }[c]));
+}
 
 function fmtDate(v) {
     if (!v) return "—";
@@ -189,26 +196,50 @@ function fmtDate(v) {
     return isNaN(d) ? String(v) : d.toLocaleDateString();
 }
 
+function asList(data) {
+    if (Array.isArray(data)) return data;
+    if (data && Array.isArray(data.items)) return data.items;
+    if (data && Array.isArray(data.results)) return data.results;
+    if (data && Array.isArray(data.data)) return data.data;
+    return [];
+}
+
+function fillSelect(sel, list, placeholder) {
+    // FIX: old code appended on every load, so options duplicated.
+    // Now: clear and rebuild once.
+    sel.innerHTML = "";
+    const ph = document.createElement("option");
+    ph.value = "";
+    ph.textContent = placeholder;
+    sel.appendChild(ph);
+    list.forEach(c => {
+        const o = document.createElement("option");
+        o.value = c.id;
+        o.textContent = c.name;
+        sel.appendChild(o);
+    });
+}
+
 async function loadCompetitors() {
     try {
-        const r = await fetch("/api/competitive/competitors?limit=100");
-        if (!r.ok) return;
-        const data = await r.json();
-        const list = Array.isArray(data) ? data : data.items || [];
+        const [compRes, evRes] = await Promise.all([
+            fetch("/api/competitive/competitors?limit=100"),
+            fetch("/api/competitive/evidence?limit=100").catch(() => null),
+        ]);
+        if (!compRes.ok) return;
+        const list = asList(await compRes.json());
         list.forEach(c => { competitorNames[c.id] = c.name; });
-        const selects = [document.getElementById("competitor_id"), document.getElementById("filterCompetitor")];
-        selects.forEach(sel => {
-            list.forEach(c => {
-                const o = document.createElement("option");
-                o.value = c.id;
-                o.textContent = c.name;
-                sel.appendChild(o);
-            });
-        });
+        fillSelect(document.getElementById("competitor_id"), list, "Select competitor…");
+        fillSelect(document.getElementById("filterCompetitor"), list, "All competitors");
+        if (evRes && evRes.ok) {
+            const evList = asList(await evRes.json());
+            evList.forEach(e => { if (e.id != null) evidenceNames[e.id] = e.title || e.name || e.url || `Evidence #${e.id}`; });
+        }
     } catch (e) { console.error(e); }
 }
 
 async function loadMonitoring() {
+    const errEl = document.getElementById("monitoring-error");
     try {
         const competitorId = document.getElementById("filterCompetitor").value;
         const category = document.getElementById("filterCategory").value;
@@ -219,7 +250,7 @@ async function loadMonitoring() {
         if (!response.ok) throw new Error("Unable to load observations");
 
         const data = await response.json();
-        const records = Array.isArray(data) ? data : data.items || [];
+        const records = asList(data);
 
         // FIX: Summary cards were never updated - they stayed "—".
         // Counts are computed from the loaded records.
@@ -230,35 +261,52 @@ async function loadMonitoring() {
         document.getElementById("expansion-count").textContent = count("expansion");
         document.getElementById("other-count").textContent = other;
 
+        if (errEl) { errEl.classList.add("d-none"); errEl.textContent = ""; }
+
         const table = document.getElementById("monitoringTable");
         table.innerHTML = "";
 
         records.forEach(item => {
             const row = document.createElement("tr");
 
-            [
-                fmtDate(item.detected_at || item.created_at),
-                // FIX: Show competitor name, not raw ID. Old code showed "Competitor ID".
-                competitorNames[item.competitor_id] || `#${item.competitor_id || "—"}`,
-                item.title || "—",
-                item.category || "—",
-                item.source_id ? `Evidence #${item.source_id}` : "Not linked"
-            ].forEach(value => {
-                const cell = document.createElement("td");
-                cell.textContent = value;
-                row.appendChild(cell);
-            });
+            const dateCell = document.createElement("td");
+            dateCell.textContent = fmtDate(item.detected_at || item.created_at);
+            row.appendChild(dateCell);
+
+            const compCell = document.createElement("td");
+            // FIX: Show competitor name, not raw ID. Old code showed "Competitor ID".
+            compCell.textContent = item.competitor_name || competitorNames[item.competitor_id] || (item.competitor_id != null ? `Competitor #${item.competitor_id}` : "—");
+            row.appendChild(compCell);
+
+            const titleCell = document.createElement("td");
+            titleCell.innerHTML = `<strong>${esc(item.title || "—")}</strong>${item.description ? `<br><small class="text-muted">${esc(String(item.description).slice(0, 120))}</small>` : ""}`;
+            row.appendChild(titleCell);
+
+            const catCell = document.createElement("td");
+            const badge = document.createElement("span");
+            badge.className = "badge bg-secondary";
+            badge.textContent = item.category || "—";
+            catCell.appendChild(badge);
+            row.appendChild(catCell);
+
+            const evCell = document.createElement("td");
+            evCell.textContent = item.source_name || evidenceNames[item.source_id] || (item.source_id ? `Evidence #${item.source_id}` : "Not linked");
+            row.appendChild(evCell);
 
             table.appendChild(row);
         });
 
         if (!records.length) {
             table.innerHTML =
-                '<tr><td colspan="5" class="text-center">No developments recorded.</td></tr>';
+                '<tr><td colspan="5" class="text-center">No developments recorded. Click "+ Record Development" to log your first one.</td></tr>';
         }
 
     } catch (error) {
         console.error(error);
+        if (errEl) {
+            errEl.textContent = "Could not load records. Please refresh.";
+            errEl.classList.remove("d-none");
+        }
         document.getElementById("monitoringTable").innerHTML =
             '<tr><td colspan="5" class="text-danger text-center">Could not load records.</td></tr>';
     }
@@ -271,9 +319,19 @@ document.getElementById("observationForm").addEventListener("submit", async func
     btn.disabled = true;
     errBox.classList.add("d-none");
 
+    const competitorRaw = document.getElementById("competitor_id").value;
+    const title = document.getElementById("title").value.trim();
+    // FIX: old code sent NaN when no competitor selected - API rejected it silently.
+    if (!competitorRaw || !title) {
+        errBox.textContent = "Please select a competitor and enter a title.";
+        errBox.classList.remove("d-none");
+        btn.disabled = false;
+        return;
+    }
+
     const payload = {
-        competitor_id: Number(document.getElementById("competitor_id").value),
-        title: document.getElementById("title").value.trim(),
+        competitor_id: Number(competitorRaw),
+        title: title,
         category: document.getElementById("category").value,
         description: document.getElementById("description").value.trim() || null,
     };
@@ -293,9 +351,9 @@ document.getElementById("observationForm").addEventListener("submit", async func
         }
 
         this.reset();
-        bootstrap.Modal.getInstance(
-            document.getElementById("observationModal")
-        ).hide();
+        const modalEl = document.getElementById("observationModal");
+        const modal = bootstrap.Modal.getInstance(modalEl);
+        if (modal) modal.hide();
 
         loadMonitoring();
 
