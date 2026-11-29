@@ -19,13 +19,14 @@
     {% block head %}{% endblock %}
 </head>
 <body class="bg-gray-50 min-h-screen flex flex-col font-sans antialiased">
+    <a href="#main-content" class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:bg-white focus:text-[#0A1F44] focus:px-3 focus:py-2 focus:rounded focus:z-[200]">Skip to content</a>
     <header class="bg-[#0A1F44] text-white h-16 flex items-center px-4 md:px-6 shadow-md justify-between sticky top-0 z-50">
         <a href="/" class="flex items-center gap-2">
             <img src="/static/logo.png?v=2.0.1" alt="EvidLens Logo" class="h-10 w-10 object-contain bg-white rounded-full p-1">
             <span class="font-bold text-xl tracking-tight">EvidLens</span>
             <span class="hidden md:inline text-[11px] bg-white/10 px-2 py-1 rounded-full text-white/80">Kenya's Decision Intelligence</span>
         </a>
-        <nav class="hidden lg:flex items-center gap-5 text-sm font-medium">
+        <nav class="hidden lg:flex items-center gap-5 text-sm font-medium" aria-label="Primary">
             <a href="/ai" class="hover:text-teal-300">Ask Lens</a>
             <a href="/market/demand" class="hover:text-teal-300">Demand Radar</a>
             <a href="/market/export" class="hover:text-teal-300">Export Navigator</a>
@@ -54,7 +55,7 @@
                 <a href="/auth/register" class="hidden md:inline underline">Register</a>
                 {% endif %}
             </span>
-            <button id="mobile-menu-btn" class="lg:hidden text-2xl px-2" aria-label="Menu">☰</button>
+            <button id="mobile-menu-btn" class="lg:hidden text-2xl px-2" aria-label="Menu" aria-expanded="false" aria-controls="mobile-menu">☰</button>
         </div>
     </header>
     <div id="mobile-menu" class="hidden lg:hidden bg-[#0A1F44] text-white px-6 py-4 flex flex-col gap-3 text-sm font-medium">
@@ -75,21 +76,22 @@
         <a href="/market/prices">💲 Prices</a>
         <a href="/pricing">⭐ Pricing</a>
     </div>
-    <main class="p-4 md:p-6 max-w-7xl mx-auto w-full flex-1">
-        <div id="global-toast" class="hidden fixed top-20 right-4 z-[100] bg-[#0A1F44] text-white px-4 py-3 rounded-lg shadow-lg max-w-xs text-sm"></div>
+    <main id="main-content" class="p-4 md:p-6 max-w-7xl mx-auto w-full flex-1">
+        <div id="global-toast" class="hidden fixed top-20 right-4 z-[100] bg-[#0A1F44] text-white px-4 py-3 rounded-lg shadow-lg max-w-xs text-sm" role="status" aria-live="polite"></div>
         {% block content %}{% endblock %}
     </main>
     <footer class="bg-[#0A1F44] text-white/70 text-center text-xs py-6 px-4 mt-8">
         <p class="font-bold text-white text-sm mb-1">EvidLens — Kenya's Decision Intelligence</p>
         <p>Demand Radar • Consumer Pulse • Policy Watch • Funding Radar • Knowledge Base • Report Builder</p>
         <p class="mt-2"><a href="/pricing" class="underline">Pricing</a> • <a href="/privacy" class="underline">Privacy</a> • <a href="/terms" class="underline">Terms</a> • <a href="/contact" class="underline">Contact</a> • <a href="/security" class="underline">Risk Sentinel</a></p>
-        <p class="mt-2 opacity-60">© 2026 EvidLens. All rights reserved.</p>
+        <p class="mt-2 opacity-60">© <span id="footer-year">2026</span> EvidLens. All rights reserved.</p>
     </footer>
     <div id="chatbot-container"></div>
     <script src="/static/js/app.js?v=2.0.1"></script>
     <script>
     // PWA - Real App Install
     let deferredPrompt = null;
+    let toastTimer = null;
     window.addEventListener('beforeinstallprompt', (e) => {
         e.preventDefault();
         deferredPrompt = e;
@@ -109,6 +111,7 @@
     window.addEventListener('appinstalled', () => {
         const btn = document.getElementById('install-btn');
         if (btn) btn.classList.add('hidden');
+        deferredPrompt = null;
     });
     if ('serviceWorker' in navigator) {
         window.addEventListener('load', () => {
@@ -120,9 +123,11 @@
         if(!t) return;
         t.innerText = msg;
         t.classList.remove('hidden');
-        setTimeout(function(){ t.classList.add('hidden'); }, 4000);
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function(){ t.classList.add('hidden'); }, 4000);
     };
     (function(){
+        document.getElementById('footer-year').textContent = new Date().getFullYear();
         async function loadPlan(){
             try{
                 if(typeof EvidLens === 'undefined' || !EvidLens.api) return;
@@ -159,7 +164,17 @@
         loadPlan();
         var btn = document.getElementById('mobile-menu-btn');
         var menu = document.getElementById('mobile-menu');
-        if(btn && menu) btn.addEventListener('click', function(){ menu.classList.toggle('hidden'); });
+        if(btn && menu) {
+            const closeMenu = () => { menu.classList.add('hidden'); btn.setAttribute('aria-expanded', 'false'); };
+            btn.addEventListener('click', function(){
+                const open = menu.classList.toggle('hidden');
+                btn.setAttribute('aria-expanded', String(!open));
+            });
+            // FIX: Old menu stayed open after navigation / Escape, and had no
+            // aria state. Close on link click and Escape.
+            menu.querySelectorAll('a').forEach(a => a.addEventListener('click', closeMenu));
+            document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
+        }
     })();
     </script>
     {% block scripts %}{% endblock %}
