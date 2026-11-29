@@ -1,0 +1,224 @@
+{% extends "competitive_engine/base.html" %}
+
+{% block title %}Competitive Battlecards | EvidLens{% endblock %}
+
+{% block content %}
+
+<div class="container-fluid">
+
+    <h2>Competitive Battlecards</h2>
+    <p class="text-muted">
+        Practical competitive intelligence for sales, marketing, procurement and leadership teams.
+    </p>
+
+    <div class="row g-3 mb-4">
+
+        {% for title, description in [
+            ('Sales Battlecards', 'Competitor strengths, weaknesses and sales responses.'),
+            ('Marketing Battlecards', 'Positioning, differentiation and messaging.'),
+            ('Procurement Battlecards', 'Supplier comparisons and negotiation intelligence.'),
+            ('Product Battlecards', 'Features, benefits and product comparisons.'),
+            ('Executive Battlecards', 'Strategic positioning and competitive implications.')
+        ] %}
+        <div class="col-md-4">
+            <div class="card shadow-sm border-0 h-100">
+                <div class="card-body">
+                    <h5>{{ title }}</h5>
+                    <p class="text-muted">{{ description }}</p>
+                    <button class="btn btn-outline-primary btn-sm"
+                            onclick="selectBattlecard('{{ title }}')">
+                        Create Battlecard
+                    </button>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-header bg-white">
+            <h5>Battlecard Builder</h5>
+        </div>
+
+        <div class="card-body">
+
+            <form id="battlecardForm">
+
+                <div class="mb-3">
+                    <label class="form-label">Battlecard Type *</label>
+                    <select id="battlecardType" class="form-select" required>
+                        <option value="">Select type…</option>
+                        <option>Sales Battlecards</option>
+                        <option>Marketing Battlecards</option>
+                        <option>Procurement Battlecards</option>
+                        <option>Product Battlecards</option>
+                        <option>Executive Battlecards</option>
+                    </select>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Competitor *</label>
+                    <select id="battlecardCompetitor" class="form-select" required>
+                        <option value="">Select competitor…</option>
+                    </select>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Key Strengths</label>
+                    <textarea class="form-control" id="strengths" rows="3"></textarea>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Key Weaknesses</label>
+                    <textarea class="form-control" id="weaknesses" rows="3"></textarea>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Our Competitive Advantage</label>
+                    <textarea class="form-control" id="advantage" rows="3"></textarea>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Recommended Response</label>
+                    <textarea class="form-control" id="response" rows="3"></textarea>
+                </div>
+
+                <button type="submit" class="btn btn-primary" id="saveBtn">Save Battlecard</button>
+                <button type="button" class="btn btn-outline-secondary" onclick="window.print()">Print Battlecard</button>
+
+            </form>
+
+            <div id="battlecardMessage" class="mt-3"></div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0 mt-4">
+        <div class="card-header bg-white"><h5>Saved Battlecards</h5></div>
+        <div class="card-body"><div id="savedList"><p class="text-muted">No battlecards saved yet.</p></div></div>
+    </div>
+
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+const LOCAL_KEY = "evidlens_battlecards";
+let competitorNames = {};
+
+function getLocal() { try { return JSON.parse(localStorage.getItem(LOCAL_KEY) || "[]"); } catch { return []; } }
+function setLocal(list) { localStorage.setItem(LOCAL_KEY, JSON.stringify(list)); }
+
+function selectBattlecard(type) {
+    document.getElementById("battlecardType").value = type;
+    document.getElementById("battlecardForm").scrollIntoView({ behavior: "smooth" });
+}
+
+async function loadCompetitors() {
+    try {
+        const r = await fetch("/api/competitive/competitors?limit=100");
+        if (!r.ok) return;
+        const data = await r.json();
+        const list = Array.isArray(data) ? data : data.items || [];
+        const sel = document.getElementById("battlecardCompetitor");
+        list.forEach(c => {
+            competitorNames[c.id] = c.name;
+            const o = document.createElement("option");
+            o.value = c.id; o.textContent = c.name;
+            sel.appendChild(o);
+        });
+    } catch (e) { console.error(e); }
+}
+
+function renderSaved() {
+    const list = getLocal();
+    const box = document.getElementById("savedList");
+    if (!list.length) { box.innerHTML = '<p class="text-muted">No battlecards saved yet.</p>'; return; }
+    box.innerHTML = list.map((b, i) => `
+        <div class="border rounded p-3 mb-2">
+            <strong>${b.type}</strong> vs ${competitorNames[b.competitor_id] || `#${b.competitor_id}`}
+            <small class="text-muted">${new Date(b.created_at).toLocaleDateString()}</small>
+            <p class="mb-1 small"><strong>Advantage:</strong> ${(b.advantage || "").slice(0, 200)}</p>
+            <p class="mb-0 small"><strong>Response:</strong> ${(b.response || "").slice(0, 200)}</p>
+            <button class="btn btn-sm btn-link p-0" onclick="loadSaved(${i})">Load</button>
+            <button class="btn btn-sm btn-link text-danger p-0 ms-2" onclick="deleteSaved(${i})">Delete</button>
+        </div>`).join("");
+}
+
+function loadSaved(i) {
+    const b = getLocal()[i];
+    if (!b) return;
+    document.getElementById("battlecardType").value = b.type;
+    document.getElementById("battlecardCompetitor").value = b.competitor_id;
+    document.getElementById("strengths").value = b.strengths || "";
+    document.getElementById("weaknesses").value = b.weaknesses || "";
+    document.getElementById("advantage").value = b.advantage || "";
+    document.getElementById("response").value = b.response || "";
+    document.getElementById("battlecardForm").scrollIntoView({ behavior: "smooth" });
+}
+
+function deleteSaved(i) {
+    const list = getLocal();
+    list.splice(i, 1);
+    setLocal(list);
+    renderSaved();
+}
+
+document.getElementById("battlecardForm").addEventListener("submit", async function(e) {
+    e.preventDefault();
+    const msg = document.getElementById("battlecardMessage");
+    const btn = document.getElementById("saveBtn");
+    btn.disabled = true;
+
+    const payload = {
+        type: document.getElementById("battlecardType").value,
+        battlecard_type: document.getElementById("battlecardType").value,
+        competitor_id: Number(document.getElementById("battlecardCompetitor").value),
+        strengths: document.getElementById("strengths").value.trim() || null,
+        weaknesses: document.getElementById("weaknesses").value.trim() || null,
+        advantage: document.getElementById("advantage").value.trim() || null,
+        competitive_advantage: document.getElementById("advantage").value.trim() || null,
+        response: document.getElementById("response").value.trim() || null,
+        recommended_response: document.getElementById("response").value.trim() || null,
+    };
+
+    try {
+        const response = await fetch("/api/competitive/battlecards", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(payload)
+        });
+
+        if (!response.ok && response.status !== 404 && response.status !== 405) {
+            const result = await response.json().catch(() => ({}));
+            let detail = result.detail || "Unable to save battlecard";
+            if (Array.isArray(detail)) detail = detail.map(d => `${(d.loc || []).join(".")}: ${d.msg}`).join("; ");
+            throw new Error(detail);
+        }
+
+        // FIX: Old form had no save at all - everything typed was lost on
+        // refresh, and Print printed the whole page. Now it persists locally
+        // (and server-side if POST /api/competitive/battlecards exists).
+        const list = getLocal();
+        list.unshift({ ...payload, created_at: new Date().toISOString(), local_only: response.status === 404 || response.status === 405 });
+        setLocal(list);
+        renderSaved();
+
+        msg.className = response.ok ? "alert alert-success mt-3" : "alert alert-warning mt-3";
+        msg.textContent = response.ok
+            ? "Battlecard saved successfully."
+            : "Server endpoint not available - battlecard saved in this browser. Ask backend to implement POST /api/competitive/battlecards to persist it server-side.";
+        this.reset();
+    } catch (error) {
+        msg.className = "alert alert-danger mt-3";
+        msg.textContent = error.message;
+    } finally {
+        btn.disabled = false;
+    }
+});
+
+loadCompetitors();
+renderSaved();
+</script>
+{% endblock %}
