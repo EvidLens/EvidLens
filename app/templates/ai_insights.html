@@ -4,7 +4,6 @@
 
 <div id="lens-page">
   <style>
-    /* FULL PAGE - NO TAILWIND, NO WIDGET, NO LAUNCHER */
     #lens-page{font-family:Inter,ui-sans-serif,system-ui,sans-serif;max-width:900px;margin:0 auto;padding:0 16px 16px}
     #lens-page *{box-sizing:border-box}
     #lens-chat{background:#fff;border:1px solid #DFE6EF;border-radius:19px;box-shadow:0 10px 40px rgba(10,31,68,.08);overflow:hidden;display:flex;flex-direction:column;height:calc(100vh - 140px);min-height:560px}
@@ -29,6 +28,13 @@
     #lens-input{outline:none;resize:none;min-height:48px;max-height:120px;flex:1;border:1px solid #E2E8F0;border-radius:14px;padding:14px;font-size:14px;line-height:1.5;font-family:inherit}
     #lens-input:focus{border-color:#14B8A6}
 
+    /* VOICE BUTTONS */
+    .lens-voice-btn{width:48px;height:48px;border-radius:12px;border:1px solid #E2E8F0;background:#fff;cursor:pointer;font-size:18px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+    .lens-voice-btn:hover{border-color:#14B8A6;background:#F0FAF9}
+    .lens-voice-btn.listening{background:#FEE2E2;border-color:#EF4444;animation:lensPulse 1s infinite alternate}
+    .lens-voice-btn.active{background:#CCFBF1;border-color:#14B8A6}
+    #lens-voice-status{font-size:11px;color:#0F766E;min-height:16px;margin-top:6px;padding:0 4px}
+
     .lens-header{padding:18px 22px;background:linear-gradient(115deg,#081B3A,#123B64);color:#fff;flex-shrink:0}
     .lens-header-top{display:flex;align-items:center;justify-content:space-between}
     .lens-header-left{display:flex;align-items:center;gap:12px}
@@ -37,12 +43,13 @@
     .lens-header-title{font-weight:800;font-size:16px}
     .lens-header-sub{display:flex;align-items:center;gap:8px;margin-top:4px}
     .lens-header-sub span:last-child{font-size:11px;color:#DBEAFE}
+    .lens-header-actions{display:flex;align-items:center;gap:8px}
     .lens-icon-btn{width:34px;height:34px;border-radius:9px;background:rgba(255,255,255,.1);border:none;color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:13px}
     .lens-icon-btn:hover{background:rgba(255,255,255,.2)}
+    .lens-icon-btn.active{background:#14B8A6;color:#073B39}
     .lens-header-bottom{margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,.1);display:flex;justify-content:space-between;align-items:center}
     .lens-header-bottom div{font-size:10px;letter-spacing:1.5px;font-weight:700;color:#DBEAFE;text-transform:uppercase}
     .lens-badge{font-size:10px;background:rgba(255,255,255,.1);padding:5px 10px;border-radius:999px;color:#99F6E4}
-
     .lens-welcome-kicker{font-size:11px;font-weight:800;letter-spacing:2px;color:#0F766E;text-transform:uppercase}
     .lens-welcome-title{font-size:30px;font-weight:900;color:#0A1F44;margin:12px 0 0;line-height:1.2}
     .lens-welcome-text{font-size:14px;color:#64748B;line-height:1.6;margin:12px 0 0;max-width:600px}
@@ -50,7 +57,6 @@
     .lens-tip{margin-top:22px;border-radius:14px;border:1px solid #CCFBF1;padding:14px;background:#EFF9F7;max-width:640px}
     .lens-tip-title{font-size:11px;font-weight:800;color:#115E59;text-transform:uppercase}
     .lens-tip-text{font-size:12px;color:#475569;margin-top:8px;line-height:1.6}
-
     #lens-typing,#lens-followups,#lens-chat > footer{flex-shrink:0}
     #lens-typing{padding:10px 22px;background:#fff;border-top:1px solid #F1F5F9}
     .lens-typing-row{display:flex;align-items:center;gap:8px;font-size:12px;color:#64748B}
@@ -80,7 +86,11 @@
             <div class="lens-header-sub"><span class="lens-dot"></span><span>EvidLens AI Assistant</span></div>
           </div>
         </div>
-        <button id="lens-clear" type="button" title="Clear conversation" class="lens-icon-btn">↺</button>
+        <div class="lens-header-actions">
+          <!-- VOICE OUTPUT TOGGLE -->
+          <button id="lens-speak-toggle" type="button" title="Voice replies on/off" class="lens-icon-btn">🔊</button>
+          <button id="lens-clear" type="button" title="Clear conversation" class="lens-icon-btn">↺</button>
+        </div>
       </div>
       <div class="lens-header-bottom">
         <div>Research · Insights · Impact</div>
@@ -93,7 +103,7 @@
         <div style="padding:12px 0 16px">
           <div class="lens-welcome-kicker">Welcome to EvidLens</div>
           <h2 class="lens-welcome-title">Intelligence begins with a question.</h2>
-          <p class="lens-welcome-text">Explore markets, analyse opportunities, understand consumer behaviour and make better-informed decisions. What would you like to investigate?</p>
+          <p class="lens-welcome-text">Explore markets, analyse opportunities, understand consumer behaviour and make better-informed decisions. Tap the mic and ask, or type below.</p>
         </div>
         <div class="lens-suggest-grid">
           <button class="lens-suggestion" data-prompt="Analyse the market opportunities in Kenya."><span>📊</span><span>Market opportunities</span></button>
@@ -104,8 +114,8 @@
           <button class="lens-suggestion" data-prompt="Analyse government policies and their implications for businesses."><span>⚖️</span><span>Policy intelligence</span></button>
         </div>
         <div class="lens-tip">
-          <div class="lens-tip-title">Intelligence tip</div>
-          <p class="lens-tip-text">Ask specific questions. Include the county, sector, product, target audience or time period to get more focused analysis.</p>
+          <div class="lens-tip-title">Voice tip</div>
+          <p class="lens-tip-text">Tap 🎤 and speak in English or Swahili. Tap 🔊 in the header to make Lens read answers aloud. Say a county, sector or product for a focused answer.</p>
         </div>
       </div>
     </main>
@@ -121,9 +131,12 @@
 
     <footer class="lens-footer">
       <form id="lens-form" class="lens-form">
-        <textarea id="lens-input" rows="1" maxlength="5000" placeholder="Ask Lens anything about markets..."></textarea>
+        <!-- VOICE INPUT -->
+        <button id="lens-mic" type="button" class="lens-voice-btn" title="Speak - tap and talk" aria-label="Voice input">🎤</button>
+        <textarea id="lens-input" rows="1" maxlength="5000" placeholder="Ask Lens anything - type or tap 🎤 to speak..."></textarea>
         <button id="lens-send" type="submit" class="lens-send" aria-label="Send message">↑</button>
       </form>
+      <div id="lens-voice-status"></div>
       <div class="lens-footer-note">
         <span>Powered by EvidLens</span>
         <span>AI-generated insights · Verify critical information</span>
@@ -146,8 +159,66 @@
   const welcome = root.querySelector("#lens-welcome");
   const followups = root.querySelector("#lens-followups");
   const followupList = root.querySelector("#lens-followup-list");
+  const micBtn = root.querySelector("#lens-mic");
+  const speakToggle = root.querySelector("#lens-speak-toggle");
+  const voiceStatus = root.querySelector("#lens-voice-status");
   let history = [];
   let busy = false;
+  let voiceOn = false; // Lens reads answers aloud
+  let listening = false;
+  let recognition = null;
+
+  // --- VOICE OUTPUT: Lens speaks ---
+  function speak(text) {
+    if (!voiceOn || !("speechSynthesis" in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(String(text).slice(0, 1000));
+      u.lang = "en-KE";
+      u.rate = 1;
+      window.speechSynthesis.speak(u);
+    } catch(e) {}
+  }
+  speakToggle.addEventListener("click", () => {
+    voiceOn = !voiceOn;
+    speakToggle.classList.toggle("active", voiceOn);
+    speakToggle.textContent = voiceOn ? "🔊" : "🔇";
+    voiceStatus.textContent = voiceOn ? "Voice replies ON - Lens will read answers aloud" : "Voice replies OFF";
+    if (!voiceOn) { try { window.speechSynthesis.cancel(); } catch(e) {} }
+    if (voiceOn) speak("Voice replies on. Ask me anything.");
+  });
+
+  // --- VOICE INPUT: User speaks ---
+  function setVoiceStatus(msg) { voiceStatus.textContent = msg || ""; }
+  micBtn.addEventListener("click", () => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { setVoiceStatus("Voice not supported in this browser - use Chrome / Edge."); return; }
+    if (listening && recognition) { recognition.stop(); return; }
+    try {
+      recognition = new SR();
+      recognition.lang = "en-KE";
+      recognition.interimResults = true;
+      recognition.continuous = false;
+      recognition.onstart = () => { listening = true; micBtn.classList.add("listening"); micBtn.textContent = "🔴"; setVoiceStatus("Listening... speak now"); };
+      recognition.onresult = (e) => {
+        let final = "";
+        for (let i = 0; i < e.results.length; i++) { if (e.results[i].isFinal) final += e.results[i][0].transcript; }
+        if (final) { input.value = final; input.dispatchEvent(new Event("input")); }
+      };
+      recognition.onend = () => {
+        listening = false; micBtn.classList.remove("listening"); micBtn.textContent = "🎤";
+        const text = input.value.trim();
+        if (text) { setVoiceStatus("Got it: " + text); sendMessage(text); }
+        else setVoiceStatus("");
+      };
+      recognition.onerror = (e) => {
+        listening = false; micBtn.classList.remove("listening"); micBtn.textContent = "🎤";
+        setVoiceStatus(e.error === "not-allowed" ? "Mic blocked - allow microphone in browser settings" : "Could not hear you - try again");
+      };
+      recognition.start();
+    } catch(e) { setVoiceStatus("Could not start voice - try again"); }
+  });
+
   function scrollBottom() { messages.scrollTop = messages.scrollHeight; }
   function addMessage(text, sender) {
     if (welcome) welcome.classList.add("hidden");
@@ -168,6 +239,7 @@
     row.appendChild(bubble);
     messages.appendChild(row);
     scrollBottom();
+    if (sender !== "user") speak(text); // <-- voice output here
   }
   function setBusy(value) {
     busy = value;
@@ -191,6 +263,7 @@
   async function sendMessage(message) {
     const msg = String(message || "").trim();
     if (!msg || busy) return;
+    if (listening && recognition) { try { recognition.stop(); } catch(e) {} }
     addMessage(msg, "user");
     input.value = ""; input.style.height = "48px";
     resetFollowups(); setBusy(true);
@@ -220,7 +293,8 @@
     history = [];
     messages.querySelectorAll(".lens-message").forEach(message => message.remove());
     if (welcome) welcome.classList.remove("hidden");
-    resetFollowups(); input.value = "";
+    resetFollowups(); input.value = ""; setVoiceStatus("");
+    try { window.speechSynthesis.cancel(); } catch(e) {}
   });
   input.focus();
 })();
