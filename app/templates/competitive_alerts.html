@@ -141,7 +141,47 @@ function getState() { try { return JSON.parse(localStorage.getItem(STATE_KEY) ||
 function setState(s) { localStorage.setItem(STATE_KEY, JSON.stringify(s)); }
 function fmtDate(v) { if (!v) return "—"; const d = new Date(v); return isNaN(d) ? String(v) : d.toLocaleDateString(); }
 
+function priorityBadge(priority) {
+    const p = (priority || "medium").toLowerCase();
+    const map = {
+        critical: "bg-danger",
+        high: "bg-warning text-dark",
+        medium: "bg-info text-dark",
+        low: "bg-success"
+    };
+    const span = document.createElement("span");
+    span.className = "badge " + (map[p] || "bg-secondary");
+    span.textContent = p.charAt(0).toUpperCase() + p.slice(1);
+    return span;
+}
+
+function statusBadge(status) {
+    const s = (status || "open").toLowerCase();
+    const map = {
+        open: "bg-primary",
+        acknowledged: "bg-warning text-dark",
+        dismissed: "bg-secondary"
+    };
+    const span = document.createElement("span");
+    span.className = "badge " + (map[s] || "bg-secondary");
+    span.textContent = s.charAt(0).toUpperCase() + s.slice(1);
+    return span;
+}
+
+function deriveThreatPriority(t) {
+    // FIX: old code defaulted everything to "medium" when priority was missing.
+    // Now: use priority -> severity -> threat_level -> strength, in that order.
+    const raw = (t.priority || t.severity || t.threat_level || t.threat || "").toString().toLowerCase();
+    if (["critical", "high", "medium", "low"].includes(raw)) return raw;
+    if (t.is_high_threat) return "high";
+    if (raw.includes("critical")) return "critical";
+    if (raw.includes("high")) return "high";
+    if (raw.includes("low")) return "low";
+    return "medium";
+}
+
 async function loadAlerts() {
+    const errEl = document.getElementById("alerts-error");
     try {
         const [competitors, threats, observations] = await Promise.all([
             fetch("/api/competitive/competitors?limit=100").then(r => r.ok ? r.json() : []),
@@ -164,8 +204,8 @@ async function loadAlerts() {
             const key = `threat-${t.id}`;
             allAlerts.push({
                 key,
-                priority: (t.priority || "medium").toLowerCase(),
-                title: `${(t.item_type || t.type || "threat")} - ${t.title}`,
+                priority: deriveThreatPriority(t),
+                title: `${(t.item_type || t.type || "threat")} - ${t.title || t.description || "Untitled threat"}`,
                 competitor_id: t.competitor_id,
                 date: t.created_at,
                 status: state[key] || (t.status === "closed" ? "dismissed" : "open"),
@@ -176,7 +216,7 @@ async function loadAlerts() {
             allAlerts.push({
                 key,
                 priority: /recall|critical|urgent/i.test(`${o.title || ""} ${o.description || ""}`) ? "critical" : "high",
-                title: o.title,
+                title: o.title || o.description || "Observation",
                 competitor_id: o.competitor_id,
                 date: o.detected_at || o.created_at,
                 status: state[key] || "open",
@@ -184,9 +224,14 @@ async function loadAlerts() {
         });
         allAlerts.sort((a, b) => (RANK[b.priority] || 0) - (RANK[a.priority] || 0) || new Date(b.date || 0) - new Date(a.date || 0));
 
+        if (errEl) { errEl.classList.add("d-none"); errEl.textContent = ""; }
         renderAlerts();
     } catch (e) {
         console.error(e);
+        if (errEl) {
+            errEl.classList.remove("d-none");
+            errEl.textContent = "Could not load alerts. Check your connection and try again.";
+        }
         document.getElementById("alertTable").innerHTML =
             '<tr><td colspan="6" class="text-danger text-center">Could not load alerts.</td></tr>';
     }
@@ -205,16 +250,32 @@ function renderAlerts() {
     tbody.innerHTML = "";
     const filtered = allAlerts.filter(a => (RANK[a.priority] || 0) >= (RANK[min] || 0) && (!statusF || a.status === statusF));
     if (!filtered.length) {
-        tbody.innerHTML = '<tr><td colspan="6" class="text-center">No alerts at this priority / status.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center">No alerts at this priority / status. Add a threat/opportunity or observation to see alerts here.</td></tr>';
         return;
     }
     filtered.forEach(a => {
         const row = document.createElement("tr");
-        [a.priority, a.title, competitorNames[a.competitor_id] || "—", fmtDate(a.date), a.status].forEach(v => {
-            const cell = document.createElement("td");
-            cell.textContent = v || "—";
-            row.appendChild(cell);
-        });
+
+        const priorityCell = document.createElement("td");
+        priorityCell.appendChild(priorityBadge(a.priority));
+        row.appendChild(priorityCell);
+
+        const titleCell = document.createElement("td");
+        titleCell.textContent = a.title || "—";
+        row.appendChild(titleCell);
+
+        const compCell = document.createElement("td");
+        compCell.textContent = competitorNames[a.competitor_id] || "—";
+        row.appendChild(compCell);
+
+        const dateCell = document.createElement("td");
+        dateCell.textContent = fmtDate(a.date);
+        row.appendChild(dateCell);
+
+        const statusCell = document.createElement("td");
+        statusCell.appendChild(statusBadge(a.status));
+        row.appendChild(statusCell);
+
         const actionCell = document.createElement("td");
         if (a.status === "open") {
             const ack = document.createElement("button");
