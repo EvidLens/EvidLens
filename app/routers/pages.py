@@ -144,13 +144,12 @@ def _risk_data(request: Request, db: Session, user):
         data = []
     return data
 
-@router.get("/market/risk", response_class=HTMLResponse)
-def risk_sentinel_page(request: Request, db: Session = Depends(get_db), user: AuthUser = Depends(get_current_user_optional)):
-    redir = _needs_login(request, user)
-    if redir is not None:
-        return redir
-    data = _risk_data(request, db, user)
-    return safe_template(request, "market_risk.html", {"request": request, "current_user": user, "news": data, "risk_alerts": data, "risks": data, "risk": data}, "Risk Sentinel")
+# ---------------------------------------------------------
+# RISK SENTINEL - DELETED from pages.py
+# /market/risk is now ONLY in app/modules/risk_sentinel/router.py
+# Do NOT re-add it here - it passed news dicts as risks and
+# crashed market_risk.html with 'total' is undefined.
+# ---------------------------------------------------------
 
 @router.get("/market/export", response_class=HTMLResponse)
 def export_navigator_page(request: Request, db: Session = Depends(get_db), user: AuthUser = Depends(get_current_user_optional)):
@@ -373,12 +372,10 @@ def privacy(request: Request):
     return static_page(request, "privacy")
 
 @router.get("/risk", response_class=HTMLResponse)
-def risk(request: Request, db: Session = Depends(get_db), user: AuthUser = Depends(get_current_user_optional)):
-    redir = _needs_login(request, user)
-    if redir is not None:
-        return redir
-    data = _risk_data(request, db, user)
-    return safe_template(request, "market_risk.html", {"request": request, "current_user": user, "news": data, "risk_alerts": data, "risks": data, "risk": data}, "Risk")
+def risk(request: Request):
+    # FIX: old /risk alias now just redirects to the real Risk Sentinel.
+    # Do NOT render market_risk.html here - it needs Risk table context.
+    return RedirectResponse(url="/market/risk", status_code=302)
 
 @router.get("/security", response_class=HTMLResponse)
 def security(request: Request, db: Session = Depends(get_db), user: AuthUser = Depends(get_current_user_optional)):
