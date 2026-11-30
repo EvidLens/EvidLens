@@ -85,14 +85,60 @@ def _is_admin(user) -> bool:
     except Exception:
         pass
     return False
-def _effective_plan(workspace, user):
-    # Admin: ENTERPRISE in code, even if DB says Free / workspace is None.
+def _owner_effective_plan(db, workspace):
+    """Workspace OWNER's plan is the source of truth — members inherit it."""
+    if not workspace:
+        return None
+    owner_id = getattr(workspace, "owner_id", None)
+    if not owner_id:
+        return None
+    # 1. Owner is admin -> ENTERPRISE, even if ws.plan / subscription rows say Free
+    try:
+        owner = db.get(AuthUser, int(owner_id))
+    except Exception:
+        owner = None
+    if owner is not None and _is_admin(owner):
+        try:
+            from app.core.plans import PLANS
+            return PLANS["ENTERPRISE"]
+        except Exception:
+            return {"code": "ENTERPRISE", "engines": ["competitive", "demand", "pricing", "location", "consumer", "risk", "policy", "knowledge", "reports", "ai", "export", "funding", "local_sales"]}
+    # 2. Owner's active UserSubscription
+    try:
+        from app.core.models import UserSubscription
+        from app.core.plans import PLANS
+        from app.core.billing import normalize_plan as _norm
+        sub = db.exec(select(UserSubscription).where(UserSubscription.user_id == int(owner_id), UserSubscription.status == "active")).first()
+        if sub:
+            raw = getattr(sub, "plan_code", None) or getattr(sub, "plan_name", None) or getattr(sub, "plan", None) or "FREE"
+            code = _norm(raw)
+            if code in PLANS:
+                return PLANS[code]
+    except Exception:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+    # 3. Fall back to get_plan_for_user with the OWNER (not the viewer/member)
+    try:
+        if owner is not None:
+            return get_plan_for_user(workspace, user=owner)
+    except Exception:
+        pass
+    return None
+def _effective_plan(workspace, user, db=None):
+    # Admin viewer: ENTERPRISE in code, even if DB says Free / workspace is None.
     if _is_admin(user):
         try:
             from app.core.plans import PLANS
             return PLANS["ENTERPRISE"]
         except Exception:
             return {"code": "ENTERPRISE", "engines": ["competitive", "demand", "pricing", "location", "consumer", "risk", "policy", "knowledge", "reports", "ai", "export", "funding", "local_sales"]}
+    # NEW: workspace OWNER's plan wins — this is what makes members inherit ENTERPRISE
+    if db is not None and workspace is not None:
+        owner_plan = _owner_effective_plan(db, workspace)
+        if owner_plan:
+            return owner_plan
     try:
         return get_plan_for_user(workspace, user=user)
     except Exception:
@@ -836,7 +882,7 @@ def root(request: Request, current_user: Optional[AuthUser] = Depends(get_curren
     active_ws = _get_active_workspace(db, current_user)
     try:
         from app.core.plans import ROUTE_TO_ENGINE
-        plan_dict = _effective_plan(active_ws, current_user)
+        plan_dict = _effective_plan(active_ws, current_user, db=db)
         allowed = plan_dict["engines"]
         plan_code = plan_dict["code"]
     except Exception:
@@ -958,7 +1004,7 @@ def health():
 def debug_whoami(current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     from app.core.plans import ADMIN_EMAILS
     ws = _get_active_workspace(db, current_user)
-    plan = _effective_plan(ws, current_user)
+    plan = _effective_plan(ws, current_user, db=db)
     return {"email_in_db": getattr(current_user, "email", None), "is_admin_plans_py": is_admin(current_user), "is_admin_main_py_hardcoded": _is_admin(current_user), "admin_emails_loaded": sorted(list(ADMIN_EMAILS)), "admin_email_env_raw": os.getenv("ADMIN_EMAIL"), "active_workspace_id": getattr(current_user, "current_workspace_id", None), "active_workspace_found": ws is not None, "active_workspace_plan_in_db": getattr(ws, "plan", None) if ws else None, "effective_plan": plan["code"], "effective_engines": plan["engines"], "module_count_should_be": len(plan["engines"])}
 if __name__ == "__main__":
     import uvicorn
