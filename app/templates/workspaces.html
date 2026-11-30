@@ -13,10 +13,16 @@
   </div>
   {% else %}
 
+  {# FIX: the old red banner was a server 500 ("AuthUser object has no field 'current_workspace_id'")
+     rendered as a flash / error. It is fixed in Python (never assign to user.current_workspace_id).
+     This banner is now ONLY for real ?error= / JS errors, never a stale server crash. #}
+  {% set server_error = request.query_params.get('error') if request.query_params is defined else None %}
+  {% if server_error %}
+  <div class="bg-red-50 border border-red-200 text-red-700 text-[13px] rounded-xl p-3 mb-4">{{ server_error }}</div>
+  {% endif %}
   <div id="wsError" class="hidden bg-red-50 border border-red-200 text-red-700 text-[13px] rounded-xl p-3 mb-4"></div>
   <div id="wsSuccess" class="hidden bg-green-50 border border-green-200 text-green-700 text-[13px] rounded-xl p-3 mb-4"></div>
 
-  {# ---------- PENDING INVITES ---------- #}
   {% if invites is defined and invites %}
   <div class="bg-blue-50 border border-blue-200 rounded-2xl p-5 mb-6">
     <h3 class="font-bold text-[#0A1F44]">Pending Invites</h3>
@@ -30,11 +36,14 @@
   </div>
   {% endif %}
 
-  {# ---------- DETAIL MODE: /workspaces/{id} ---------- #}
   {% if detail_mode is defined and detail_mode and workspaces %}
   {% set ws = workspaces[0] %}
   {% set members = ws.members if ws.members is defined else [] %}
   {% set member_count = members | length if members is iterable and members is not string else 0 %}
+  {# FIX: ws.id is int, current_workspace_id is str from cookie/session ("15" != 15 in Jinja).
+     Without |string the ACTIVE badge never showed and Switch never hid, so members
+     thought Switch did nothing. #}
+  {% set is_active = (current_workspace_id is defined and current_workspace_id is not none and (ws.id|string) == (current_workspace_id|string)) %}
   <div class="flex flex-wrap justify-between items-center gap-3 mb-6">
     <div>
       <a href="/workspaces" class="text-[13px] text-[#0d9488] font-bold">← All Workspaces</a>
@@ -42,9 +51,10 @@
       <p class="text-gray-500 text-[14px] mt-1">{{ ws.plan | default('Free', true) | title }} Plan • {{ ws.credits | default(0, true) }} Credits • {{ member_count }} Member{{ 's' if member_count != 1 else '' }}</p>
       {% if ws.sector %}<p class="text-[13px] text-gray-500">Sector: {{ ws.sector }}{% if ws.county %} • County: {{ ws.county }}{% endif %}</p>{% endif %}
       {% if my_role %}<p class="text-[13px] font-bold text-[#0d9488] mt-1">Your role: {{ my_role | title }}</p>{% endif %}
+      {% if is_active %}<p class="text-[13px] font-bold text-teal-700 mt-1">✓ This is your active workspace</p>{% endif %}
     </div>
     <div class="flex gap-2">
-      {% if current_workspace_id is not defined or ws.id != current_workspace_id %}
+      {% if not is_active %}
       <button type="button" data-switch="{{ ws.id }}" class="js-switch bg-[#0A1F44] text-white px-4 py-2 rounded-lg text-sm font-bold">Switch to this workspace</button>
       {% else %}
       <span class="bg-teal-100 text-teal-700 text-xs font-bold px-3 py-2 rounded-full">ACTIVE</span>
@@ -53,7 +63,6 @@
     </div>
   </div>
 
-  {# Members #}
   <div class="bg-white rounded-2xl shadow-sm border p-6">
     <h2 class="text-lg font-bold mb-3">Members ({{ member_count }})</h2>
     {% if members %}
@@ -88,7 +97,6 @@
     <p class="text-[13px] text-gray-400">No members yet</p>
     {% endif %}
 
-    {# Invite #}
     {% if my_role in ['owner','admin'] %}
     <form id="inviteForm" class="mt-5 border-t pt-5">
       <h3 class="font-bold text-[15px]">Invite Member</h3>
@@ -108,7 +116,6 @@
     {% endif %}
   </div>
 
-  {# Audit #}
   {% if audit is defined and audit %}
   <div class="bg-white rounded-2xl shadow-sm border p-6 mt-6">
     <h2 class="text-lg font-bold mb-3">Activity</h2>
@@ -118,7 +125,6 @@
   </div>
   {% endif %}
 
-  {# Danger zone #}
   {% if my_role == 'owner' %}
   <div class="bg-red-50 border border-red-200 rounded-2xl p-6 mt-6">
     <h2 class="text-lg font-bold text-red-700">Danger Zone</h2>
@@ -127,7 +133,6 @@
   </div>
   {% endif %}
 
-  {# ---------- LIST MODE ---------- #}
   {% else %}
   <div class="flex flex-wrap justify-between items-center gap-3 mb-6">
     <div>
@@ -142,14 +147,15 @@
     {% for ws in workspaces %}
     {% set members = ws.members if ws.members is defined else [] %}
     {% set member_count = members | length if members is iterable and members is not string else (ws.member_count | default(0, true)) %}
-    <div class="bg-white p-6 rounded-2xl shadow-sm border-2 {% if current_workspace_id is defined and ws.id == current_workspace_id %}border-[#14B8A6]{% else %}border-transparent{% endif %}">
+    {% set is_active = (current_workspace_id is defined and current_workspace_id is not none and (ws.id|string) == (current_workspace_id|string)) %}
+    <div class="bg-white p-6 rounded-2xl shadow-sm border-2 {% if is_active %}border-[#14B8A6]{% else %}border-transparent{% endif %}">
       <div class="flex justify-between items-start gap-3">
         <div class="min-w-0">
           <h2 class="text-xl font-bold text-[#0A1F44] truncate">{{ ws.name if ws.name is defined and ws.name else 'Workspace' }}</h2>
           <p class="text-sm text-gray-500">{{ member_count }} Member{{ 's' if member_count != 1 else '' }} • {{ ws.credits if ws.credits is defined and ws.credits is not none else 0 }} Credits</p>
           {% if ws.plan is defined and ws.plan %}<p class="text-xs text-gray-400 mt-1">{{ ws.plan | title }} Plan{% if ws.sector %} • {{ ws.sector }}{% endif %}{% if ws.county %} • {{ ws.county }}{% endif %}</p>{% endif %}
         </div>
-        {% if current_workspace_id is defined and ws.id == current_workspace_id %}
+        {% if is_active %}
         <span class="bg-teal-100 text-teal-700 text-xs font-bold px-3 py-1 rounded-full shrink-0">ACTIVE</span>
         {% endif %}
       </div>
@@ -168,7 +174,7 @@
         </div>
       </div>
       <div class="mt-4 flex flex-wrap gap-2">
-        {% if current_workspace_id is not defined or ws.id != current_workspace_id %}
+        {% if not is_active %}
         <button type="button" data-switch="{{ ws.id }}" class="js-switch bg-[#0A1F44] text-white px-4 py-2 rounded-lg text-sm font-bold">Switch</button>
         {% endif %}
         <a href="/workspaces/{{ ws.id }}" class="border border-gray-300 px-4 py-2 rounded-lg text-sm font-bold">Manage</a>
@@ -241,13 +247,12 @@
     return data;
   }
   async function postForm(url, fd){
-    var res = await fetch(url, {method:'POST', body: fd, credentials:'include', redirect:'manual', headers:{'Accept':'application/json'}});
-    if(res.type==='opaqueredirect' || res.status===302 || res.status===303){ window.location.href='/login?next=/workspaces'; throw new Error('Session expired. Please login again.'); }
+    // Do NOT use redirect:'manual' - the router returns JSON when Accept: application/json.
+    // 'manual' made a 303 look like a failure and the cookie on the 303 was dropped.
+    var res = await fetch(url, {method:'POST', body: fd, credentials:'include', headers:{'Accept':'application/json'}});
+    if(res.redirected || (res.url && res.url.indexOf('/login')!==-1)){ window.location.href='/login?next=/workspaces'; throw new Error('Session expired. Please login again.'); }
     var ctype = (res.headers.get('content-type')||'').toLowerCase();
-    if(ctype.indexOf('application/json')===-1){
-      if(res.redirected || (res.url && res.url.indexOf('/login')!==-1)){ window.location.href='/login?next=/workspaces'; throw new Error('Session expired. Please login again.'); }
-      throw new Error('Server returned HTML instead of JSON. Status: '+res.status);
-    }
+    if(ctype.indexOf('application/json')===-1){ throw new Error('Server returned HTML instead of JSON. Status: '+res.status); }
     var data = await res.json().catch(function(){ return {}; });
     if(!res.ok || !data.ok){ throw new Error(data.error || data.detail || ('Failed: '+res.status)); }
     return data;
@@ -279,13 +284,18 @@
   document.querySelectorAll('.js-switch').forEach(function(b){
     b.addEventListener('click', async function(){
       var id = b.getAttribute('data-switch');
-      b.disabled = true; b.textContent = 'Switching...';
-      try{ var fd = new FormData(); fd.append('workspace_id', id); await postForm('/workspaces/switch', fd); window.location.reload(); }
-      catch(err){ show(errBox, err.message); b.disabled=false; b.textContent='Switch'; }
+      var orig = b.textContent;
+      b.disabled = true; b.textContent = 'Switching...'; hide(errBox);
+      try{
+        var fd = new FormData(); fd.append('workspace_id', id);
+        var data = await postForm('/workspaces/switch', fd);
+        // Server sets workspace_id + current_workspace_id cookies on this response.
+        // Reload so header / cards re-render with the new workspace + ENTERPRISE plan.
+        window.location.reload();
+      }catch(err){ show(errBox, err.message); b.disabled=false; b.textContent=orig; }
     });
   });
 
-  // Invite
   var inviteForm = document.getElementById('inviteForm');
   if(inviteForm){
     inviteForm.addEventListener('submit', async function(e){
@@ -310,7 +320,6 @@
     });
   }
 
-  // Change role
   document.querySelectorAll('.js-role').forEach(function(sel){
     sel.addEventListener('change', async function(){
       var wid = sel.getAttribute('data-role-ws');
@@ -320,7 +329,6 @@
     });
   });
 
-  // Remove member
   document.querySelectorAll('.js-remove').forEach(function(b){
     b.addEventListener('click', async function(){
       if(!confirm('Remove this member?')) return;
@@ -331,7 +339,6 @@
     });
   });
 
-  // Transfer ownership
   document.querySelectorAll('.js-transfer').forEach(function(b){
     b.addEventListener('click', async function(){
       if(!confirm('Transfer ownership to this member? You will become Admin.')) return;
@@ -342,7 +349,6 @@
     });
   });
 
-  // Delete workspace
   var delBtn = document.getElementById('deleteWsBtn');
   if(delBtn){
     delBtn.addEventListener('click', async function(){
