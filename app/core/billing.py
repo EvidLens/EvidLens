@@ -12,6 +12,7 @@ from typing import List, Optional
 from app.core.db import get_session
 from app.core.models import UserSubscription
 from app.modules.auth.dependencies import get_current_user
+from app.core.plans import is_admin, ALL_MODULE_NAMES
 
 UTC = timezone.utc
 router = APIRouter(prefix="/api/billing", tags=["billing"])
@@ -111,7 +112,10 @@ def normalize_plan(name: Optional[str]) -> str:
         return clean
     return "FREE"
 
-def plan_payload(name: str, billing: str = "monthly") -> dict:
+def plan_payload(name: str, billing: str = "monthly", user=None) -> dict:
+    # ADMIN BYPASS — admin always gets ENTERPRISE payload, even if name == FREE
+    if user is not None and is_admin(user):
+        name = "ENTERPRISE"
     norm = normalize_plan(name)
     price = PLAN_YEARLY_PRICE[norm] if billing == "yearly" else PLAN_PRICE[norm]
     return {
@@ -122,12 +126,16 @@ def plan_payload(name: str, billing: str = "monthly") -> dict:
         "billing": billing,
         "days": 365 if billing == "yearly" else PLAN_DAYS[norm],
         "modules": PLAN_MODULES[norm],
+        "module_names": PLAN_MODULES[norm],
+        "engine_keys": PLAN_MODULES[norm],
         "limits": PLAN_LIMITS[norm],
         # Flat fields for pricing.html / billing.html that read them directly
         "workspaces": PLAN_LIMITS[norm]["workspaces"],
         "members": PLAN_LIMITS[norm]["members"],
         "credits_per_month": PLAN_LIMITS[norm]["credits_per_month"],
+        "credits": 999999 if (user is not None and is_admin(user)) else PLAN_LIMITS[norm]["credits_per_month"],
         "engines": PLAN_LIMITS[norm]["engines"],
+        "is_admin": bool(user is not None and is_admin(user)),
     }
 
 def _get_active_workspace(db: Session, user):
@@ -158,9 +166,12 @@ class SubscribeRequest(BaseModel):
 
 @page_router.get("/", response_class=HTMLResponse)
 async def billing_page(request: Request, current_user=Depends(get_current_user), db: Session = Depends(get_session)):
-    plans_list = [plan_payload(name, "monthly") for name in PLAN_NAMES]
-    plans_list_yearly = [plan_payload(name, "yearly") for name in PLAN_NAMES]
+    plans_list = [plan_payload(name, "monthly", user=current_user) for name in PLAN_NAMES]
+    plans_list_yearly = [plan_payload(name, "yearly", user=current_user) for name in PLAN_NAMES]
     ws = _get_active_workspace(db, current_user)
+    # ADMIN BYPASS — billing page shows ENTERPRISE for admin, even if ws.plan == Free in DB
+    ws_plan = "ENTERPRISE" if is_admin(current_user) else normalize_plan(getattr(ws, "plan", "Free") if ws else "Free")
+    ws_credits = 999999 if is_admin(current_user) else (getattr(ws, "credits", 0) if ws else 0)
     # Billing page shows the ACTIVE WORKSPACE's plan + credits, not the user's
     ctx = {
         "request": request,
@@ -172,8 +183,9 @@ async def billing_page(request: Request, current_user=Depends(get_current_user),
         "workspaces": _get_workspaces_for_user(db, current_user.id) if current_user else [],
         "current_workspace_id": getattr(current_user, "current_workspace_id", None),
         "active_workspace": ws,
-        "workspace_plan": normalize_plan(getattr(ws, "plan", "Free") if ws else "Free"),
-        "workspace_credits": getattr(ws, "credits", 0) if ws else 0,
+        "workspace_plan": ws_plan,
+        "workspace_credits": ws_credits,
+        "is_admin": is_admin(current_user),
     }
     return templates.TemplateResponse("billing.html", ctx)
 
@@ -188,6 +200,27 @@ def get_plans():
 
 @router.get("/my-subscription")
 def my_subscription(db: Session = Depends(get_session), user=Depends(get_current_user)):
+    # ADMIN BYPASS — must come FIRST, before workspace / UserSubscription lookup.
+    # This is what base.html / dashboard.html read via window.allowedModules.
+    if is_admin(user):
+        return {
+            "plan": "ENTERPRISE",
+            "plan_code": "ENTERPRISE",
+            "modules": PLAN_MODULES["ENTERPRISE"],
+            "module_names": PLAN_MODULES["ENTERPRISE"],
+            "engine_keys": ALL_MODULE_NAMES,
+            "limits": PLAN_LIMITS["ENTERPRISE"],
+            "workspace_id": getattr(user, "current_workspace_id", None),
+            "workspace_name": "Admin Workspace",
+            "credits": 999999,
+            "credits_remaining": 999999,
+            "credits_per_month": 999999,
+            "expired": False,
+            "expires_at": None,
+            "is_admin": True,
+            "workspaces": None,
+            "members": None,
+        }
     # NEW: plan comes from ACTIVE WORKSPACE, not from UserSubscription row.
     # Old UserSubscription rows are kept as a fallback for users with no workspace yet.
     ws = _get_active_workspace(db, user)
@@ -244,6 +277,9 @@ def my_subscription(db: Session = Depends(get_session), user=Depends(get_current
 
 @router.post("/subscribe")
 def subscribe(req: SubscribeRequest, db: Session = Depends(get_session), user=Depends(get_current_user)):
+    # ADMIN BYPASS — admin never needs to pay. Don't create a fake payment row.
+    if is_admin(user):
+        return {"status": "success", "plan": "ENTERPRISE", "billing": req.billing or "monthly", "expires_at": None, "workspace_id": getattr(user, "current_workspace_id", None), "workspace_name": None, "credits": 999999, "is_admin": True}
     plan = normalize_plan(req.plan_name)
     if plan == "FREE":
         raise HTTPException(status_code=400, detail="FREE plan needs no subscription. Use free credits or upgrade.")
