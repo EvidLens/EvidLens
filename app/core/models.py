@@ -648,3 +648,15 @@ class SavedFair(SQLModel, table=True):
     city: str = ""
     remind: bool = Field(default=True)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+class WorkspaceInvite(SQLModel, table=True):
+    __tablename__ = "workspace_invites"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    workspace_id: int = Field(foreign_key="workspaces.id", index=True)
+    email: str = Field(index=True)
+    role: str = Field(default="member")
+    token: str = Field(unique=True, index=True)
+    invited_by: Optional[int] = Field(default=None)
+    expires_at: Optional[datetime] = Field(default=None)
+    accepted_at: Optional[datetime] = Field(default=None)
+    created_at: datetime = Field(default_factory=datetime.utcnow)
