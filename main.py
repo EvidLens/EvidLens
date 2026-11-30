@@ -191,6 +191,7 @@ def fix_reports_table():
     add_cols.append("ADD COLUMN IF NOT EXISTS ward VARCHAR(100)")
     add_cols.append("ADD COLUMN IF NOT EXISTS town VARCHAR(100)")
     add_cols.append("ADD COLUMN IF NOT EXISTS country VARCHAR(100) DEFAULT 'Kenya'")
+    add_cols.append("ADD COLUMN IF NOT EXISTS workspace_id VARCHAR(50) DEFAULT 'default'")
     try:
         with engine.connect() as conn:
             for col in add_cols:
@@ -248,7 +249,15 @@ def fix_export_opportunities_table():
 def fix_audit_table():
     try:
         with engine.connect() as conn:
-            conn.execute(text("""CREATE TABLE IF NOT EXISTS audit_logs (id SERIAL PRIMARY KEY, user_id INTEGER, action VARCHAR(100), report_id INTEGER, ip VARCHAR(50), user_agent TEXT, created_at TIMESTAMP DEFAULT NOW())"""))
+            conn.execute(text("""CREATE TABLE IF NOT EXISTS audit_logs (id SERIAL PRIMARY KEY, workspace_id VARCHAR(50), user_id INTEGER, action VARCHAR(100), report_id INTEGER, entity_type VARCHAR(100), entity_id VARCHAR(100), old_value VARCHAR(1000), new_value VARCHAR(1000), ip VARCHAR(50), user_agent TEXT, created_at TIMESTAMP DEFAULT NOW())"""))
+            conn.commit()
+            # If audit_logs already existed from old version, add missing cols
+            for col in ["ADD COLUMN IF NOT EXISTS workspace_id VARCHAR(50)", "ADD COLUMN IF NOT EXISTS entity_type VARCHAR(100)", "ADD COLUMN IF NOT EXISTS entity_id VARCHAR(100)", "ADD COLUMN IF NOT EXISTS old_value VARCHAR(1000)", "ADD COLUMN IF NOT EXISTS new_value VARCHAR(1000)", "ADD COLUMN IF NOT EXISTS report_id INTEGER", "ADD COLUMN IF NOT EXISTS ip VARCHAR(50)", "ADD COLUMN IF NOT EXISTS user_agent TEXT"]:
+                try:
+                    conn.execute(text(f"ALTER TABLE audit_logs {col}")); conn.commit()
+                except Exception: conn.rollback()
+            # Business OS has its own table — never reuse audit_logs
+            conn.execute(text("""CREATE TABLE IF NOT EXISTS business_audit_logs (id SERIAL PRIMARY KEY, business_id INTEGER, user_id INTEGER, action VARCHAR(255), entity VARCHAR(255), entity_id INTEGER, timestamp TIMESTAMP DEFAULT NOW(), details TEXT)"""))
             conn.commit()
         print("✓ AUDIT_LOGS READY")
     except Exception as e:
@@ -434,36 +443,50 @@ def fix_competitive_settings_tables():
 def fix_workspace_tables():
     try:
         with engine.connect() as conn:
-            # Workspace identity columns
+            # Workspace identity columns — MUST match app/core/models.py Workspace
             for col in [
-                "ADD COLUMN IF NOT EXISTS logo_url VARCHAR",
-                "ADD COLUMN IF NOT EXISTS sector VARCHAR",
-                "ADD COLUMN IF NOT EXISTS county VARCHAR",
-                "ADD COLUMN IF NOT EXISTS currency VARCHAR DEFAULT 'KES'",
-                "ADD COLUMN IF NOT EXISTS timezone VARCHAR DEFAULT 'Africa/Nairobi'",
-                "ADD COLUMN IF NOT EXISTS status VARCHAR DEFAULT 'active'",
+                "ADD COLUMN IF NOT EXISTS logo_url VARCHAR(500)",
+                "ADD COLUMN IF NOT EXISTS sector VARCHAR(100)",
+                "ADD COLUMN IF NOT EXISTS county VARCHAR(100)",
+                "ADD COLUMN IF NOT EXISTS currency VARCHAR(10) DEFAULT 'KES'",
+                "ADD COLUMN IF NOT EXISTS timezone VARCHAR(50) DEFAULT 'Africa/Nairobi'",
+                "ADD COLUMN IF NOT EXISTS status VARCHAR(20) DEFAULT 'active'",
+                "ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT NOW()",
+                "ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT NOW()",
             ]:
                 try:
                     conn.execute(text(f"ALTER TABLE workspaces {col}")); conn.commit()
                 except Exception: conn.rollback()
+            # Workspace members — ensure full_name / email
+            for col in ["ADD COLUMN IF NOT EXISTS full_name VARCHAR(150)", "ADD COLUMN IF NOT EXISTS email VARCHAR(255)", "ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT NOW()"]:
+                try:
+                    conn.execute(text(f"ALTER TABLE workspace_members {col}")); conn.commit()
+                except Exception: conn.rollback()
             # Invites table
-            conn.execute(text("CREATE TABLE IF NOT EXISTS workspace_invites (id SERIAL PRIMARY KEY, workspace_id INTEGER REFERENCES workspaces(id) ON DELETE CASCADE, email VARCHAR, role VARCHAR DEFAULT 'member', token VARCHAR UNIQUE, invited_by INTEGER, expires_at TIMESTAMP, accepted_at TIMESTAMP, created_at TIMESTAMP DEFAULT NOW())"))
+            conn.execute(text("CREATE TABLE IF NOT EXISTS workspace_invites (id SERIAL PRIMARY KEY, workspace_id INTEGER REFERENCES workspaces(id) ON DELETE CASCADE, email VARCHAR(255), role VARCHAR(20) DEFAULT 'member', token VARCHAR(255) UNIQUE, invited_by INTEGER, expires_at TIMESTAMP, accepted_at TIMESTAMP, created_at TIMESTAMP DEFAULT NOW())"))
             conn.commit()
+            for col in ["ADD COLUMN IF NOT EXISTS token VARCHAR(255)", "ADD COLUMN IF NOT EXISTS invited_by INTEGER", "ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP", "ADD COLUMN IF NOT EXISTS accepted_at TIMESTAMP", "ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT NOW()"]:
+                try:
+                    conn.execute(text(f"ALTER TABLE workspace_invites {col}")); conn.commit()
+                except Exception: conn.rollback()
             # Audit: workspace-scoped columns
             for col in [
-                "ADD COLUMN IF NOT EXISTS workspace_id VARCHAR",
+                "ADD COLUMN IF NOT EXISTS workspace_id VARCHAR(50)",
                 "ADD COLUMN IF NOT EXISTS entity_type VARCHAR(100)",
-                "ADD COLUMN IF NOT EXISTS entity_id VARCHAR",
-                "ADD COLUMN IF NOT EXISTS old_value TEXT",
-                "ADD COLUMN IF NOT EXISTS new_value TEXT",
+                "ADD COLUMN IF NOT EXISTS entity_id VARCHAR(100)",
+                "ADD COLUMN IF NOT EXISTS old_value VARCHAR(1000)",
+                "ADD COLUMN IF NOT EXISTS new_value VARCHAR(1000)",
             ]:
                 try:
                     conn.execute(text(f"ALTER TABLE audit_logs {col}")); conn.commit()
                 except Exception: conn.rollback()
+            # Business OS audit — own table
+            conn.execute(text("CREATE TABLE IF NOT EXISTS business_audit_logs (id SERIAL PRIMARY KEY, business_id INTEGER, user_id INTEGER, action VARCHAR(255), entity VARCHAR(255), entity_id INTEGER, timestamp TIMESTAMP DEFAULT NOW(), details TEXT)"))
+            conn.commit()
             # Isolation: workspace_id on every data table
             for tbl in ["competitors", "price_data", "market_metrics", "risks", "social_mentions", "news_articles", "knowledge_chunks", "export_opportunities", "competitive_settings", "competitive_integrations"]:
                 try:
-                    conn.execute(text(f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS workspace_id VARCHAR DEFAULT 'default'")); conn.commit()
+                    conn.execute(text(f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS workspace_id VARCHAR(50) DEFAULT 'default'")); conn.commit()
                 except Exception: conn.rollback()
         print("✓ WORKSPACE TABLES MIGRATED")
     except Exception as e:
@@ -492,9 +515,10 @@ def force_create_tables():
     tables.append("""CREATE TABLE IF NOT EXISTS price_data (id SERIAL PRIMARY KEY, product_name VARCHAR, county VARCHAR, sector VARCHAR, price FLOAT, tenant_id VARCHAR, source TEXT, source_url TEXT, source_name TEXT, timestamp TIMESTAMP DEFAULT NOW(), created_at TIMESTAMP DEFAULT NOW())""")
     tables.append("""CREATE TABLE IF NOT EXISTS news_articles (id SERIAL PRIMARY KEY, title VARCHAR, summary TEXT, content TEXT, source VARCHAR, category VARCHAR, url VARCHAR, county VARCHAR, published_at TIMESTAMP DEFAULT NOW(), created_at TIMESTAMP DEFAULT NOW())""")
     tables.append("""CREATE TABLE IF NOT EXISTS social_mentions (id SERIAL PRIMARY KEY, platform VARCHAR, content TEXT, author VARCHAR, url VARCHAR, sentiment VARCHAR, county VARCHAR, sector VARCHAR, created_at TIMESTAMP DEFAULT NOW())""")
-    tables.append("""CREATE TABLE IF NOT EXISTS reports (id SERIAL PRIMARY KEY, user_id INTEGER, title VARCHAR(500), report_type VARCHAR(100), format VARCHAR(20), file_type VARCHAR(20) DEFAULT 'pdf', status VARCHAR(50), query TEXT, sector VARCHAR, country VARCHAR, county VARCHAR, sub_county VARCHAR, ward VARCHAR, town VARCHAR, file_path VARCHAR, file_size_kb INTEGER, download_count INTEGER DEFAULT 0, is_branded BOOLEAN DEFAULT FALSE, kra_compliant BOOLEAN DEFAULT TRUE, report_metadata JSON, payment_id INTEGER, is_auto_weekly BOOLEAN DEFAULT FALSE, expires_at TIMESTAMP, error_message TEXT, data JSON, tenant_id VARCHAR(100) DEFAULT 'public', created_at TIMESTAMP DEFAULT NOW())""")
+    tables.append("""CREATE TABLE IF NOT EXISTS reports (id SERIAL PRIMARY KEY, user_id INTEGER, title VARCHAR(500), report_type VARCHAR(100), format VARCHAR(20), file_type VARCHAR(20) DEFAULT 'pdf', status VARCHAR(50), query TEXT, sector VARCHAR, country VARCHAR, county VARCHAR, sub_county VARCHAR, ward VARCHAR, town VARCHAR, file_path VARCHAR, file_size_kb INTEGER, download_count INTEGER DEFAULT 0, is_branded BOOLEAN DEFAULT FALSE, kra_compliant BOOLEAN DEFAULT TRUE, report_metadata JSON, payment_id INTEGER, is_auto_weekly BOOLEAN DEFAULT FALSE, expires_at TIMESTAMP, error_message TEXT, data JSON, tenant_id VARCHAR(100) DEFAULT 'public', workspace_id VARCHAR(50) DEFAULT 'default', created_at TIMESTAMP DEFAULT NOW())""")
     tables.append("""CREATE TABLE IF NOT EXISTS knowledge_chunks (id SERIAL PRIMARY KEY, sector VARCHAR, county VARCHAR, chunk_text TEXT, chunk_type VARCHAR, source VARCHAR, embedding JSON, chunk_metadata JSON, created_at TIMESTAMP DEFAULT NOW())""")
-    tables.append("""CREATE TABLE IF NOT EXISTS audit_logs (id SERIAL PRIMARY KEY, user_id INTEGER, action VARCHAR(100), report_id INTEGER, ip VARCHAR(50), user_agent TEXT, created_at TIMESTAMP DEFAULT NOW())""")
+    tables.append("""CREATE TABLE IF NOT EXISTS audit_logs (id SERIAL PRIMARY KEY, workspace_id VARCHAR(50), user_id INTEGER, action VARCHAR(100), report_id INTEGER, entity_type VARCHAR(100), entity_id VARCHAR(100), old_value VARCHAR(1000), new_value VARCHAR(1000), ip VARCHAR(50), user_agent TEXT, created_at TIMESTAMP DEFAULT NOW())""")
+    tables.append("""CREATE TABLE IF NOT EXISTS business_audit_logs (id SERIAL PRIMARY KEY, business_id INTEGER, user_id INTEGER, action VARCHAR(255), entity VARCHAR(255), entity_id INTEGER, timestamp TIMESTAMP DEFAULT NOW(), details TEXT)""")
     tables.append("""CREATE TABLE IF NOT EXISTS risks (id SERIAL PRIMARY KEY, risk_id VARCHAR(50) UNIQUE NOT NULL, title VARCHAR(300) NOT NULL, description TEXT, risk_type VARCHAR(100) NOT NULL, category VARCHAR(100), affected_sector VARCHAR(100), geographic_exposure TEXT, country VARCHAR(100) DEFAULT 'Kenya', county VARCHAR(100), market VARCHAR(200), likelihood INTEGER DEFAULT 3, impact INTEGER DEFAULT 3, risk_score INTEGER DEFAULT 9, severity VARCHAR(20) DEFAULT 'Medium', potential_consequences TEXT, recommended_action TEXT, owner VARCHAR(200), department VARCHAR(200), status VARCHAR(50) DEFAULT 'New', mitigation_plan TEXT, mitigation_notes TEXT, identified_date VARCHAR(20), next_review_date VARCHAR(20), last_reviewed VARCHAR(50), source_name VARCHAR(300), source_url TEXT, evidence_json TEXT DEFAULT '[]', created_at TIMESTAMP DEFAULT NOW(), updated_at TIMESTAMP DEFAULT NOW(), created_by VARCHAR(200), updated_by VARCHAR(200))""")
     tables.append("""CREATE TABLE IF NOT EXISTS risk_audits (id SERIAL PRIMARY KEY, risk_id VARCHAR(50) NOT NULL, action VARCHAR(200), field_name VARCHAR(100), old_value TEXT, new_value TEXT, changed_by VARCHAR(200), notes TEXT, changed_at TIMESTAMP DEFAULT NOW())""")
     try:
@@ -833,9 +857,6 @@ def dashboard_alias(request: Request, current_user: Optional[AuthUser] = Depends
 def root(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     if current_user is None:
         return RedirectResponse(url="/login", status_code=302)
-    # ---------- WORKSPACE ONBOARDING ----------
-    # New user with no workspace at all -> send to /workspaces to create first one.
-    # User who IS a member of a workspace but has no active one -> activate first.
     workspaces_list = _get_workspaces_for_user(db, current_user.id)
     cur_wid = getattr(current_user, "current_workspace_id", None)
     if not cur_wid and workspaces_list:
@@ -846,7 +867,6 @@ def root(request: Request, current_user: Optional[AuthUser] = Depends(get_curren
             except Exception: pass
     if not workspaces_list:
         return RedirectResponse(url="/workspaces?onboarding=1", status_code=302)
-    # ---------- PLAN GATING ----------
     active_ws = _get_active_workspace(db, current_user)
     try:
         from app.core.plans import get_plan, ROUTE_TO_ENGINE
@@ -898,7 +918,6 @@ def root(request: Request, current_user: Optional[AuthUser] = Depends(get_curren
             try: db.rollback()
             except Exception: pass
             return 0
-    # Competitive count — filtered to active workspace if that column exists
     competitor_count = 0
     try:
         from app.modules.competitive_engine.database import get_db as _comp_get_db
@@ -907,7 +926,6 @@ def root(request: Request, current_user: Optional[AuthUser] = Depends(get_curren
             from app.modules.competitive_engine import models as _comp_models
             from sqlalchemy import select as _sa_select, func as _sa_func
             _stmt = _sa_select(_sa_func.count(_comp_models.Competitor.id)).where(_comp_models.Competitor.is_active.is_(True))
-            # Only filter if model actually has workspace_id (older DBs won't)
             if hasattr(_comp_models.Competitor, "workspace_id") and cur_wid is not None:
                 _stmt = _stmt.where(_comp_models.Competitor.workspace_id == str(cur_wid))
             competitor_count = _comp_db.scalar(_stmt) or 0
@@ -945,7 +963,6 @@ def root(request: Request, current_user: Optional[AuthUser] = Depends(get_curren
     modules.append({"key": "Core OS", "name": "Knowledge Base", "route": "/kb", "icon": "📚", "count": knowledge_count})
     modules.append({"key": "Report Builder", "name": "Report Builder", "route": "/reports", "icon": "📑", "count": report_count})
     modules.append({"key": "AI Insights", "name": "AI Insights", "route": "/ai", "icon": "🧠", "count": knowledge_count})
-    # Filter modules by active workspace plan — Free sees 3, Starter 6, Pro 10, Enterprise 13
     modules = [m for m in modules if ROUTE_TO_ENGINE.get(m["route"], "competitive") in allowed]
     data_payload = {}
     data_payload["last_updated"] = datetime.now(UTC).strftime("%Y-%m-%d %H:%M")
