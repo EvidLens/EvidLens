@@ -8,12 +8,27 @@ from pydantic import BaseModel
 
 from app.core.db import get_session
 from app.core.models import MarketMetric, NewsArticle, ExportOpportunity, Buyer, BuyerSearchCache, KeprobaRequest, SavedFair
+from app.core.workspace_context import get_current_workspace_id
 from .buyer_finder import find_buyers
 
 router = APIRouter(prefix="/market", tags=["Market"])
 templates = Jinja2Templates(directory="app/templates")
 UTC = timezone.utc
 logger = logging.getLogger("evidlens.market")
+
+def _wid(request: Request, user=None) -> str:
+    try:
+        return get_current_workspace_id(request, user)
+    except Exception:
+        return "public"
+
+def _apply_ws(q, model, wid: str):
+    if wid and wid != "public" and hasattr(model, "workspace_id"):
+        try:
+            return q.where(model.workspace_id == str(wid))
+        except Exception:
+            return q
+    return q
 
 # FIX: Continent -> country list, so country=europe / africa / asia actually works
 CONTINENTS = {
@@ -217,8 +232,12 @@ def _build_export_rows(q: str, country: str):
 @router.get("/prices", response_class=HTMLResponse)
 async def prices_page(request: Request, q: str = None, county: str = None, sector: str = None, db: Session = Depends(get_session)):
     prices = []
+    current_user = await _get_user(request, db)
+    wid = _wid(request, current_user)
     try:
-        rows = db.exec(select(MarketMetric).order_by(desc(MarketMetric.created_at)).limit(500)).all()
+        stmt = select(MarketMetric).order_by(desc(MarketMetric.created_at))
+        stmt = _apply_ws(stmt, MarketMetric, wid)
+        rows = db.exec(stmt.limit(500)).all()
         rows = _latest_per_product_county(rows)
         for p in rows:
             if q and q.lower() not in (getattr(p, 'product', '') or '').lower():
@@ -238,14 +257,17 @@ async def prices_page(request: Request, q: str = None, county: str = None, secto
         except Exception:
             pass
         prices = []
-    current_user = await _get_user(request, db)
-    return templates.TemplateResponse("market_prices.html", {"request": request, "prices": prices, "has_data": len(prices) > 0, "q": q or "", "county": county or "", "sector": sector or "", "current_user": current_user, "user": current_user})
+    return templates.TemplateResponse("market_prices.html", {"request": request, "prices": prices, "has_data": len(prices) > 0, "q": q or "", "county": county or "", "sector": sector or "", "current_user": current_user, "user": current_user, "current_workspace_id": wid})
 
 @router.get("/demand", response_class=HTMLResponse)
 async def demand_page(request: Request, db: Session = Depends(get_session)):
     demand = []
+    current_user = await _get_user(request, db)
+    wid = _wid(request, current_user)
     try:
-        rows = db.exec(select(MarketMetric).where(MarketMetric.demand_score.isnot(None)).order_by(desc(MarketMetric.demand_score)).limit(100)).all()
+        stmt = select(MarketMetric).where(MarketMetric.demand_score.isnot(None)).order_by(desc(MarketMetric.demand_score))
+        stmt = _apply_ws(stmt, MarketMetric, wid)
+        rows = db.exec(stmt.limit(100)).all()
         rows = _latest_per_product_county(rows)
         for d in rows:
             score = getattr(d, 'demand_score', None)
@@ -259,15 +281,18 @@ async def demand_page(request: Request, db: Session = Depends(get_session)):
         except Exception:
             pass
         demand = []
-    current_user = await _get_user(request, db)
-    return templates.TemplateResponse("market_demand.html", {"request": request, "demand": demand, "data": demand, "has_data": len(demand) > 0, "current_user": current_user, "user": current_user})
+    return templates.TemplateResponse("market_demand.html", {"request": request, "demand": demand, "data": demand, "has_data": len(demand) > 0, "current_user": current_user, "user": current_user, "current_workspace_id": wid})
 
 @router.get("/risk", response_class=HTMLResponse)
 async def risk_page(request: Request, db: Session = Depends(get_session)):
     alerts = []
+    current_user = await _get_user(request, db)
+    wid = _wid(request, current_user)
     try:
         since = datetime.now(UTC) - timedelta(days=14)
-        rows = db.exec(select(NewsArticle).where(NewsArticle.published_at >= since).order_by(desc(NewsArticle.published_at)).limit(50)).all()
+        stmt = select(NewsArticle).where(NewsArticle.published_at >= since).order_by(desc(NewsArticle.published_at))
+        stmt = _apply_ws(stmt, NewsArticle, wid)
+        rows = db.exec(stmt.limit(50)).all()
         for n in rows:
             title = getattr(n, 'title', 'Alert') or 'Alert'
             summary = getattr(n, 'summary', '') or ''
@@ -284,8 +309,7 @@ async def risk_page(request: Request, db: Session = Depends(get_session)):
         except Exception:
             pass
         alerts = []
-    current_user = await _get_user(request, db)
-    return templates.TemplateResponse("market_risk.html", {"request": request, "risk_alerts": alerts, "alerts": alerts, "has_data": len(alerts) > 0, "current_user": current_user, "user": current_user})
+    return templates.TemplateResponse("market_risk.html", {"request": request, "risk_alerts": alerts, "alerts": alerts, "has_data": len(alerts) > 0, "current_user": current_user, "user": current_user, "current_workspace_id": wid})
 
 @router.get("/export", response_class=HTMLResponse)
 async def export_page(request: Request, q: str = None, country: str = None, county: str = None, db: Session = Depends(get_session)):
@@ -303,20 +327,25 @@ async def export_page(request: Request, q: str = None, country: str = None, coun
     else:
         source = "Search a product to query UN Comtrade live"
     current_user = await _get_user(request, db)
-    return templates.TemplateResponse("market_export.html", {"request": request, "exports": exports, "data": exports, "has_data": len(exports) > 0, "q": q, "country": country, "county": county, "source": source, "error": error, "live": live, "current_user": current_user, "user": current_user})
+    wid = _wid(request, current_user)
+    return templates.TemplateResponse("market_export.html", {"request": request, "exports": exports, "data": exports, "has_data": len(exports) > 0, "q": q, "country": country, "county": county, "source": source, "error": error, "live": live, "current_user": current_user, "user": current_user, "current_workspace_id": wid})
 
 @router.get("/local-sales", response_class=HTMLResponse)
 async def local_sales_page(request: Request, db: Session = Depends(get_session)):
     current_user = await _get_user(request, db)
-    return templates.TemplateResponse("local_sales.html", {"request": request, "current_user": current_user, "user": current_user})
+    wid = _wid(request, current_user)
+    return templates.TemplateResponse("local_sales.html", {"request": request, "current_user": current_user, "user": current_user, "current_workspace_id": wid})
 
 @router.get("/api/local-sales/fees")
 async def local_sales_fees():
     return {"ok": True, **LOCAL_SALES_FEES_META, "categories": LOCAL_SALES_FEES}
 
 @router.get("/api/prices")
-async def get_prices(product: str = None, county: str = None, db: Session = Depends(get_session)):
+async def get_prices(request: Request, product: str = None, county: str = None, db: Session = Depends(get_session)):
+    user = await _get_user(request, db)
+    wid = _wid(request, user)
     q = select(MarketMetric).order_by(desc(MarketMetric.created_at))
+    q = _apply_ws(q, MarketMetric, wid)
     if product:
         q = q.where(MarketMetric.product.ilike(f"%{product}%"))
     if county:
@@ -326,21 +355,28 @@ async def get_prices(product: str = None, county: str = None, db: Session = Depe
     for d in data:
         item = d.model_dump(mode='json')
         out.append(item)
-    return {"total": len(out), "data": out}
+    return {"total": len(out), "data": out, "current_workspace_id": wid}
 
 @router.get("/api/demand")
-async def get_demand(sector: str = None, db: Session = Depends(get_session)):
+async def get_demand(request: Request, sector: str = None, db: Session = Depends(get_session)):
+    user = await _get_user(request, db)
+    wid = _wid(request, user)
     q = select(MarketMetric).where(MarketMetric.demand_score.isnot(None)).order_by(desc(MarketMetric.demand_score))
+    q = _apply_ws(q, MarketMetric, wid)
     if sector:
         q = q.where(MarketMetric.sector.ilike(f"%{sector}%"))
     data = db.exec(q.limit(100)).all()
-    return {"data": [{"product": d.product, "county": d.county, "sector": d.sector, "score": d.demand_score, "price": float(d.avg_price_kes) if d.avg_price_kes is not None else None} for d in data]}
+    return {"data": [{"product": d.product, "county": d.county, "sector": d.sector, "score": d.demand_score, "price": float(d.avg_price_kes) if d.avg_price_kes is not None else None} for d in data], "current_workspace_id": wid}
 
 @router.get("/api/risk")
-async def get_risk(db: Session = Depends(get_session)):
+async def get_risk(request: Request, db: Session = Depends(get_session)):
+    user = await _get_user(request, db)
+    wid = _wid(request, user)
     since = datetime.now(UTC) - timedelta(days=14)
-    news = db.exec(select(NewsArticle).where(NewsArticle.published_at >= since).order_by(desc(NewsArticle.published_at)).limit(50)).all()
-    return {"risk_alerts": [n.model_dump(mode='json') for n in news], "total": len(news)}
+    q = select(NewsArticle).where(NewsArticle.published_at >= since).order_by(desc(NewsArticle.published_at))
+    q = _apply_ws(q, NewsArticle, wid)
+    news = db.exec(q.limit(50)).all()
+    return {"risk_alerts": [n.model_dump(mode='json') for n in news], "total": len(news), "current_workspace_id": wid}
 
 @router.get("/api/export")
 async def get_export(q: str = None, country: str = None, county: str = None, db: Session = Depends(get_session)):
