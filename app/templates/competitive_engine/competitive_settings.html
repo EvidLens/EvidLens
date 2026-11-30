@@ -10,14 +10,15 @@
     <p class="text-muted">
         Configure competitive intelligence preferences, data quality and workspace settings.
     </p>
-    <div class="alert alert-warning">
-        These settings are saved in <strong>this browser only</strong>. There is no account-wide settings API in the competitive engine — do not expect them to follow you to another device. They are preferences for how this workspace displays data, not permissions.
+    <div class="alert alert-success">
+        These settings are saved to your <strong>account / workspace</strong> on the server. They follow you to any device. Roles and integrations below are real — changing them changes the server.
     </div>
+    <div id="loadError"></div>
 
     <div class="row g-3">
 
         <div class="col-lg-3">
-            <div class="list-group">
+            <div class="list-group" id="settings-tabs">
                 <button class="list-group-item list-group-item-action active"
                         data-bs-toggle="list" data-bs-target="#general">
                     General Settings
@@ -87,7 +88,7 @@
                     <div class="card shadow-sm border-0">
                         <div class="card-body">
                             <h5>Monitoring Preferences</h5>
-                            <p class="text-muted small">Which observation categories this workspace highlights. This does not create a monitoring service — it filters what you see.</p>
+                            <p class="text-muted small">Which observation categories this workspace highlights. Saved to the server — other devices see the same selection.</p>
 
                             {% for key, item in [
                                 ('product', 'Product developments'),
@@ -156,18 +157,19 @@
                         <div class="card-body">
                             <h5>Access & Permissions</h5>
                             <p class="text-muted">
-                                Roles are <strong>not</strong> configured here. This page cannot grant or revoke access.
-                                Configure roles through the EvidLens user and role management service, if one is connected.
+                                Assigning a role here updates the user’s real EvidLens role. It takes effect on next page load / login.
                             </p>
 
                             <ul>
-                                <li>Administrator</li>
-                                <li>Research Manager</li>
-                                <li>Research Analyst</li>
-                                <li>Executive Viewer</li>
-                                <li>Department User</li>
+                                <li><strong>ADMIN</strong> — full control</li>
+                                <li><strong>RESEARCH_MANAGER</strong> — approve evidence, manage competitors</li>
+                                <li><strong>ANALYST</strong> — add / edit evidence</li>
+                                <li><strong>SALES</strong> — view battlecards, reports</li>
+                                <li><strong>VIEWER</strong> — read-only</li>
                             </ul>
-                            <p class="text-muted small mb-0">Listing roles here does not assign them. No permission changes are made by this page.</p>
+
+                            <div id="roles-list">Loading users...</div>
+                            <div id="roles-msg" class="mt-2"></div>
                         </div>
                     </div>
                 </div>
@@ -176,16 +178,9 @@
                     <div class="card shadow-sm border-0">
                         <div class="card-body">
                             <h5>Platform Integrations</h5>
-                            <p class="text-muted">These are other EvidLens modules. Listing them here does not mean data is flowing between them. Only modules that actually share records with Competitive Engine should be treated as connected.</p>
-
-                            <ul>
-                                <li>Lens AI — <span class="text-muted">Not connected from this page</span></li>
-                                <li>Risk Sentinel — <span class="text-muted">Not connected from this page</span></li>
-                                <li>Demand Radar — <span class="text-muted">Not connected from this page</span></li>
-                                <li>Policy Watch — <span class="text-muted">Not connected from this page</span></li>
-                                <li>Research Intelligence — <span class="text-muted">Not connected from this page</span></li>
-                                <li>Report Intelligence — <span class="text-muted">Not connected from this page</span></li>
-                            </ul>
+                            <p class="text-muted">Connected = we can read that module’s shared records. Sync re-checks the real record count and last-sync time.</p>
+                            <div id="integrations-list">Loading integrations...</div>
+                            <div id="integrations-msg" class="mt-2"></div>
                         </div>
                     </div>
                 </div>
@@ -212,7 +207,7 @@
 
 {% block scripts %}
 <script>
-const SETTINGS_KEY = "competitive_engine_settings";
+const ROLES = ["ADMIN", "RESEARCH_MANAGER", "ANALYST", "SALES", "VIEWER"];
 const DEFAULTS = {
     defaultMarket: "Kenya",
     defaultCurrency: "KES",
@@ -223,6 +218,18 @@ const DEFAULTS = {
     dqDates: true,
     dqHideUnverified: false,
 };
+
+// FIX: base.html does not load Bootstrap JS, so data-bs-toggle="list"
+// does nothing on its own. Handle tab switching manually.
+document.querySelectorAll("#settings-tabs button").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+        document.querySelectorAll("#settings-tabs button").forEach(function (b) { b.classList.remove("active"); });
+        btn.classList.add("active");
+        document.querySelectorAll(".tab-pane").forEach(function (pane) { pane.classList.remove("show", "active"); });
+        const target = document.querySelector(btn.getAttribute("data-bs-target"));
+        if (target) target.classList.add("show", "active");
+    });
+});
 
 function readSettingsFromForm() {
     return {
@@ -240,7 +247,7 @@ function readSettingsFromForm() {
 function applySettings(s) {
     document.getElementById("defaultMarket").value = s.defaultMarket || DEFAULTS.defaultMarket;
     document.getElementById("defaultCurrency").value = s.defaultCurrency || DEFAULTS.defaultCurrency;
-    document.getElementById("defaultPeriod").value = s.defaultPeriod || DEFAULTS.defaultPeriod;
+    document.getElementById("defaultPeriod").value = String(s.defaultPeriod || DEFAULTS.defaultPeriod);
     document.querySelectorAll(".monitoring-check").forEach(function (el) {
         el.checked = (s.monitoring || DEFAULTS.monitoring).includes(el.value);
     });
@@ -250,39 +257,187 @@ function applySettings(s) {
     document.getElementById("dq-hide-unverified").checked = !!s.dqHideUnverified;
 }
 
-function saveSettings() {
-    const settings = readSettingsFromForm();
-    // ONLY REAL THING AVAILABLE: persist to this browser.
-    // There is no account-wide settings API - do not pretend a POST succeeded.
+// FIX: was localStorage only. Now PUT to real server API.
+async function saveSettings() {
+    const f = readSettingsFromForm();
+    const msg = document.getElementById("settingsMessage");
+    const payload = {
+        default_market: f.defaultMarket,
+        default_currency: f.defaultCurrency,
+        default_period: parseInt(f.defaultPeriod) || 30,
+        monitoring_categories: f.monitoring,
+        dq_source: f.dqSource,
+        dq_verification: f.dqVerification,
+        dq_dates: f.dqDates,
+        dq_hide_unverified: f.dqHideUnverified,
+    };
     try {
-        localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-        const msg = document.getElementById("settingsMessage");
+        const res = await fetch("/api/competitive/settings", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        });
+        if (!res.ok) throw new Error(await res.text());
         msg.className = "alert alert-success";
-        msg.textContent = "Settings saved in this browser. Market: " + settings.defaultMarket + ", Currency: " + settings.defaultCurrency + ", Monitoring: " + (settings.monitoring.length ? settings.monitoring.join(", ") : "none") + ". These will be restored when you reopen this page in this browser.";
+        msg.textContent = "Settings saved to server. Market: " + f.defaultMarket + ", Currency: " + f.defaultCurrency + ", Monitoring: " + (f.monitoring.length ? f.monitoring.join(", ") : "none") + ".";
     } catch (e) {
-        const msg = document.getElementById("settingsMessage");
         msg.className = "alert alert-danger";
-        msg.textContent = "Unable to save settings in this browser: " + e.message;
+        msg.textContent = "Unable to save settings: " + e.message;
     }
 }
 
-function resetSettings() {
-    localStorage.removeItem(SETTINGS_KEY);
-    applySettings(DEFAULTS);
+async function resetSettings() {
     const msg = document.getElementById("settingsMessage");
-    msg.className = "alert alert-info";
-    msg.textContent = "Settings reset to defaults in this browser.";
+    try {
+        const res = await fetch("/api/competitive/settings", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                default_market: DEFAULTS.defaultMarket,
+                default_currency: DEFAULTS.defaultCurrency,
+                default_period: parseInt(DEFAULTS.defaultPeriod),
+                monitoring_categories: DEFAULTS.monitoring,
+                dq_source: DEFAULTS.dqSource,
+                dq_verification: DEFAULTS.dqVerification,
+                dq_dates: DEFAULTS.dqDates,
+                dq_hide_unverified: DEFAULTS.dqHideUnverified,
+            })
+        });
+        if (!res.ok) throw new Error(await res.text());
+        applySettings(DEFAULTS);
+        msg.className = "alert alert-info";
+        msg.textContent = "Settings reset to defaults on the server.";
+    } catch (e) {
+        msg.className = "alert alert-danger";
+        msg.textContent = "Reset failed: " + e.message;
+    }
 }
 
-function loadSettings() {
+async function loadSettings() {
     try {
-        const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}");
-        applySettings(Object.assign({}, DEFAULTS, saved));
+        const res = await fetch("/api/competitive/settings");
+        if (!res.ok) throw new Error(await res.text());
+        const s = await res.json();
+        applySettings({
+            defaultMarket: s.default_market,
+            defaultCurrency: s.default_currency,
+            defaultPeriod: s.default_period,
+            monitoring: s.monitoring_categories,
+            dqSource: s.dq_source,
+            dqVerification: s.dq_verification,
+            dqDates: s.dq_dates,
+            dqHideUnverified: s.dq_hide_unverified,
+        });
     } catch (e) {
+        const el = document.getElementById("loadError");
+        el.className = "alert alert-danger";
+        el.textContent = "Failed to load settings from server: " + e.message + " — is settings_router included in main.py?";
         applySettings(DEFAULTS);
     }
 }
 
+// ---------- ROLES: real ----------
+async function loadRoles() {
+    try {
+        const res = await fetch("/api/competitive/roles");
+        if (!res.ok) throw new Error(await res.text());
+        const d = await res.json();
+        if (!d.users || !d.users.length) {
+            document.getElementById("roles-list").innerHTML = "<p>No users found.</p>";
+            return;
+        }
+        document.getElementById("roles-list").innerHTML = d.users.map(function (u) {
+            return '<div style="display:flex;gap:8px;align-items:center;margin:8px 0;flex-wrap:wrap">' +
+                '<strong>' + (u.full_name || u.email) + '</strong>' +
+                '<span class="text-muted">' + u.email + '</span>' +
+                '<select onchange="assignRole(' + u.id + ', this.value)" class="form-select" style="max-width:220px">' +
+                ROLES.map(function (role) {
+                    return '<option value="' + role + '"' + (role === u.role ? ' selected' : '') + '>' + role + '</option>';
+                }).join('') +
+                '</select></div>';
+        }).join('');
+    } catch (e) {
+        document.getElementById("roles-list").innerHTML = "<p>Failed to load users: " + e.message + "</p>";
+    }
+}
+
+async function assignRole(user_id, role) {
+    const msg = document.getElementById("roles-msg");
+    try {
+        const res = await fetch("/api/competitive/roles/assign", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ user_id: user_id, role: role })
+        });
+        if (!res.ok) throw new Error(await res.text());
+        msg.className = "alert alert-success";
+        msg.textContent = "Role updated to " + role + ".";
+    } catch (e) {
+        msg.className = "alert alert-danger";
+        msg.textContent = "Assign failed: " + e.message;
+        loadRoles();
+    }
+}
+
+// ---------- INTEGRATIONS: real ----------
+async function loadIntegrations() {
+    try {
+        const res = await fetch("/api/competitive/integrations");
+        if (!res.ok) throw new Error(await res.text());
+        const list = await res.json();
+        if (!list.length) {
+            document.getElementById("integrations-list").innerHTML = "<p>No integrations configured.</p>";
+            return;
+        }
+        document.getElementById("integrations-list").innerHTML = list.map(function (it) {
+            const connected = !!it.connected;
+            const badge = connected
+                ? '<span class="badge bg-success">● Connected</span>'
+                : '<span class="badge bg-secondary">○ Not connected</span>';
+            const lastSync = it.last_sync_at ? new Date(it.last_sync_at).toLocaleString() : "never";
+            return '<div style="display:flex;gap:10px;align-items:center;margin:10px 0;flex-wrap:wrap">' +
+                '<strong style="min-width:160px">' + it.name + '</strong>' + badge +
+                '<span class="text-muted">' + (it.description || '') + ' · ' + (it.record_count ?? 0) + ' records · Last sync: ' + lastSync + '</span>' +
+                '<button class="btn btn-sm btn-outline-primary" onclick="toggleIntegration(\'' + it.key + '\',' + !connected + ')">' + (connected ? 'Disconnect' : 'Connect') + '</button>' +
+                (connected ? '<button class="btn btn-sm btn-outline-secondary" onclick="syncIntegration(\'' + it.key + '\')">Sync now</button>' : '') +
+                '</div>';
+        }).join('');
+    } catch (e) {
+        document.getElementById("integrations-list").innerHTML = "<p>Failed to load integrations: " + e.message + "</p>";
+    }
+}
+
+async function toggleIntegration(key, connect) {
+    const msg = document.getElementById("integrations-msg");
+    try {
+        const res = await fetch("/api/competitive/integrations/" + key + (connect ? "/connect" : "/disconnect"), { method: "POST" });
+        if (!res.ok) throw new Error(await res.text());
+        msg.className = "alert alert-success";
+        msg.textContent = (connect ? "Connected " : "Disconnected ") + key + ".";
+        loadIntegrations();
+    } catch (e) {
+        msg.className = "alert alert-danger";
+        msg.textContent = "Failed: " + e.message;
+    }
+}
+
+async function syncIntegration(key) {
+    const msg = document.getElementById("integrations-msg");
+    try {
+        const res = await fetch("/api/competitive/integrations/" + key + "/sync", { method: "POST" });
+        if (!res.ok) throw new Error(await res.text());
+        const d = await res.json();
+        msg.className = "alert alert-success";
+        msg.textContent = "Synced " + key + ": " + (d.record_count ?? 0) + " records.";
+        loadIntegrations();
+    } catch (e) {
+        msg.className = "alert alert-danger";
+        msg.textContent = "Sync failed: " + e.message;
+    }
+}
+
 loadSettings();
+loadRoles();
+loadIntegrations();
 </script>
 {% endblock %}
