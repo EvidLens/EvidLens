@@ -1161,3 +1161,143 @@ def update_alert_status(
     audit(db, "status_updated", "competitive_alert", obj.id, actor, {"status": status}, tenant_id=tenant_id)
     _commit(db, obj)
     return obj
+
+# ============================================================
+# ADDED - CompetitiveEngineService class
+# FIX: app/modules/api/service.py does:
+#   from app.modules.competitive_engine.service import CompetitiveEngineService
+# This class did not exist, so the whole app crashed at import.
+# Thin wrapper around the module-level functions above.
+# No function above was changed. Signatures match the functions
+# in this file exactly.
+# ============================================================
+
+class CompetitiveEngineService:
+    """Thin wrapper so api/service.py can use the engine as a class."""
+
+    def __init__(self, db=None, tenant_id: str = "public"):
+        self.db = db
+        self.tenant_id = tenant_id
+
+    def _db(self, db=None):
+        return db if db is not None else self.db
+
+    def _tenant(self, tenant_id=None):
+        return tenant_id if tenant_id is not None else self.tenant_id
+
+    # Dashboard
+    def dashboard(self, db=None, tenant_id=None):
+        return dashboard(self._db(db), tenant_id=self._tenant(tenant_id))
+
+    def get_dashboard(self, db=None, tenant_id=None):
+        return self.dashboard(db, tenant_id)
+
+    # Competitors
+    def list_competitors(self, db=None, q=None, industry=None, active=True, limit=100, offset=0, tenant_id=None, competitor_type=None):
+        return list_competitors(self._db(db), q, industry, active, limit, offset, tenant_id=self._tenant(tenant_id), competitor_type=competitor_type)
+
+    def get_competitor(self, db=None, competitor_id=None, tenant_id=None):
+        return get_competitor(self._db(db), competitor_id, tenant_id=self._tenant(tenant_id))
+
+    def create_competitor(self, db=None, data=None, actor="system", tenant_id=None):
+        return create_competitor(self._db(db), data or {}, actor, tenant_id=self._tenant(tenant_id))
+
+    def update_competitor(self, db=None, obj=None, data=None, actor="system", tenant_id=None):
+        return update_competitor(self._db(db), obj, data or {}, actor, tenant_id=self._tenant(tenant_id))
+
+    def delete_competitor(self, db=None, obj=None, actor="system", tenant_id=None):
+        return delete_competitor(self._db(db), obj, actor, tenant_id=self._tenant(tenant_id))
+
+    # Products / Evidence / Observations
+    def list_products(self, db=None, competitor_id=None, limit=100, offset=0, tenant_id=None):
+        return list_products(self._db(db), competitor_id=competitor_id, limit=limit, offset=offset, tenant_id=self._tenant(tenant_id))
+
+    def create_product(self, db=None, data=None, actor="system", tenant_id=None):
+        return create_product(self._db(db), data or {}, actor, tenant_id=self._tenant(tenant_id))
+
+    def list_evidence(self, db=None, limit=100, offset=0, tenant_id=None):
+        return list_evidence(self._db(db), limit=limit, offset=offset, tenant_id=self._tenant(tenant_id))
+
+    def create_evidence(self, db=None, data=None, actor="system", tenant_id=None):
+        return create_evidence(self._db(db), data or {}, actor, tenant_id=self._tenant(tenant_id))
+
+    def list_observations(self, db=None, competitor_id=None, category=None, status=None, limit=100, offset=0, tenant_id=None):
+        return list_observations(self._db(db), competitor_id, category, status, limit, offset, tenant_id=self._tenant(tenant_id))
+
+    def get_observation(self, db=None, observation_id=None, tenant_id=None):
+        return get_observation(self._db(db), observation_id, tenant_id=self._tenant(tenant_id))
+
+    def create_observation(self, db=None, data=None, actor="system", tenant_id=None):
+        return create_observation(self._db(db), data or {}, actor, tenant_id=self._tenant(tenant_id))
+
+    def update_observation_status(self, db=None, obj=None, status=None, assigned_to=None, actor="system", tenant_id=None):
+        return update_observation_status(self._db(db), obj, status, assigned_to, actor, tenant_id=self._tenant(tenant_id))
+
+    # Pricing
+    def list_pricing(self, db=None, competitor_id=None, product_name=None, limit=100, offset=0, tenant_id=None):
+        return list_pricing(self._db(db), competitor_id=competitor_id, product_name=product_name, limit=limit, offset=offset, tenant_id=self._tenant(tenant_id))
+
+    def create_pricing(self, db=None, data=None, actor="system", tenant_id=None):
+        return create_pricing(self._db(db), data or {}, actor, tenant_id=self._tenant(tenant_id))
+
+    def pricing_history(self, db=None, competitor_id=None, product_name=None, tenant_id=None):
+        return pricing_history(self._db(db), competitor_id, product_name, tenant_id=self._tenant(tenant_id))
+
+    # Threats / Analyses
+    def list_threats(self, db=None, item_type=None, status=None, competitor_id=None, limit=100, offset=0, tenant_id=None):
+        return list_threats(self._db(db), item_type=item_type, status=status, competitor_id=competitor_id, limit=limit, offset=offset, tenant_id=self._tenant(tenant_id))
+
+    def create_threat(self, db=None, data=None, actor="system", tenant_id=None):
+        return create_threat(self._db(db), data or {}, actor, tenant_id=self._tenant(tenant_id))
+
+    def get_threat(self, db=None, threat_id=None, tenant_id=None):
+        return get_threat(self._db(db), threat_id, tenant_id=self._tenant(tenant_id))
+
+    def list_analyses(self, db=None, framework=None, limit=100, offset=0, tenant_id=None):
+        return list_analyses(self._db(db), framework=framework, limit=limit, offset=offset, tenant_id=self._tenant(tenant_id))
+
+    def create_analysis(self, db=None, data=None, actor="system", tenant_id=None):
+        return create_analysis(self._db(db), data or {}, actor, tenant_id=self._tenant(tenant_id))
+
+    # Benchmark / Monitoring / Customer / Battlecard / Report / Alert
+    def benchmark(self, db=None, competitor_ids=None, tenant_id=None):
+        return benchmark(self._db(db), competitor_ids or [], tenant_id=self._tenant(tenant_id))
+
+    def list_benchmarks(self, db=None, limit=100, offset=0, tenant_id=None):
+        return list_benchmarks(self._db(db), limit=limit, offset=offset, tenant_id=self._tenant(tenant_id))
+
+    def create_benchmark(self, db=None, data=None, actor="system", tenant_id=None):
+        return create_benchmark(self._db(db), data or {}, actor, tenant_id=self._tenant(tenant_id))
+
+    def list_monitoring_configs(self, db=None, competitor_id=None, limit=100, offset=0, tenant_id=None):
+        return list_monitoring_configs(self._db(db), competitor_id=competitor_id, limit=limit, offset=offset, tenant_id=self._tenant(tenant_id))
+
+    def create_monitoring_config(self, db=None, data=None, actor="system", tenant_id=None):
+        return create_monitoring_config(self._db(db), data or {}, actor, tenant_id=self._tenant(tenant_id))
+
+    def list_customer_insights(self, db=None, competitor_id=None, insight_type=None, limit=100, offset=0, tenant_id=None):
+        return list_customer_insights(self._db(db), competitor_id=competitor_id, insight_type=insight_type, limit=limit, offset=offset, tenant_id=self._tenant(tenant_id))
+
+    def create_customer_insight(self, db=None, data=None, actor="system", tenant_id=None):
+        return create_customer_insight(self._db(db), data or {}, actor, tenant_id=self._tenant(tenant_id))
+
+    def list_battlecards(self, db=None, competitor_id=None, card_type=None, limit=100, offset=0, tenant_id=None):
+        return list_battlecards(self._db(db), competitor_id=competitor_id, card_type=card_type, limit=limit, offset=offset, tenant_id=self._tenant(tenant_id))
+
+    def create_battlecard(self, db=None, data=None, actor="system", tenant_id=None):
+        return create_battlecard(self._db(db), data or {}, actor, tenant_id=self._tenant(tenant_id))
+
+    def list_competitive_reports(self, db=None, report_type=None, limit=100, offset=0, tenant_id=None):
+        return list_competitive_reports(self._db(db), report_type=report_type, limit=limit, offset=offset, tenant_id=self._tenant(tenant_id))
+
+    def create_competitive_report(self, db=None, data=None, actor="system", tenant_id=None):
+        return create_competitive_report(self._db(db), data or {}, actor, tenant_id=self._tenant(tenant_id))
+
+    def list_alerts(self, db=None, status=None, competitor_id=None, limit=100, offset=0, tenant_id=None):
+        return list_alerts(self._db(db), status=status, competitor_id=competitor_id, limit=limit, offset=offset, tenant_id=self._tenant(tenant_id))
+
+    def create_alert(self, db=None, data=None, actor="system", tenant_id=None):
+        return create_alert(self._db(db), data or {}, actor, tenant_id=self._tenant(tenant_id))
+
+    def update_alert_status(self, db=None, obj=None, status=None, actor="system", tenant_id=None):
+        return update_alert_status(self._db(db), obj, status, actor, tenant_id=self._tenant(tenant_id))
