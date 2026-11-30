@@ -1,14 +1,14 @@
-# FIX for the login 500: current_workspace_id is NOT a DB column.
-# Adding it as Field() made SQLAlchemy SELECT it, but the live Postgres
-# auth_user table does not have that column -> UndefinedColumn on every login.
-# So it is now a PrivateAttr (in-memory only, never SELECTed, never migrated).
-# Assignment / getattr still work: user.current_workspace_id = 15 / getattr(...)
-# Workspace truth stays in session + cookie via workspace_context.py.
+# FIX 2: PrivateAttr broke too.
+# SQLAlchemy loads AuthUser from DB WITHOUT running Pydantic __init__,
+# so __pydantic_private__ is None -> accessing self._current_workspace_id
+# raised: TypeError: 'NoneType' object is not subscriptable on GET /.
+# Fix: store it in plain instance __dict__ (SQLAlchemy always has __dict__),
+# never touch __pydantic_private__. Still NOT a DB column, still no migration.
 from datetime import datetime, timezone
 from typing import Optional
 from sqlmodel import SQLModel, Field
 from sqlalchemy.sql import func
-from pydantic import ConfigDict, PrivateAttr
+from pydantic import ConfigDict
 import enum
 
 def _utcnow():
@@ -19,13 +19,34 @@ class UserRole(str, enum.Enum):
     ADMIN = "ADMIN"
     STAFF = "STAFF"
 
+def _get_wid(obj) -> Optional[int]:
+    try:
+        d = object.__getattribute__(obj, "__dict__")
+    except Exception:
+        return None
+    if not isinstance(d, dict):
+        return None
+    return d.get("_current_workspace_id")
+
+def _set_wid(obj, value) -> None:
+    try:
+        d = object.__getattribute__(obj, "__dict__")
+    except Exception:
+        return
+    if not isinstance(d, dict):
+        return
+    if value in (None, "", "public", "default", "None"):
+        d["_current_workspace_id"] = None
+    else:
+        try:
+            d["_current_workspace_id"] = int(value)
+        except Exception:
+            d["_current_workspace_id"] = None
+
 class AuthUser(SQLModel, table=True):
     __tablename__ = "auth_user"
     __table_args__ = {"extend_existing": True}
     model_config = ConfigDict(extra="allow")
-
-    # In-memory only. NOT a column. Do NOT add Field() here.
-    _current_workspace_id: Optional[int] = PrivateAttr(default=None)
 
     id: Optional[int] = Field(default=None, primary_key=True)
     email: str = Field(unique=True, index=True, nullable=False, max_length=255)
@@ -50,32 +71,42 @@ class AuthUser(SQLModel, table=True):
 
     @property
     def current_workspace_id(self) -> Optional[int]:
-        return self._current_workspace_id
+        return _get_wid(self)
 
     @current_workspace_id.setter
     def current_workspace_id(self, value: Optional[int]) -> None:
-        self._current_workspace_id = int(value) if value not in (None, "", "public") else None
+        _set_wid(self, value)
 
     @property
     def workspace_id(self) -> Optional[int]:
-        return self._current_workspace_id
+        return _get_wid(self)
 
     @workspace_id.setter
     def workspace_id(self, value: Optional[int]) -> None:
-        self._current_workspace_id = int(value) if value not in (None, "", "public") else None
+        _set_wid(self, value)
 
     @property
     def name(self) -> str:
-        return self.full_name or ""
+        try:
+            return object.__getattribute__(self, "full_name") or ""
+        except Exception:
+            return ""
 
     @name.setter
     def name(self, value: str) -> None:
-        self.full_name = value or ""
+        try:
+            object.__setattr__(self, "full_name", value or "")
+        except Exception:
+            pass
 
     @property
     def plan_code(self) -> str:
-        return (self.plan or "BASIC").upper()
+        try:
+            return (object.__getattribute__(self, "plan") or "BASIC").upper()
+        except Exception:
+            return "BASIC"
 
     @property
     def tenant_id(self) -> Optional[str]:
-        return str(self._current_workspace_id) if self._current_workspace_id is not None else None
+        wid = _get_wid(self)
+        return str(wid) if wid is not None else None
