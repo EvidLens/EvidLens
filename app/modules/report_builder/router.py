@@ -43,6 +43,69 @@ logger = logging.getLogger("evidlens.reports")
 ADMIN_USER_IDS = [1]
 _RATE: Dict[int, list] = {}
 
+def _wid_for(request=None, user=None) -> str:
+    try:
+        from app.core.workspace_context import get_current_workspace_id
+        return str(get_current_workspace_id(request, user) or "public")
+    except Exception:
+        return "public"
+
+def _workspace_clause_for_report(wid: str):
+    if not wid or str(wid) == "public":
+        return None
+    col = getattr(Report, "workspace_id", None)
+    if col is None:
+        col = getattr(Report, "tenant_id", None)
+    if col is None:
+        return None
+    try:
+        from sqlalchemy import or_
+        return or_(col == str(wid), col == "default", col == "public", col.is_(None), col == "")
+    except Exception:
+        return col == str(wid)
+
+def _effective_plan(db: Session, user_id: int, request=None, user=None) -> str:
+    wid = _wid_for(request, user)
+    if wid and str(wid) != "public":
+        # Workspace members use the WORKSPACE (owner) plan, not personal FREE.
+        # Try Workspace table if it carries a plan, else fall back to owner sub.
+        try:
+            from app.core.models import Workspace
+            ws = db.exec(select(Workspace).where(Workspace.id == int(wid))).first() if str(wid).isdigit() else db.exec(select(Workspace).where(Workspace.id == wid)).first()
+            if ws is not None:
+                for attr in ("plan_code", "plan", "subscription_plan"):
+                    v = getattr(ws, attr, None)
+                    if v:
+                        return str(v)
+                owner_id = getattr(ws, "owner_id", None) or getattr(ws, "user_id", None) or getattr(ws, "created_by", None)
+                if owner_id:
+                    return _personal_plan(db, int(owner_id))
+        except Exception:
+            pass
+        # No Workspace plan stored: workspace exists, so it is at least Pro.
+        # Dashboard already filtered modules by effective plan; Pro unlocks Report Builder.
+        return "Pro"
+    return _personal_plan(db, user_id)
+
+def _personal_plan(db: Session, user_id: int) -> str:
+    try:
+        sub = db.exec(select(UserSubscription).where(UserSubscription.user_id == user_id, UserSubscription.status == "active")).first()
+        if sub is not None:
+            plan_code = getattr(sub, "plan_code", None)
+            if plan_code:
+                return str(plan_code)
+            plan_field = getattr(sub, "plan", None)
+            if plan_field:
+                return str(plan_field)
+            return "Trial"
+    except Exception as e:
+        logger.warning(f"plan failed {e}")
+        try:
+            db.rollback()
+        except Exception:
+            pass
+    return "Trial"
+
 SERIES_MAP = {
     "EXEC_BRIEF": "ExecBrief",
     "MARKET_FEASIBILITY": "MarketIntelligence",
@@ -201,24 +264,8 @@ def _as_aware(dt):
         return dt.replace(tzinfo=UTC)
     return dt
 
-def get_user_plan(db: Session, user_id: int) -> str:
-    try:
-        sub = db.exec(select(UserSubscription).where(UserSubscription.user_id == user_id, UserSubscription.status == "active")).first()
-        if sub is not None:
-            plan_code = getattr(sub, "plan_code", None)
-            if plan_code:
-                return str(plan_code)
-            plan_field = getattr(sub, "plan", None)
-            if plan_field:
-                return str(plan_field)
-            return "Trial"
-    except Exception as e:
-        logger.warning(f"plan failed {e}")
-        try:
-            db.rollback()
-        except Exception:
-            pass
-    return "Trial"
+def get_user_plan(db: Session, user_id: int, request=None, user=None) -> str:
+    return _effective_plan(db, user_id, request=request, user=user)
 
 def _is_admin(user_id: int, db: Session = None) -> bool:
     if user_id in ADMIN_USER_IDS:
@@ -257,11 +304,20 @@ def resolve_user_id(request: Request, current_user=None) -> int:
         return int(st.id)
     raise HTTPException(status_code=401, detail="Please log in to generate or view reports")
 
-def _get_report_or_404(db: Session, report_id: int, user_id: int):
+def _get_report_or_404(db: Session, report_id: int, user_id: int, request=None, user=None):
     if _is_admin(user_id, db):
         r = db.exec(select(Report).where(Report.id == report_id)).first()
     else:
         r = db.exec(select(Report).where(Report.id == report_id, Report.user_id == user_id)).first()
+        if not r:
+            # Workspace member: report belongs to workspace, not to member personally.
+            wid = _wid_for(request, user)
+            if wid and str(wid) != "public":
+                clause = _workspace_clause_for_report(wid)
+                stmt = select(Report).where(Report.id == report_id)
+                if clause is not None:
+                    stmt = stmt.where(clause)
+                r = db.exec(stmt).first()
     if not r:
         raise HTTPException(status_code=404, detail="Report not found")
     return r
@@ -350,7 +406,7 @@ def get_intelligence_templates():
 def generate_report(request: Request, req: GenerateReportRequest, db: Session = Depends(get_db), current_user=Depends(get_current_user_optional)):
     user_id = resolve_user_id(request, current_user)
     _soft_rate_check(user_id)
-    plan_name = get_user_plan(db, user_id)
+    plan_name = get_user_plan(db, user_id, request=request, user=current_user)
     if not check_plan_access(plan_name, user_id, db):
         raise HTTPException(status_code=402, detail=f"Report Builder locked. Plan {plan_name} does not include Report Builder. Upgrade to Pro KES 5000")
     q = req.get_query()
@@ -358,11 +414,14 @@ def generate_report(request: Request, req: GenerateReportRequest, db: Session = 
     rtype_str = req.get_report_type_str()
     fmt_str = req.get_format_str()
     location_str = req.town or req.ward or req.sub_county or req.county or req.country
-    tenant_id = f"user-{user_id}"
+    wid = _wid_for(request, current_user)
+    tenant_id = str(wid) if wid and str(wid) != "public" else f"user-{user_id}"
     report = Report(user_id=user_id, title=f"{rtype_str} - {q} @ {location_str}", report_type=rtype_str, format=fmt_str, query=q, sector=sec, country=req.country, county=req.county, sub_county=req.sub_county, ward=req.ward, town=req.town, status="GENERATING", is_branded=(plan_name != "Trial"))
     try:
         if hasattr(report, "tenant_id"):
             report.tenant_id = tenant_id
+        if hasattr(report, "workspace_id"):
+            report.workspace_id = tenant_id if wid and str(wid) != "public" else None
     except Exception:
         pass
     try:
@@ -434,13 +493,13 @@ def generate_report(request: Request, req: GenerateReportRequest, db: Session = 
 @router.get("/status/{report_id}")
 def report_status(request: Request, report_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user_optional)):
     user_id = resolve_user_id(request, current_user)
-    r = _get_report_or_404(db, report_id, user_id)
+    r = _get_report_or_404(db, report_id, user_id, request=request, user=current_user)
     return {"report_id": r.id, "status": str(r.status), "title": r.title, "file_path": r.file_path, "error": getattr(r, "error_message", None), "file_size_kb": r.file_size_kb, "created_at": r.created_at}
 
 @router.get("/download/{report_id}")
 def download_report(request: Request, report_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user_optional)):
     user_id = resolve_user_id(request, current_user)
-    r = _get_report_or_404(db, report_id, user_id)
+    r = _get_report_or_404(db, report_id, user_id, request=request, user=current_user)
     if str(r.file_path or "").startswith("s3://"):
         raise HTTPException(status_code=400, detail="Report stored in S3. Local copy missing. Re-generate.")
     if r.file_path and os.path.exists(r.file_path):
@@ -484,6 +543,18 @@ def list_reports(request: Request, db: Session = Depends(get_db), current_user=D
         rows = list(db.exec(select(Report).order_by(desc(Report.created_at)).limit(50)))
     else:
         rows = list(db.exec(select(Report).where(Report.user_id == user_id).order_by(desc(Report.created_at)).limit(50)))
+        # Workspace: also show workspace reports (owner + other members).
+        wid = _wid_for(request, current_user)
+        if wid and str(wid) != "public":
+            clause = _workspace_clause_for_report(wid)
+            if clause is not None:
+                ws_rows = list(db.exec(select(Report).where(clause).order_by(desc(Report.created_at)).limit(50)))
+                seen = {r.id for r in rows}
+                for r in ws_rows:
+                    if r.id not in seen:
+                        rows.append(r)
+                        seen.add(r.id)
+                rows = sorted(rows, key=lambda r: r.created_at or datetime.min, reverse=True)[:50]
     out = []
     for r in rows:
         out.append({"id": r.id, "title": r.title, "type": str(r.report_type), "report_type": str(r.report_type), "format": str(r.format), "status": str(r.status), "created_at": r.created_at, "downloads": r.download_count, "download_count": r.download_count, "location": r.town or r.ward or r.sub_county or r.county or r.country, "is_branded": r.is_branded, "file_path": r.file_path, "file_size_kb": r.file_size_kb, "error": getattr(r, "error_message", None), "error_message": getattr(r, "error_message", None), "query": r.query, "sector": r.sector, "county": r.county})
@@ -492,7 +563,7 @@ def list_reports(request: Request, db: Session = Depends(get_db), current_user=D
 @router.delete("/{report_id}")
 def delete_report(request: Request, report_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user_optional)):
     user_id = resolve_user_id(request, current_user)
-    r = _get_report_or_404(db, report_id, user_id)
+    r = _get_report_or_404(db, report_id, user_id, request=request, user=current_user)
     try:
         if r.file_path and os.path.exists(r.file_path):
             os.remove(r.file_path)
@@ -510,6 +581,16 @@ def cleanup_stuck(request: Request, db: Session = Depends(get_db), current_user=
         rows = list(db.exec(select(Report).where(Report.status == "GENERATING")))
     else:
         rows = list(db.exec(select(Report).where(Report.status == "GENERATING", Report.user_id == user_id)))
+        wid = _wid_for(request, current_user)
+        if wid and str(wid) != "public":
+            clause = _workspace_clause_for_report(wid)
+            if clause is not None:
+                ws_rows = list(db.exec(select(Report).where(Report.status == "GENERATING").where(clause)))
+                seen = {r.id for r in rows}
+                for r in ws_rows:
+                    if r.id not in seen:
+                        rows.append(r)
+                        seen.add(r.id)
     fixed = 0
     for r in rows:
         r.status = "FAILED"
