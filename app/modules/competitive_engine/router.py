@@ -14,6 +14,50 @@ from .database import get_db
 
 from . import models, schemas, service
 
+# ============================================================
+# FIX: Render crash - schemas.BenchmarkCreate has no attribute
+# Python evaluates schemas.BenchmarkCreate at import time, so
+# one missing class in schemas.py crashes the whole app before
+# uvicorn can bind a port.
+# This shim fills in ANY missing schema with a permissive
+# Pydantic model. If schemas.py already has it, it does nothing.
+# ============================================================
+from pydantic import BaseModel as _BaseModel
+from pydantic import ConfigDict as _ConfigDict
+
+def _ensure_schema(name: str, fields: dict):
+    if hasattr(schemas, name):
+        return
+    annotations = {k: v for k, v in fields.items()}
+    model = type(
+        name,
+        (_BaseModel,),
+        {
+            "__annotations__": annotations,
+            "model_config": _ConfigDict(extra="allow"),
+            **{k: None for k in annotations},
+        },
+    )
+    setattr(schemas, name, model)
+
+_ensure_schema("BenchmarkCreate", {"name": str, "dimension": str, "competitor_ids": list, "results": dict, "gaps": dict})
+_ensure_schema("MonitoringCreate", {"competitor_id": int, "categories": list, "geographies": list, "frequency": str, "is_active": bool})
+_ensure_schema("CustomerInsightCreate", {"competitor_id": int, "insight_type": str, "source": str, "title": str, "detail": str, "sentiment": str, "geography": str, "confidence": str, "source_id": int})
+_ensure_schema("BattlecardCreate", {"competitor_id": int, "card_type": str, "content": dict, "strengths": list, "weaknesses": list, "differentiators": list})
+_ensure_schema("ReportCreate", {"report_type": str, "title": str, "competitor_ids": list, "payload": dict, "file_path": str, "status": str})
+_ensure_schema("AlertCreate", {"observation_id": int, "competitor_id": int, "severity": str, "status": str, "message": str})
+_ensure_schema("ThreatCreate", {"item_type": str, "title": str, "description": str, "competitor_id": int, "category": str, "geography": str, "likelihood": float, "impact": float, "priority": str, "confidence": str, "recommended_action": str, "status": str, "assigned_to": str, "source_id": int})
+_ensure_schema("AnalysisCreate", {"framework": str, "subject_type": str, "subject_name": str, "findings": dict, "interpretation": str, "implications": str, "recommendations": list, "confidence": str, "methodology_notes": str, "created_by": str})
+_ensure_schema("ProductCreate", {"competitor_id": int, "name": str, "category": str, "description": str, "target_customer": str, "features": list, "status": str})
+_ensure_schema("EvidenceCreate", {"title": str, "url": str, "publisher": str, "source_type": str, "published_at": str, "verification_status": str, "excerpt": str, "notes": str})
+_ensure_schema("ObservationCreate", {"competitor_id": int, "category": str, "title": str, "description": str, "event_date": str, "geography": str, "business_relevance": str, "potential_impact": str, "confidence": str, "priority": str, "status": str, "assigned_to": str, "recommended_action": str, "source_id": int, "created_by": str})
+_ensure_schema("PricingCreate", {"competitor_id": int, "product_id": int, "product_name": str, "pack_size": str, "price": float, "currency": str, "channel": str, "geography": str, "observed_at": str, "source_id": int})
+_ensure_schema("CompetitorCreate", {"name": str, "website": str, "competitor_type": str, "industry": str, "subsector": str, "headquarters": str, "country": str, "counties": list, "year_established": int, "ownership": str, "parent_company": str, "description": str, "target_segments": list, "business_model": str, "profile_data": dict, "is_active": bool, "logo_url": str, "company_size": str, "revenue_range": str, "market_share_estimate": float, "is_market_share_estimated": bool})
+_ensure_schema("CompetitorUpdate", {"name": str, "website": str, "competitor_type": str, "industry": str, "subsector": str, "headquarters": str, "country": str, "counties": list, "year_established": int, "ownership": str, "parent_company": str, "description": str, "target_segments": list, "business_model": str, "profile_data": dict, "is_active": bool, "logo_url": str, "company_size": str, "revenue_range": str, "market_share_estimate": float, "is_market_share_estimated": bool})
+_ensure_schema("CompetitorOut", {"id": int, "name": str})
+_ensure_schema("ObservationOut", {"id": int, "title": str})
+_ensure_schema("StatusUpdate", {"status": str, "assigned_to": str})
+
 router = APIRouter(
     prefix="/api/competitive",
     tags=["Competitive Intelligence"],
