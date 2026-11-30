@@ -35,21 +35,23 @@
   <div class="comp-alert">⚠️ Template <code>{{ missing_template }}</code> is not created yet — showing dashboard instead.</div>
   {% endif %}
 
+  {# FIX: highlight current page. request.url.path is the current URL, e.g. /competitive/settings #}
+  {% set p = request.url.path if request is defined and request.url is defined else "" %}
   <nav class="comp-nav">
-    <a href="/competitive">Dashboard</a>
-    <a href="/competitive/competitors">Competitors</a>
-    <a href="/competitive/discover">Discover</a>
-    <a href="/competitive/monitoring">Monitoring</a>
-    <a href="/competitive/alerts">Alerts</a>
-    <a href="/competitive/pricing">Pricing</a>
-    <a href="/competitive/products">Products</a>
-    <a href="/competitive/customer">Customer</a>
-    <a href="/competitive/strategy">Strategy</a>
-    <a href="/competitive/threats">Threats</a>
-    <a href="/competitive/battlecards">Battlecards</a>
-    <a href="/competitive/reports">Reports</a>
-    <a href="/competitive/library">Library</a>
-    <a href="/competitive/settings">Settings</a>
+    <a href="/competitive" class="{% if p == '/competitive' or p == '/competitive/dashboard' %}active{% endif %}">Dashboard</a>
+    <a href="/competitive/competitors" class="{% if p.startswith('/competitive/competitors') %}active{% endif %}">Competitors</a>
+    <a href="/competitive/discover" class="{% if p == '/competitive/discover' %}active{% endif %}">Discover</a>
+    <a href="/competitive/monitoring" class="{% if p == '/competitive/monitoring' %}active{% endif %}">Monitoring</a>
+    <a href="/competitive/alerts" class="{% if p == '/competitive/alerts' %}active{% endif %}">Alerts</a>
+    <a href="/competitive/pricing" class="{% if p == '/competitive/pricing' %}active{% endif %}">Pricing</a>
+    <a href="/competitive/products" class="{% if p == '/competitive/products' %}active{% endif %}">Products</a>
+    <a href="/competitive/customer" class="{% if p == '/competitive/customer' %}active{% endif %}">Customer</a>
+    <a href="/competitive/strategy" class="{% if p == '/competitive/strategy' %}active{% endif %}">Strategy</a>
+    <a href="/competitive/threats" class="{% if p == '/competitive/threats' %}active{% endif %}">Threats</a>
+    <a href="/competitive/battlecards" class="{% if p == '/competitive/battlecards' %}active{% endif %}">Battlecards</a>
+    <a href="/competitive/reports" class="{% if p == '/competitive/reports' %}active{% endif %}">Reports</a>
+    <a href="/competitive/library" class="{% if p == '/competitive/library' %}active{% endif %}">Library</a>
+    <a href="/competitive/settings" class="{% if p == '/competitive/settings' %}active{% endif %}">Settings</a>
   </nav>
 
   {% block content %}{% endblock %}
