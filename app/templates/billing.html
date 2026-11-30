@@ -9,7 +9,7 @@
       <a href="/auth/login?next=/billing" class="bg-[#14B8A6] text-white px-6 py-3 rounded-xl font-bold text-[14px]">Login →</a>
       <a href="/auth/register?next=/billing" class="bg-white border px-6 py-3 rounded-xl font-bold text-[14px]">Create Free Account</a>
     </div>
-    <p class="text-[12px] text-gray-400 mt-4">Pricing: Starter KES 500 / Pro KES 1,500 / Enterprise KES 5,000 per month.</p>
+    <p class="text-[12px] text-gray-400 mt-4">Pricing: Free KES 0 &bull; Starter KES 500 &bull; Pro KES 1,500 &bull; Enterprise KES 5,000 per month.</p>
   </div>
   {% else %}
   <div class="bg-white rounded-2xl shadow-sm border p-6 mb-6">
@@ -41,28 +41,36 @@
       <div class="flex items-center gap-2 text-[13px]"><span id="monthlyLabel" class="font-bold">Monthly</span><button type="button" onclick="toggleBilling()" aria-label="Toggle yearly billing" class="w-12 h-6 bg-gray-200 rounded-full relative"><span id="toggleCircle" class="w-5 h-5 bg-[#14B8A6] rounded-full absolute top-0.5 left-0.5 transition-all"></span></button><span id="yearlyLabel" class="text-gray-400 font-bold">Yearly <span class="text-[11px] bg-teal-100 text-teal-700 px-2 py-0.5 rounded-full">Save 17%</span></span></div>
     </div>
     <p class="text-[13px] text-gray-500 mb-4">Pay with M-Pesa. You get an STK push on your phone - never share your PIN with us.</p>
+    <p class="text-[12px] text-gray-400 mb-4">Free = 3 engines &bull; Starter = 6 &bull; Pro = 10 &bull; Enterprise = 13. Prices from /api/billing/plans.</p>
     <div id="plansGrid" class="grid grid-cols-1 md:grid-cols-3 gap-4">
       {% if plans %}
         {% for plan in plans %}
         {% set _price = (plan.price_kes if plan.price_kes is defined and plan.price_kes is not none else (plan.price if plan.price is defined and plan.price is not none else 0))|float %}
-        {% set _credits = (plan.credits if plan.credits is defined and plan.credits is not none else (plan.ai_credits if plan.ai_credits is defined and plan.ai_credits is not none else 0)) %}
-        {% set _is_current = (plan.name == current_user.plan) %}
+        {% set _credits = (plan.credits_per_month if plan.credits_per_month is defined and plan.credits_per_month is not none else (plan.credits if plan.credits is defined and plan.credits is not none else (plan.ai_credits if plan.ai_credits is defined and plan.ai_credits is not none else 0))) %}
+        {% set _ws = (plan.workspaces if plan.workspaces is defined else (plan.max_workspaces if plan.max_workspaces is defined else '')) %}
+        {% set _members = (plan.members if plan.members is defined else (plan.max_members if plan.max_members is defined else '')) %}
+        {% set _modules = (plan.modules if plan.modules is defined else (plan.module_names if plan.module_names is defined else (plan.engine_keys if plan.engine_keys is defined else []))) %}
+        {% set _is_current = (plan.name == current_user.plan) or (plan.code == current_user.plan) %}
         <div class="border-2 rounded-xl p-5 {% if _is_current %}border-[#14B8A6] bg-teal-50{% else %}border-gray-200{% endif %} plan-card" data-monthly="{{ _price|int }}" data-annual="{{ (_price * 10)|int }}">
           {% if _is_current %}<span class="text-xs bg-[#14B8A6] text-white px-2 py-1 rounded-full font-bold">CURRENT</span>{% endif %}
           <p class="font-bold text-lg mt-2 text-[#0A1F44]">{{ plan.name }}</p>
           <p class="text-3xl font-bold mt-1">KES <span class="plan-price">{{ "{:,.0f}".format(_price) }}</span></p>
-          <p class="text-xs text-gray-500"><span class="plan-period">/ month • KES {{ "{:,.0f}".format(_price * 10) }} / year</span></p>
-          <p class="text-sm text-gray-500 mt-1">{{ _credits }} Credits / month</p>
-          <ul class="mt-4 space-y-2 text-sm"><li>✓ {{ _credits }} AI Analyses</li><li>✓ PDF Reports</li><li>✓ Priority Support</li></ul>
+          <p class="text-xs text-gray-500"><span class="plan-period">/ month &bull; KES {{ "{:,.0f}".format(_price * 10) }} / year</span></p>
+          <p class="text-sm text-gray-500 mt-1">{% if _credits is none %}Unlimited Credits / month{% else %}{{ _credits }} Credits / month{% endif %}{% if _ws is not none and _ws != '' %} &bull; {{ _ws }} Workspace{% if _ws != 1 %}s{% endif %}{% endif %}{% if _members is not none and _members != '' %} &bull; {{ _members }} Members{% endif %}</p>
+          <ul class="mt-4 space-y-2 text-sm">
+            <li>&#10003; {% if _modules %}{{ _modules|length }} Engines: {{ _modules|join(', ') }}{% else %}All engines in this plan{% endif %}</li>
+            <li>&#10003; PDF Reports</li>
+            <li>&#10003; Priority Support</li>
+          </ul>
           {% if not _is_current %}
           <button type="button" onclick="openCheckout('{{ plan.name }}')" class="w-full mt-4 bg-[#F59E0B] text-white py-2 rounded-lg font-bold hover:opacity-90">Upgrade</button>
           {% else %}<button type="button" disabled class="w-full mt-4 bg-gray-200 text-gray-500 py-2 rounded-lg font-bold">Current Plan</button>{% endif %}
         </div>
         {% endfor %}
       {% else %}
-        <div class="border-2 rounded-xl p-5 border-gray-200 plan-card" data-monthly="500" data-annual="5000"><p class="font-bold text-lg text-[#0A1F44]">Starter</p><p class="text-3xl font-bold mt-1">KES <span class="plan-price">500</span></p><p class="text-xs text-gray-500"><span class="plan-period">/ month • KES 5,000 / year</span></p><p class="text-sm text-gray-500 mt-1">20 Credits / month</p><ul class="mt-4 space-y-2 text-sm"><li>✓ 20 AI Analyses</li><li>✓ PDF Reports</li><li>✓ Priority Support</li></ul><button type="button" onclick="openCheckout('Starter')" class="w-full mt-4 bg-[#F59E0B] text-white py-2 rounded-lg font-bold">Upgrade</button></div>
-        <div class="border-2 rounded-xl p-5 border-[#14B8A6] bg-teal-50 plan-card" data-monthly="1500" data-annual="15000"><span class="text-xs bg-[#14B8A6] text-white px-2 py-1 rounded-full font-bold">MOST POPULAR</span><p class="font-bold text-lg mt-2 text-[#0A1F44]">Pro</p><p class="text-3xl font-bold mt-1">KES <span class="plan-price">1,500</span></p><p class="text-xs text-gray-500"><span class="plan-period">/ month • KES 15,000 / year</span></p><p class="text-sm text-gray-500 mt-1">300 Credits / month</p><ul class="mt-4 space-y-2 text-sm"><li>✓ 300 AI Analyses</li><li>✓ PDF Reports</li><li>✓ Priority Support</li></ul><button type="button" onclick="openCheckout('Pro')" class="w-full mt-4 bg-[#F59E0B] text-white py-2 rounded-lg font-bold">Upgrade</button></div>
-        <div class="border-2 rounded-xl p-5 border-gray-200 plan-card" data-monthly="5000" data-annual="50000"><p class="font-bold text-lg text-[#0A1F44]">Enterprise</p><p class="text-3xl font-bold mt-1">KES <span class="plan-price">5,000</span></p><p class="text-xs text-gray-500"><span class="plan-period">/ month • KES 50,000 / year</span></p><p class="text-sm text-gray-500 mt-1">Unlimited Credits</p><ul class="mt-4 space-y-2 text-sm"><li>✓ Unlimited AI Analyses</li><li>✓ PDF Reports</li><li>✓ Priority Support</li></ul><button type="button" onclick="openCheckout('Enterprise')" class="w-full mt-4 bg-[#F59E0B] text-white py-2 rounded-lg font-bold">Upgrade</button></div>
+        <div class="border-2 rounded-xl p-5 border-gray-200 plan-card" data-monthly="500" data-annual="5000"><p class="font-bold text-lg text-[#0A1F44]">Starter</p><p class="text-3xl font-bold mt-1">KES <span class="plan-price">500</span></p><p class="text-xs text-gray-500"><span class="plan-period">/ month &bull; KES 5,000 / year</span></p><p class="text-sm text-gray-500 mt-1">500 Credits / month &bull; 2 Workspaces &bull; 5 Members</p><ul class="mt-4 space-y-2 text-sm"><li>&#10003; 6 Engines: Competitive, Demand, Price Oracle, County Mapper, Consumer Pulse, Risk Sentinel</li><li>&#10003; PDF Reports</li><li>&#10003; Priority Support</li></ul><button type="button" onclick="openCheckout('Starter')" class="w-full mt-4 bg-[#F59E0B] text-white py-2 rounded-lg font-bold">Upgrade</button></div>
+        <div class="border-2 rounded-xl p-5 border-[#14B8A6] bg-teal-50 plan-card" data-monthly="1500" data-annual="15000"><span class="text-xs bg-[#14B8A6] text-white px-2 py-1 rounded-full font-bold">MOST POPULAR</span><p class="font-bold text-lg mt-2 text-[#0A1F44]">Pro</p><p class="text-3xl font-bold mt-1">KES <span class="plan-price">1,500</span></p><p class="text-xs text-gray-500"><span class="plan-period">/ month &bull; KES 15,000 / year</span></p><p class="text-sm text-gray-500 mt-1">2,000 Credits / month &bull; 5 Workspaces &bull; 15 Members</p><ul class="mt-4 space-y-2 text-sm"><li>&#10003; 10 Engines: Starter + Policy Watch, Knowledge Base, Report Builder, AI Insights</li><li>&#10003; PDF Reports</li><li>&#10003; Priority Support</li></ul><button type="button" onclick="openCheckout('Pro')" class="w-full mt-4 bg-[#F59E0B] text-white py-2 rounded-lg font-bold">Upgrade</button></div>
+        <div class="border-2 rounded-xl p-5 border-gray-200 plan-card" data-monthly="5000" data-annual="50000"><p class="font-bold text-lg text-[#0A1F44]">Enterprise</p><p class="text-3xl font-bold mt-1">KES <span class="plan-price">5,000</span></p><p class="text-xs text-gray-500"><span class="plan-period">/ month &bull; KES 50,000 / year</span></p><p class="text-sm text-gray-500 mt-1">Unlimited Credits &bull; Unlimited Workspaces &bull; Unlimited Members</p><ul class="mt-4 space-y-2 text-sm"><li>&#10003; 13 Engines: Pro + Export Navigator, Funding Radar, Local Sales</li><li>&#10003; PDF Reports</li><li>&#10003; Priority Support</li></ul><button type="button" onclick="openCheckout('Enterprise')" class="w-full mt-4 bg-[#F59E0B] text-white py-2 rounded-lg font-bold">Upgrade</button></div>
       {% endif %}
     </div>
   </div>
@@ -87,7 +95,7 @@ function updatePlanPrices(){
     var priceEl=card.querySelector('.plan-price');
     if(priceEl) priceEl.textContent=fmt(price);
     var periodEl=card.querySelector('.plan-period');
-    if(periodEl) periodEl.textContent=billing==='monthly'?'/ month • KES '+fmt(annual)+' / year':'/ year • KES '+fmt(monthly)+' / month';
+    if(periodEl) periodEl.textContent=billing==='monthly'?'/ month \u2022 KES '+fmt(annual)+' / year':'/ year \u2022 KES '+fmt(monthly)+' / month';
   });
 }
 function toggleBilling(){billing=billing==='monthly'?'yearly':'monthly';var c=document.getElementById('toggleCircle');if(c)c.style.left=billing==='yearly'?'1.75rem':'0.125rem';var m=document.getElementById('monthlyLabel');if(m)m.style.color=billing==='monthly'?'#000':'#9CA3AF';var y=document.getElementById('yearlyLabel');if(y)y.style.color=billing==='yearly'?'#000':'#9CA3AF';updatePlanPrices();}
@@ -112,7 +120,7 @@ function openCheckout(plan){
   {% if not current_user is defined or not current_user %}window.location.href='/auth/login?next=/billing';return;{% endif %}
   selectedPlan=plan;const price=planPrice(plan);
   var title=document.getElementById('checkoutTitle');if(title)title.innerText='Checkout - '+plan;
-  var desc=document.getElementById('checkoutDesc');if(desc)desc.innerText='KES '+fmt(price)+' / '+(billing==='monthly'?'month':'year')+' • M-Pesa STK Push';
+  var desc=document.getElementById('checkoutDesc');if(desc)desc.innerText='KES '+fmt(price)+' / '+(billing==='monthly'?'month':'year')+' \u2022 M-Pesa STK Push';
   var msg=document.getElementById('checkoutMsg');if(msg)msg.innerText='';
   var modal=document.getElementById('checkoutModal');if(modal)modal.classList.remove('hidden');
 }
@@ -126,7 +134,7 @@ async function doCheckout(){
   try{
     const res=await fetch('/api/checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({plan_code:selectedPlan,billing,phone})});
     const data=await res.json().catch(function(){return {};});
-    if(res.ok){msg.innerText='✓ STK sent! Enter your M-Pesa PIN on your phone. Plan activates automatically.';msg.className='text-sm mt-2 text-green-600';setTimeout(function(){location.reload();},3000);}
+    if(res.ok){msg.innerText='\u2713 STK sent! Enter your M-Pesa PIN on your phone. Plan activates automatically.';msg.className='text-sm mt-2 text-green-600';setTimeout(function(){location.reload();},3000);}
     else{msg.innerText=data.ResponseDescription||data.message||data.detail||'Checkout failed. WhatsApp +254 739 758 289';msg.className='text-sm mt-2 text-red-600';}
   }catch(e){msg.innerText='Network error. Try again.';msg.className='text-sm mt-2 text-red-600';}
   btn.innerText='Pay with M-Pesa';btn.disabled=false;
