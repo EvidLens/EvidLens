@@ -21,7 +21,7 @@
 <body class="bg-gray-50 min-h-screen flex flex-col font-sans antialiased">
     <a href="#main-content" class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:bg-white focus:text-[#0A1F44] focus:px-3 focus:py-2 focus:rounded focus:z-[200]">Skip to content</a>
     <header class="bg-[#0A1F44] text-white h-16 flex items-center px-4 md:px-6 shadow-md justify-between sticky top-0 z-50">
-        <a href="/" class="flex items-center gap-2">
+        <a href="/" class="flex items-center gap-2 shrink-0">
             <img src="/static/logo.png?v=2.0.1" alt="EvidLens Logo" class="h-10 w-10 object-contain bg-white rounded-full p-1">
             <span class="font-bold text-xl tracking-tight">EvidLens</span>
             <span class="hidden md:inline text-[11px] bg-white/10 px-2 py-1 rounded-full text-white/80">Kenya's Decision Intelligence</span>
@@ -41,7 +41,21 @@
             <a href="/history" class="hover:text-teal-300">History</a>
             <a href="/workspaces" class="hover:text-teal-300">Workspaces</a>
         </nav>
-        <div class="flex items-center gap-3 text-sm">
+        <div class="flex items-center gap-2 md:gap-3 text-sm">
+            {# ---------- WORKSPACE SWITCHER ---------- #}
+            {% if current_user is defined and current_user %}
+            {% if workspaces is defined and workspaces %}
+            <div class="relative">
+              <select id="ws-switcher" onchange="switchWorkspace(this.value)" title="Switch workspace" class="bg-white/10 border border-white/20 text-white text-[12px] md:text-[13px] font-bold rounded-full pl-3 pr-1 py-1.5 max-w-[150px] md:max-w-[200px] truncate cursor-pointer [&>option]:text-black">
+                {% for w in workspaces %}
+                <option value="{{ w.id }}" {% if current_workspace_id is defined and w.id == current_workspace_id %}selected{% endif %}>{{ (w.name or 'Workspace')[:24] }} — {{ w.credits | default(0, true) }} cr</option>
+                {% endfor %}
+              </select>
+            </div>
+            {% else %}
+            <a href="/workspaces" class="hidden md:inline bg-white/10 border border-white/20 px-3 py-1.5 rounded-full font-bold text-xs">👥 Workspaces</a>
+            {% endif %}
+            {% endif %}
             <button id="install-btn" class="hidden bg-white text-[#0A1F44] px-3 py-1.5 rounded-full font-bold">📲 Install App</button>
             <a href="/billing" id="plan-badge" class="bg-[#14B8A6] px-3 py-1 rounded-full font-bold text-xs md:text-sm">{% if current_user is defined and current_user %}{{ current_user.plan or 'Free' }}{% else %}Guest{% endif %}</a>
             <a href="/pricing" class="hidden md:inline bg-white text-[#0A1F44] px-3 py-1.5 rounded-full font-bold">Upgrade</a>
@@ -59,6 +73,17 @@
         </div>
     </header>
     <div id="mobile-menu" class="hidden lg:hidden bg-[#0A1F44] text-white px-6 py-4 flex flex-col gap-3 text-sm font-medium">
+        {# Mobile workspace switcher #}
+        {% if current_user is defined and current_user and workspaces is defined and workspaces %}
+        <label class="text-[11px] uppercase tracking-wide opacity-70 font-bold">Active Workspace</label>
+        <select onchange="switchWorkspace(this.value)" class="bg-white/10 border border-white/20 rounded-lg px-3 py-2.5 text-white text-[14px] font-bold [&>option]:text-black">
+          {% for w in workspaces %}
+          <option value="{{ w.id }}" {% if current_workspace_id is defined and w.id == current_workspace_id %}selected{% endif %}>{{ w.name }} — {{ w.credits | default(0, true) }} credits • {{ (w.plan or 'Free') | title }}</option>
+          {% endfor %}
+        </select>
+        <a href="/workspaces" class="bg-[#14B8A6] text-center px-3 py-2.5 rounded-lg font-bold">Manage Workspaces</a>
+        <div class="h-px bg-white/10 my-1"></div>
+        {% endif %}
         <a href="/ai">🤖 Ask Lens</a>
         <a href="/market/demand">📊 Demand Radar</a>
         <a href="/market/export">🌍 Export Navigator</a>
@@ -89,6 +114,17 @@
     <div id="chatbot-container"></div>
     <script src="/static/js/app.js?v=2.0.1"></script>
     <script>
+    // Workspace Switcher — global, works on every page
+    async function switchWorkspace(id){
+        if(!id) return;
+        try{
+            var fd = new FormData(); fd.append('workspace_id', id);
+            var res = await fetch('/workspaces/switch', {method:'POST', body: fd, credentials:'include', headers:{'Accept':'application/json'}});
+            var data = await res.json().catch(function(){ return {}; });
+            if(!res.ok || !data.ok){ if(window.showToast) window.showToast(data.error || 'Switch failed'); return; }
+            window.location.reload();
+        }catch(e){ if(window.showToast) window.showToast('Switch failed. Try again.'); }
+    }
     // PWA - Real App Install
     let deferredPrompt = null;
     let toastTimer = null;
@@ -170,8 +206,6 @@
                 const open = menu.classList.toggle('hidden');
                 btn.setAttribute('aria-expanded', String(!open));
             });
-            // FIX: Old menu stayed open after navigation / Escape, and had no
-            // aria state. Close on link click and Escape.
             menu.querySelectorAll('a').forEach(a => a.addEventListener('click', closeMenu));
             document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
         }
