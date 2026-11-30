@@ -1,0 +1,288 @@
+{% extends "competitive_engine/base.html" %}
+
+{% block title %}Competitive Engine Settings | EvidLens{% endblock %}
+
+{% block content %}
+
+<div class="container-fluid">
+
+    <h2>Competitive Engine Settings</h2>
+    <p class="text-muted">
+        Configure competitive intelligence preferences, data quality and workspace settings.
+    </p>
+    <div class="alert alert-warning">
+        These settings are saved in <strong>this browser only</strong>. There is no account-wide settings API in the competitive engine — do not expect them to follow you to another device. They are preferences for how this workspace displays data, not permissions.
+    </div>
+
+    <div class="row g-3">
+
+        <div class="col-lg-3">
+            <div class="list-group">
+                <button class="list-group-item list-group-item-action active"
+                        data-bs-toggle="list" data-bs-target="#general">
+                    General Settings
+                </button>
+
+                <button class="list-group-item list-group-item-action"
+                        data-bs-toggle="list" data-bs-target="#monitoring">
+                    Monitoring
+                </button>
+
+                <button class="list-group-item list-group-item-action"
+                        data-bs-toggle="list" data-bs-target="#dataquality">
+                    Data Quality
+                </button>
+
+                <button class="list-group-item list-group-item-action"
+                        data-bs-toggle="list" data-bs-target="#permissions">
+                    Access & Permissions
+                </button>
+
+                <button class="list-group-item list-group-item-action"
+                        data-bs-toggle="list" data-bs-target="#integrations">
+                    Integrations
+                </button>
+            </div>
+        </div>
+
+        <div class="col-lg-9">
+
+            <div class="tab-content">
+
+                <div class="tab-pane fade show active" id="general">
+                    <div class="card shadow-sm border-0">
+                        <div class="card-body">
+                            <h5>General Settings</h5>
+
+                            <div class="mb-3">
+                                <label class="form-label">Default Market</label>
+                                <input type="text" class="form-control" id="defaultMarket"
+                                       value="Kenya">
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label">Default Currency</label>
+                                <select class="form-select" id="defaultCurrency">
+                                    <option value="KES">KES</option>
+                                    <option value="USD">USD</option>
+                                    <option value="UGX">UGX</option>
+                                    <option value="TZS">TZS</option>
+                                </select>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label">Default Reporting Period (days)</label>
+                                <select class="form-select" id="defaultPeriod">
+                                    <option value="30">Last 30 Days</option>
+                                    <option value="90">Last 90 Days</option>
+                                    <option value="180">Last 6 Months</option>
+                                    <option value="365">Last 12 Months</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="tab-pane fade" id="monitoring">
+                    <div class="card shadow-sm border-0">
+                        <div class="card-body">
+                            <h5>Monitoring Preferences</h5>
+                            <p class="text-muted small">Which observation categories this workspace highlights. This does not create a monitoring service — it filters what you see.</p>
+
+                            {% for key, item in [
+                                ('product', 'Product developments'),
+                                ('pricing', 'Pricing changes'),
+                                ('marketing', 'Marketing campaigns'),
+                                ('expansion', 'Market expansion'),
+                                ('leadership', 'Leadership changes'),
+                                ('partnership', 'Partnerships'),
+                                ('regulatory', 'Regulatory developments'),
+                                ('digital', 'Digital developments')
+                            ] %}
+                            <div class="form-check mb-2">
+                                <input class="form-check-input monitoring-check" type="checkbox"
+                                       id="monitor-{{ key }}" value="{{ key }}" checked>
+                                <label class="form-check-label" for="monitor-{{ key }}">{{ item }}</label>
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                </div>
+
+                <div class="tab-pane fade" id="dataquality">
+                    <div class="card shadow-sm border-0">
+                        <div class="card-body">
+                            <h5>Data Quality Standards</h5>
+
+                            <div class="alert alert-info">
+                                Record source information, distinguish verified
+                                facts from estimates, retain observation dates
+                                and identify missing information.
+                            </div>
+
+                            <div class="form-check mb-2">
+                                <input class="form-check-input" type="checkbox" id="dq-source" checked>
+                                <label class="form-check-label" for="dq-source">
+                                    Require source attribution for material claims
+                                </label>
+                            </div>
+
+                            <div class="form-check mb-2">
+                                <input class="form-check-input" type="checkbox" id="dq-verification" checked>
+                                <label class="form-check-label" for="dq-verification">
+                                    Display evidence verification status
+                                </label>
+                            </div>
+
+                            <div class="form-check mb-2">
+                                <input class="form-check-input" type="checkbox" id="dq-dates" checked>
+                                <label class="form-check-label" for="dq-dates">
+                                    Display last-updated dates
+                                </label>
+                            </div>
+
+                            <div class="form-check mb-2">
+                                <input class="form-check-input" type="checkbox" id="dq-hide-unverified">
+                                <label class="form-check-label" for="dq-hide-unverified">
+                                    Hide records with no evidence in registers (recommended: off — hiding them hides gaps)
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="tab-pane fade" id="permissions">
+                    <div class="card shadow-sm border-0">
+                        <div class="card-body">
+                            <h5>Access & Permissions</h5>
+                            <p class="text-muted">
+                                Roles are <strong>not</strong> configured here. This page cannot grant or revoke access.
+                                Configure roles through the EvidLens user and role management service, if one is connected.
+                            </p>
+
+                            <ul>
+                                <li>Administrator</li>
+                                <li>Research Manager</li>
+                                <li>Research Analyst</li>
+                                <li>Executive Viewer</li>
+                                <li>Department User</li>
+                            </ul>
+                            <p class="text-muted small mb-0">Listing roles here does not assign them. No permission changes are made by this page.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="tab-pane fade" id="integrations">
+                    <div class="card shadow-sm border-0">
+                        <div class="card-body">
+                            <h5>Platform Integrations</h5>
+                            <p class="text-muted">These are other EvidLens modules. Listing them here does not mean data is flowing between them. Only modules that actually share records with Competitive Engine should be treated as connected.</p>
+
+                            <ul>
+                                <li>Lens AI — <span class="text-muted">Not connected from this page</span></li>
+                                <li>Risk Sentinel — <span class="text-muted">Not connected from this page</span></li>
+                                <li>Demand Radar — <span class="text-muted">Not connected from this page</span></li>
+                                <li>Policy Watch — <span class="text-muted">Not connected from this page</span></li>
+                                <li>Research Intelligence — <span class="text-muted">Not connected from this page</span></li>
+                                <li>Report Intelligence — <span class="text-muted">Not connected from this page</span></li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            <button class="btn btn-primary mt-3"
+                    onclick="saveSettings()">
+                Save Settings
+            </button>
+            <button class="btn btn-outline-secondary mt-3"
+                    onclick="resetSettings()">
+                Reset to Defaults
+            </button>
+            <div id="settingsMessage" class="mt-3"></div>
+
+        </div>
+
+    </div>
+
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+const SETTINGS_KEY = "competitive_engine_settings";
+const DEFAULTS = {
+    defaultMarket: "Kenya",
+    defaultCurrency: "KES",
+    defaultPeriod: "30",
+    monitoring: ["product", "pricing", "marketing", "expansion", "leadership", "partnership", "regulatory", "digital"],
+    dqSource: true,
+    dqVerification: true,
+    dqDates: true,
+    dqHideUnverified: false,
+};
+
+function readSettingsFromForm() {
+    return {
+        defaultMarket: document.getElementById("defaultMarket").value.trim() || "Kenya",
+        defaultCurrency: document.getElementById("defaultCurrency").value,
+        defaultPeriod: document.getElementById("defaultPeriod").value,
+        monitoring: Array.from(document.querySelectorAll(".monitoring-check:checked")).map(function (el) { return el.value; }),
+        dqSource: document.getElementById("dq-source").checked,
+        dqVerification: document.getElementById("dq-verification").checked,
+        dqDates: document.getElementById("dq-dates").checked,
+        dqHideUnverified: document.getElementById("dq-hide-unverified").checked,
+    };
+}
+
+function applySettings(s) {
+    document.getElementById("defaultMarket").value = s.defaultMarket || DEFAULTS.defaultMarket;
+    document.getElementById("defaultCurrency").value = s.defaultCurrency || DEFAULTS.defaultCurrency;
+    document.getElementById("defaultPeriod").value = s.defaultPeriod || DEFAULTS.defaultPeriod;
+    document.querySelectorAll(".monitoring-check").forEach(function (el) {
+        el.checked = (s.monitoring || DEFAULTS.monitoring).includes(el.value);
+    });
+    document.getElementById("dq-source").checked = s.dqSource !== false;
+    document.getElementById("dq-verification").checked = s.dqVerification !== false;
+    document.getElementById("dq-dates").checked = s.dqDates !== false;
+    document.getElementById("dq-hide-unverified").checked = !!s.dqHideUnverified;
+}
+
+function saveSettings() {
+    const settings = readSettingsFromForm();
+    // ONLY REAL THING AVAILABLE: persist to this browser.
+    // There is no account-wide settings API - do not pretend a POST succeeded.
+    try {
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+        const msg = document.getElementById("settingsMessage");
+        msg.className = "alert alert-success";
+        msg.textContent = "Settings saved in this browser. Market: " + settings.defaultMarket + ", Currency: " + settings.defaultCurrency + ", Monitoring: " + (settings.monitoring.length ? settings.monitoring.join(", ") : "none") + ". These will be restored when you reopen this page in this browser.";
+    } catch (e) {
+        const msg = document.getElementById("settingsMessage");
+        msg.className = "alert alert-danger";
+        msg.textContent = "Unable to save settings in this browser: " + e.message;
+    }
+}
+
+function resetSettings() {
+    localStorage.removeItem(SETTINGS_KEY);
+    applySettings(DEFAULTS);
+    const msg = document.getElementById("settingsMessage");
+    msg.className = "alert alert-info";
+    msg.textContent = "Settings reset to defaults in this browser.";
+}
+
+function loadSettings() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}");
+        applySettings(Object.assign({}, DEFAULTS, saved));
+    } catch (e) {
+        applySettings(DEFAULTS);
+    }
+}
+
+loadSettings();
+</script>
+{% endblock %}
