@@ -19,7 +19,6 @@ router = APIRouter(prefix="/api/billing", tags=["billing"])
 page_router = APIRouter(prefix="/billing", tags=["billing-page"])
 templates = Jinja2Templates(directory="app/templates")
 
-# ONLY this account is platform admin. Role ADMIN / STAFF is NOT a subscription.
 HARDCODED_ADMINS = {"kijjoo98@gmail.com"}
 
 def _is_platform_admin(user) -> bool:
@@ -30,35 +29,18 @@ def _is_platform_admin(user) -> bool:
     return email in HARDCODED_ADMINS
 
 ALL_MODULES = [
-    "Competitive Engine",
-    "Price Oracle",
-    "Demand Radar",
-    "County Mapper",
-    "Consumer Pulse",
-    "Risk Sentinel",
-    "Policy Watch",
-    "Funding Radar",
-    "Export Navigator",
-    "Local Sales",
-    "Knowledge Base",
-    "Report Builder",
-    "AI Insights",
+    "Competitive Engine", "Price Oracle", "Demand Radar", "County Mapper",
+    "Consumer Pulse", "Risk Sentinel", "Policy Watch", "Funding Radar",
+    "Export Navigator", "Local Sales", "Knowledge Base", "Report Builder", "AI Insights",
 ]
 
 MODULE_ENGINE = {
-    "Competitive Engine": "Competitive Engine",
-    "Price Oracle": "Pricing Engine",
-    "Demand Radar": "Market Engine",
-    "County Mapper": "Location Engine",
-    "Consumer Pulse": "Consumer Engine",
-    "Risk Sentinel": "Regulatory Engine",
-    "Policy Watch": "Regulatory Engine",
-    "Funding Radar": "Business OS",
-    "Export Navigator": "Business OS",
-    "Local Sales": "Business OS",
-    "Knowledge Base": "Core OS",
-    "Report Builder": "Core OS",
-    "AI Insights": "AI Insights",
+    "Competitive Engine": "Competitive Engine", "Price Oracle": "Pricing Engine",
+    "Demand Radar": "Market Engine", "County Mapper": "Location Engine",
+    "Consumer Pulse": "Consumer Engine", "Risk Sentinel": "Regulatory Engine",
+    "Policy Watch": "Regulatory Engine", "Funding Radar": "Business OS",
+    "Export Navigator": "Business OS", "Local Sales": "Business OS",
+    "Knowledge Base": "Core OS", "Report Builder": "Core OS", "AI Insights": "AI Insights",
 }
 
 PLAN_MODULES = {
@@ -98,7 +80,6 @@ def normalize_plan(name: Optional[str]) -> str:
     return "FREE"
 
 def plan_payload(name: str, billing: str = "monthly", user=None) -> dict:
-    # FIX: removed is_admin(user) -> ENTERPRISE. Only platform admin bypasses.
     norm = normalize_plan(name)
     price = PLAN_YEARLY_PRICE[norm] if billing == "yearly" else PLAN_PRICE[norm]
     is_pa = _is_platform_admin(user)
@@ -106,42 +87,44 @@ def plan_payload(name: str, billing: str = "monthly", user=None) -> dict:
         norm = "ENTERPRISE"
         price = PLAN_YEARLY_PRICE[norm] if billing == "yearly" else PLAN_PRICE[norm]
     return {
-        "name": norm,
-        "plan": norm,
-        "price_kes": price,
-        "price": price,
-        "billing": billing,
+        "name": norm, "plan": norm, "price_kes": price, "price": price, "billing": billing,
         "days": 365 if billing == "yearly" else PLAN_DAYS[norm],
-        "modules": PLAN_MODULES[norm],
-        "module_names": PLAN_MODULES[norm],
-        "engine_keys": PLAN_MODULES[norm],
-        "limits": PLAN_LIMITS[norm],
-        "workspaces": PLAN_LIMITS[norm]["workspaces"],
+        "modules": PLAN_MODULES[norm], "module_names": PLAN_MODULES[norm], "engine_keys": PLAN_MODULES[norm],
+        "limits": PLAN_LIMITS[norm], "workspaces": PLAN_LIMITS[norm]["workspaces"],
         "members": PLAN_LIMITS[norm]["members"],
         "credits_per_month": 999999 if is_pa else PLAN_LIMITS[norm]["credits_per_month"],
         "credits": 999999 if is_pa else PLAN_LIMITS[norm]["credits_per_month"],
-        "engines": PLAN_LIMITS[norm]["engines"],
-        "is_admin": bool(is_pa),
+        "engines": PLAN_LIMITS[norm]["engines"], "is_admin": bool(is_pa),
     }
 
-def _get_active_workspace(db: Session, user, request=None):
-    # FIX: validate membership. Cookie pointing to a workspace I'm no longer
-    # a member of must NOT give me that workspace's plan.
-    wid = None
-    try:
-        wid = getattr(user, "current_workspace_id", None) if user else None
-    except Exception:
-        wid = None
-    if not wid and request is not None:
+def _resolve_wid(request, user):
+    # FIX: NEVER getattr(user, "current_workspace_id") - AuthUser has no such column.
+    if request is not None:
         try:
-            wid = request.session.get("current_workspace_id")
+            st = getattr(request, "state", None)
+            if st is not None:
+                for a in ("workspace_id", "current_workspace_id", "tenant_id"):
+                    v = getattr(st, a, None)
+                    if v and str(v) not in ("", "None", "null", "undefined", "public", "default"):
+                        return str(v)
         except Exception:
-            wid = None
-        if not wid:
-            try:
-                wid = request.cookies.get("current_workspace_id")
-            except Exception:
-                wid = None
+            pass
+        try:
+            v = request.session.get("current_workspace_id") or request.session.get("workspace_id")
+            if v and str(v) not in ("", "None", "public"):
+                return str(v)
+        except Exception:
+            pass
+        try:
+            v = request.cookies.get("current_workspace_id") or request.cookies.get("workspace_id")
+            if v and str(v) not in ("", "None", "public"):
+                return str(v)
+        except Exception:
+            pass
+    return None
+
+def _get_active_workspace(db: Session, user, request=None):
+    wid = _resolve_wid(request, user)
     if not wid:
         return _personal_workspace(db, user)
     try:
@@ -154,7 +137,6 @@ def _get_active_workspace(db: Session, user, request=None):
         m = db.exec(select(WorkspaceMember).where(WorkspaceMember.workspace_id == ws.id, WorkspaceMember.user_id == getattr(user, "id", None))).first()
         if m:
             return ws
-        # Removed / never a member -> personal
         return _personal_workspace(db, user)
     except Exception:
         return None
@@ -186,15 +168,19 @@ def _get_user_by_id(db, user_id):
         return None
 
 def _owner_plan(db, owner_id) -> Optional[str]:
-    # Owner's plan: platform admin first, then owner's ACTIVE subscription.
-    # FIX: removed is_admin(owner) -> ENTERPRISE. Role is not payment.
+    # FIX: admin first, then ACTIVE + NOT EXPIRED subscription ONLY.
+    # NEVER auth_user.plan. NEVER ws.plan. No subscription -> None -> FREE.
     owner = _get_user_by_id(db, owner_id)
     if owner is None:
         return None
     if _is_platform_admin(owner):
         return "ENTERPRISE"
     try:
-        sub = db.exec(select(UserSubscription).where(UserSubscription.user_id == int(owner_id), UserSubscription.status == "active")).first()
+        sub = db.exec(select(UserSubscription).where(
+            UserSubscription.user_id == int(owner_id),
+            UserSubscription.status == "active",
+            (UserSubscription.expires_at.is_(None)) | (UserSubscription.expires_at > datetime.now(UTC))
+        )).first()
         if sub:
             raw = getattr(sub, "plan_code", None) or getattr(sub, "plan_name", None) or getattr(sub, "plan", None) or "FREE"
             return normalize_plan(raw)
@@ -203,10 +189,6 @@ def _owner_plan(db, owner_id) -> Optional[str]:
             db.rollback()
         except Exception:
             pass
-    # No subscription -> owner's stored plan if FREE/BASIC/PROFESSIONAL, else None
-    own = normalize_plan(getattr(owner, "plan", None))
-    if own in ("FREE", "BASIC", "PROFESSIONAL"):
-        return own
     return None
 
 def _effective_workspace_plan(db, ws) -> str:
@@ -215,7 +197,8 @@ def _effective_workspace_plan(db, ws) -> str:
     owner_plan = _owner_plan(db, getattr(ws, "owner_id", None))
     if owner_plan:
         return owner_plan
-    return normalize_plan(getattr(ws, "plan", "Free"))
+    # FIX: NEVER fall back to ws.plan. Stale BASIC/ENTERPRISE in workspaces table must not grant plan.
+    return "FREE"
 
 def _effective_credits(db, ws, plan) -> int:
     if plan == "ENTERPRISE":
@@ -247,26 +230,19 @@ async def billing_page(request: Request, current_user=Depends(get_current_user),
     plans_list_yearly = [plan_payload(name, "yearly", user=current_user) for name in PLAN_NAMES]
     ws = _get_active_workspace(db, current_user, request)
     if _is_platform_admin(current_user):
-        ws_plan = "ENTERPRISE"
-        ws_credits = 999999
+        ws_plan = "ENTERPRISE"; ws_credits = 999999
     elif ws:
         ws_plan = _effective_workspace_plan(db, ws)
         ws_credits = _effective_credits(db, ws, ws_plan)
     else:
-        ws_plan = "FREE"
-        ws_credits = 0
+        ws_plan = "FREE"; ws_credits = 0
     ctx = {
-        "request": request,
-        "current_user": current_user,
-        "plans": plans_list,
-        "plans_yearly": plans_list_yearly,
-        "all_modules": ALL_MODULES,
-        "module_engine": MODULE_ENGINE,
+        "request": request, "current_user": current_user,
+        "plans": plans_list, "plans_yearly": plans_list_yearly,
+        "all_modules": ALL_MODULES, "module_engine": MODULE_ENGINE,
         "workspaces": _get_workspaces_for_user(db, current_user.id) if current_user else [],
-        "current_workspace_id": getattr(current_user, "current_workspace_id", None),
-        "active_workspace": ws,
-        "workspace_plan": ws_plan,
-        "workspace_credits": ws_credits,
+        "current_workspace_id": str(ws.id) if ws else None,
+        "active_workspace": ws, "workspace_plan": ws_plan, "workspace_credits": ws_credits,
         "is_admin": _is_platform_admin(current_user),
     }
     return templates.TemplateResponse("billing.html", ctx)
@@ -276,62 +252,37 @@ def get_plans():
     return {
         "plans": [plan_payload(name, "monthly") for name in PLAN_NAMES],
         "plans_yearly": [plan_payload(name, "yearly") for name in PLAN_NAMES],
-        "all_modules": ALL_MODULES,
-        "module_engine": MODULE_ENGINE,
+        "all_modules": ALL_MODULES, "module_engine": MODULE_ENGINE,
     }
 
 @router.get("/my-subscription")
 def my_subscription(request: Request, db: Session = Depends(get_session), user=Depends(get_current_user)):
-    # FIX: only platform admin bypasses. Everyone else = active workspace OWNER's plan.
     if _is_platform_admin(user):
         return {
-            "plan": "ENTERPRISE",
-            "plan_code": "ENTERPRISE",
-            "modules": PLAN_MODULES["ENTERPRISE"],
-            "module_names": PLAN_MODULES["ENTERPRISE"],
-            "engine_keys": ALL_MODULE_NAMES,
-            "limits": PLAN_LIMITS["ENTERPRISE"],
-            "workspace_id": getattr(user, "current_workspace_id", None),
-            "workspace_name": "Admin Workspace",
-            "credits": 999999,
-            "credits_remaining": 999999,
-            "credits_per_month": 999999,
-            "expired": False,
-            "expires_at": None,
-            "is_admin": True,
-            "workspaces": None,
-            "members": None,
+            "plan": "ENTERPRISE", "plan_code": "ENTERPRISE",
+            "modules": PLAN_MODULES["ENTERPRISE"], "module_names": PLAN_MODULES["ENTERPRISE"],
+            "engine_keys": ALL_MODULE_NAMES, "limits": PLAN_LIMITS["ENTERPRISE"],
+            "workspace_id": None, "workspace_name": "Admin Workspace",
+            "credits": 999999, "credits_remaining": 999999, "credits_per_month": 999999,
+            "expired": False, "expires_at": None, "is_admin": True, "workspaces": None, "members": None,
         }
     ws = _get_active_workspace(db, user, request)
     if ws:
         plan = _effective_workspace_plan(db, ws)
         return {
-            "ok": True,
-            "plan": plan,
-            "plan_code": plan,
-            "current_plan": plan,
-            "workspace_plan": plan,
-            "modules": PLAN_MODULES[plan],
-            "module_names": PLAN_MODULES[plan],
-            "engine_keys": PLAN_MODULES[plan],
-            "limits": PLAN_LIMITS[plan],
-            "workspace_id": ws.id,
-            "workspace_name": ws.name,
-            "credits": _effective_credits(db, ws, plan),
-            "credits_remaining": _effective_credits(db, ws, plan),
+            "ok": True, "plan": plan, "plan_code": plan, "current_plan": plan, "workspace_plan": plan,
+            "modules": PLAN_MODULES[plan], "module_names": PLAN_MODULES[plan], "engine_keys": PLAN_MODULES[plan],
+            "limits": PLAN_LIMITS[plan], "workspace_id": ws.id, "workspace_name": ws.name,
+            "credits": _effective_credits(db, ws, plan), "credits_remaining": _effective_credits(db, ws, plan),
             "credits_per_month": PLAN_LIMITS[plan]["credits_per_month"],
-            "expired": False,
-            "expires_at": None,
-            "is_admin": False,
+            "expired": False, "expires_at": None, "is_admin": False,
         }
     try:
         stmt = select(UserSubscription).where(UserSubscription.user_id == user.id, UserSubscription.status == "active")
         subs = db.exec(stmt).all()
     except ProgrammingError:
-        try:
-            db.rollback()
-        except Exception:
-            pass
+        try: db.rollback()
+        except Exception: pass
         rows = db.exec(text("SELECT plan_code, expires_at FROM usersubscription WHERE user_id = :uid AND status = 'active' LIMIT 1").bindparams(uid=user.id)).all()
         if not rows:
             return {"plan": "FREE", "plan_code": "FREE", "modules": PLAN_MODULES["FREE"], "module_names": PLAN_MODULES["FREE"], "limits": PLAN_LIMITS["FREE"], "credits": 0, "expired": True}
@@ -345,9 +296,9 @@ def my_subscription(request: Request, db: Session = Depends(get_session), user=D
     return {"plan": plan, "plan_code": plan, "modules": PLAN_MODULES[plan], "module_names": PLAN_MODULES[plan], "limits": PLAN_LIMITS[plan], "expires_at": subs[0].expires_at, "expired": bool(subs[0].expires_at and subs[0].expires_at < datetime.now(UTC))}
 
 @router.post("/subscribe")
-def subscribe(req: SubscribeRequest, db: Session = Depends(get_session), user=Depends(get_current_user)):
+def subscribe(req: SubscribeRequest, request: Request, db: Session = Depends(get_session), user=Depends(get_current_user)):
     if _is_platform_admin(user):
-        return {"status": "success", "plan": "ENTERPRISE", "billing": req.billing or "monthly", "expires_at": None, "workspace_id": getattr(user, "current_workspace_id", None), "workspace_name": None, "credits": 999999, "is_admin": True}
+        return {"status": "success", "plan": "ENTERPRISE", "billing": req.billing or "monthly", "expires_at": None, "workspace_id": None, "workspace_name": None, "credits": 999999, "is_admin": True}
     plan = normalize_plan(req.plan_name)
     if plan == "FREE":
         raise HTTPException(status_code=400, detail="FREE plan needs no subscription. Use free credits or upgrade.")
@@ -372,7 +323,9 @@ def subscribe(req: SubscribeRequest, db: Session = Depends(get_session), user=De
     ws = None
     try:
         from app.core.models import Workspace
-        wid = req.workspace_id or getattr(user, "current_workspace_id", None)
+        wid = req.workspace_id
+        if not wid:
+            wid = _resolve_wid(request, user)
         if wid:
             ws = db.get(Workspace, int(wid))
     except Exception:
