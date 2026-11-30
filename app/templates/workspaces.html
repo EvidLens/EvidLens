@@ -5,15 +5,130 @@
   {% if not current_user %}
   <div class="bg-white rounded-2xl shadow-sm border p-10 text-center">
     <h1 class="text-2xl font-bold text-[#0A1F44]">Workspaces</h1>
-    <p class="text-[14px] text-gray-500 mt-2">Login to see your workspaces.<br>Workspaces are tied to your account - guests have no team, no shared credits.</p>
+    <p class="text-[14px] text-gray-500 mt-2">Login to see your workspaces.<br>Workspaces are tied to your account — guests have no team, no shared credits.</p>
     <div class="flex flex-wrap justify-center gap-3 mt-6">
       <a href="/login?next=/workspaces" class="bg-[#14B8A6] text-white px-6 py-3 rounded-xl font-bold text-[14px]">Login →</a>
       <a href="/signup?next=/workspaces" class="bg-white border px-6 py-3 rounded-xl font-bold text-[14px]">Create Free Account</a>
     </div>
   </div>
   {% else %}
+
   <div id="wsError" class="hidden bg-red-50 border border-red-200 text-red-700 text-[13px] rounded-xl p-3 mb-4"></div>
   <div id="wsSuccess" class="hidden bg-green-50 border border-green-200 text-green-700 text-[13px] rounded-xl p-3 mb-4"></div>
+
+  {# ---------- PENDING INVITES ---------- #}
+  {% if invites is defined and invites %}
+  <div class="bg-blue-50 border border-blue-200 rounded-2xl p-5 mb-6">
+    <h3 class="font-bold text-[#0A1F44]">Pending Invites</h3>
+    <p class="text-[13px] text-gray-600 mt-1">You were invited to these workspaces.</p>
+    {% for inv in invites %}
+    <div class="flex flex-wrap justify-between items-center gap-2 mt-3 bg-white border rounded-xl p-3">
+      <span class="text-[14px] font-semibold">{{ inv.workspace_name }} — {{ inv.role | title }}</span>
+      <a href="/workspaces/join/{{ inv.token }}" class="bg-[#14B8A6] text-white px-3 py-1.5 rounded-lg text-[12px] font-bold">Accept</a>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {# ---------- DETAIL MODE: /workspaces/{id} ---------- #}
+  {% if detail_mode is defined and detail_mode and workspaces %}
+  {% set ws = workspaces[0] %}
+  {% set members = ws.members if ws.members is defined else [] %}
+  {% set member_count = members | length if members is iterable and members is not string else 0 %}
+  <div class="flex flex-wrap justify-between items-center gap-3 mb-6">
+    <div>
+      <a href="/workspaces" class="text-[13px] text-[#0d9488] font-bold">← All Workspaces</a>
+      <h1 class="text-3xl font-bold text-[#0A1F44] mt-1">{{ ws.name }}</h1>
+      <p class="text-gray-500 text-[14px] mt-1">{{ ws.plan | default('Free', true) | title }} Plan • {{ ws.credits | default(0, true) }} Credits • {{ member_count }} Member{{ 's' if member_count != 1 else '' }}</p>
+      {% if ws.sector %}<p class="text-[13px] text-gray-500">Sector: {{ ws.sector }}{% if ws.county %} • County: {{ ws.county }}{% endif %}</p>{% endif %}
+      {% if my_role %}<p class="text-[13px] font-bold text-[#0d9488] mt-1">Your role: {{ my_role | title }}</p>{% endif %}
+    </div>
+    <div class="flex gap-2">
+      {% if current_workspace_id is not defined or ws.id != current_workspace_id %}
+      <button type="button" data-switch="{{ ws.id }}" class="js-switch bg-[#0A1F44] text-white px-4 py-2 rounded-lg text-sm font-bold">Switch to this workspace</button>
+      {% else %}
+      <span class="bg-teal-100 text-teal-700 text-xs font-bold px-3 py-2 rounded-full">ACTIVE</span>
+      {% endif %}
+      <a href="/ai" class="border border-gray-300 px-4 py-2 rounded-lg text-sm font-bold">Open Ask Lens</a>
+    </div>
+  </div>
+
+  {# Members #}
+  <div class="bg-white rounded-2xl shadow-sm border p-6">
+    <h2 class="text-lg font-bold mb-3">Members ({{ member_count }})</h2>
+    {% if members %}
+    <div class="space-y-3">
+      {% for m in members %}
+      <div class="flex flex-wrap justify-between items-center gap-3 border-b pb-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <img src="https://ui-avatars.com/api/?name={{ ((m.full_name or m.email or 'User')) | urlencode }}&background=14B8A6&color=fff" class="w-9 h-9 rounded-full border bg-slate-100" alt="">
+          <div class="min-w-0">
+            <p class="font-semibold text-[14px] truncate">{{ m.full_name or m.email or 'User' }}</p>
+            <p class="text-[12px] text-gray-500 truncate">{{ m.email or '' }}</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="text-[12px] font-bold bg-slate-100 px-2 py-1 rounded-full">{{ (m.role or 'member') | title }}</span>
+          {% if my_role in ['owner','admin'] and m.user_id != ws.owner_id %}
+          <select data-role-user="{{ m.user_id }}" data-role-ws="{{ ws.id }}" class="js-role border rounded-lg px-2 py-1.5 text-[13px]">
+            <option value="admin" {% if m.role=='admin' %}selected{% endif %}>Admin</option>
+            <option value="member" {% if m.role=='member' %}selected{% endif %}>Member</option>
+            <option value="viewer" {% if m.role=='viewer' %}selected{% endif %}>Viewer</option>
+          </select>
+          <button type="button" data-remove-user="{{ m.user_id }}" data-remove-ws="{{ ws.id }}" class="js-remove text-red-600 text-[13px] font-bold px-2 py-1.5">Remove</button>
+          {% endif %}
+          {% if my_role == 'owner' and m.user_id != ws.owner_id and m.role != 'owner' %}
+          <button type="button" data-transfer-user="{{ m.user_id }}" data-transfer-ws="{{ ws.id }}" class="js-transfer border border-amber-300 text-amber-700 text-[12px] font-bold px-2 py-1.5 rounded-lg">Make Owner</button>
+          {% endif %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="text-[13px] text-gray-400">No members yet</p>
+    {% endif %}
+
+    {# Invite #}
+    {% if my_role in ['owner','admin'] %}
+    <form id="inviteForm" class="mt-5 border-t pt-5">
+      <h3 class="font-bold text-[15px]">Invite Member</h3>
+      <p class="text-[12px] text-gray-500 mt-1">If they don't have an account, we'll create an invite link they can use to sign up and auto-join.</p>
+      <div class="flex flex-wrap gap-2 mt-3">
+        <input id="inviteEmail" type="email" required placeholder="teammate@company.co.ke" class="flex-1 min-w-[200px] border p-3 rounded-lg text-[14px]">
+        <select id="inviteRole" class="border p-3 rounded-lg text-[14px]">
+          <option value="member">Member</option>
+          <option value="admin">Admin</option>
+          <option value="viewer">Viewer</option>
+        </select>
+        <button id="inviteBtn" type="submit" class="bg-[#14B8A6] text-white px-4 py-3 rounded-lg font-bold text-[13px]">Invite</button>
+      </div>
+      <p id="inviteLinkBox" class="hidden text-[12px] bg-amber-50 border border-amber-200 rounded-lg p-2 mt-2 break-all"></p>
+      <input type="hidden" id="inviteWsId" value="{{ ws.id }}">
+    </form>
+    {% endif %}
+  </div>
+
+  {# Audit #}
+  {% if audit is defined and audit %}
+  <div class="bg-white rounded-2xl shadow-sm border p-6 mt-6">
+    <h2 class="text-lg font-bold mb-3">Activity</h2>
+    {% for a in audit %}
+    <p class="text-[13px] text-gray-600 py-1.5 border-b">{{ a.at }} — User {{ a.user_id }} {{ a.action }}{% if a.entity %} {{ a.entity }}{% endif %}</p>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {# Danger zone #}
+  {% if my_role == 'owner' %}
+  <div class="bg-red-50 border border-red-200 rounded-2xl p-6 mt-6">
+    <h2 class="text-lg font-bold text-red-700">Danger Zone</h2>
+    <p class="text-[13px] text-gray-600 mt-1">Deleting removes all competitors, prices, risks, reports and audit logs for this workspace. This cannot be undone.</p>
+    <button id="deleteWsBtn" type="button" data-delete-ws="{{ ws.id }}" class="mt-3 bg-red-600 text-white px-4 py-2 rounded-lg text-[13px] font-bold">Delete Workspace</button>
+  </div>
+  {% endif %}
+
+  {# ---------- LIST MODE ---------- #}
+  {% else %}
   <div class="flex flex-wrap justify-between items-center gap-3 mb-6">
     <div>
       <h1 class="text-3xl font-bold text-[#0A1F44]">Workspaces</h1>
@@ -21,17 +136,18 @@
     </div>
     <button id="openNewWs" type="button" class="bg-[#14B8A6] text-white px-4 py-2 rounded-lg font-bold text-[13px]">+ New Workspace</button>
   </div>
+
   {% if workspaces | default([], true) %}
   <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
     {% for ws in workspaces %}
     {% set members = ws.members if ws.members is defined else [] %}
-    {% set member_count = members | length if members is iterable and members is not string else 0 %}
+    {% set member_count = members | length if members is iterable and members is not string else (ws.member_count | default(0, true)) %}
     <div class="bg-white p-6 rounded-2xl shadow-sm border-2 {% if current_workspace_id is defined and ws.id == current_workspace_id %}border-[#14B8A6]{% else %}border-transparent{% endif %}">
       <div class="flex justify-between items-start gap-3">
         <div class="min-w-0">
           <h2 class="text-xl font-bold text-[#0A1F44] truncate">{{ ws.name if ws.name is defined and ws.name else 'Workspace' }}</h2>
           <p class="text-sm text-gray-500">{{ member_count }} Member{{ 's' if member_count != 1 else '' }} • {{ ws.credits if ws.credits is defined and ws.credits is not none else 0 }} Credits</p>
-          {% if ws.plan is defined and ws.plan %}<p class="text-xs text-gray-400 mt-1">{{ ws.plan | title }} Plan</p>{% endif %}
+          {% if ws.plan is defined and ws.plan %}<p class="text-xs text-gray-400 mt-1">{{ ws.plan | title }} Plan{% if ws.sector %} • {{ ws.sector }}{% endif %}{% if ws.county %} • {{ ws.county }}{% endif %}</p>{% endif %}
         </div>
         {% if current_workspace_id is defined and ws.id == current_workspace_id %}
         <span class="bg-teal-100 text-teal-700 text-xs font-bold px-3 py-1 rounded-full shrink-0">ACTIVE</span>
@@ -71,15 +187,28 @@
   {% endif %}
   <div class="bg-amber-50 border border-amber-200 rounded-2xl p-5 mt-6 text-[13px]"><b>How credits work:</b> Credits are shared inside a workspace. Switching workspace switches which credits Ask Lens uses. <a href="/billing" class="font-bold text-[#0d9488]">See Billing →</a></div>
   {% endif %}
+  {% endif %}
 </div>
+
 {% if current_user %}
 <div id="newWsModal" class="hidden fixed inset-0 bg-black bg-opacity-50 items-center justify-center p-4 z-50">
-  <div class="bg-white p-6 rounded-2xl w-full max-w-md">
+  <div class="bg-white p-6 rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto">
     <h2 class="text-xl font-bold mb-1">Create New Workspace</h2>
     <p class="text-[13px] text-gray-500 mb-4">For your company, team, or project. You can invite members after.</p>
     <form id="createWsForm">
       <label class="text-sm font-semibold" for="wsName">Workspace Name</label>
       <input id="wsName" name="name" placeholder="e.g Acme Ltd Marketing" required maxlength="80" autocomplete="organization" class="w-full border p-3 rounded-lg mt-1 mb-2">
+      <label class="text-sm font-semibold">Template (optional)</label>
+      <select id="wsTemplate" name="template" class="w-full border p-3 rounded-lg mt-1 mb-2">
+        <option value="">No template</option>
+        <option value="agri">Agriculture</option>
+        <option value="fmcg">FMCG</option>
+        <option value="fintech">Fintech</option>
+      </select>
+      <label class="text-sm font-semibold">Sector</label>
+      <input id="wsSector" name="sector" placeholder="e.g Agriculture" class="w-full border p-3 rounded-lg mt-1 mb-2">
+      <label class="text-sm font-semibold">County</label>
+      <input id="wsCounty" name="county" placeholder="e.g Nyeri" class="w-full border p-3 rounded-lg mt-1 mb-2">
       <p id="wsFormError" class="hidden text-red-600 text-[13px] mb-2"></p>
       <button id="createWsBtn" type="submit" class="w-full bg-[#14B8A6] text-white p-3 rounded-lg font-bold">Create</button>
     </form>
@@ -88,6 +217,7 @@
 </div>
 {% endif %}
 {% endblock %}
+
 {% block scripts %}
 <script>
 (function(){
@@ -103,58 +233,125 @@
   var c=document.getElementById('closeNewWs'); if(c) c.addEventListener('click', close);
   if(modal) modal.addEventListener('click', function(e){ if(e.target===modal) close(); });
   document.addEventListener('keydown', function(e){ if(e.key==='Escape') close(); });
-  async function postForm(url, fd){
-    var res = await fetch(url, {method: 'POST', body: fd, credentials: 'include', redirect: 'manual', headers: {'Accept': 'application/json'}});
-    if(res.type === 'opaqueredirect' || res.status === 302 || res.status === 303){
-      window.location.href = '/login?next=/workspaces';
-      throw new Error('Session expired. Please login again.');
-    }
-    var ctype = (res.headers.get('content-type') || '').toLowerCase();
-    if(ctype.indexOf('application/json') === -1){
-      if(res.redirected || (res.url && res.url.indexOf('/login') !== -1)){
-        window.location.href = '/login?next=/workspaces';
-        throw new Error('Session expired. Please login again.');
-      }
-      throw new Error('Server returned HTML instead of JSON. Status: ' + res.status);
-    }
+
+  async function postJSON(url, payload){
+    var res = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json','Accept':'application/json'}, body: JSON.stringify(payload), credentials:'include'});
     var data = await res.json().catch(function(){ return {}; });
-    if(!res.ok || !data.ok){ throw new Error(data.error || data.detail || ('Failed: ' + res.status)); }
+    if(!res.ok || !data.ok){ throw new Error(data.error || data.detail || ('Failed: '+res.status)); }
     return data;
   }
+  async function postForm(url, fd){
+    var res = await fetch(url, {method:'POST', body: fd, credentials:'include', redirect:'manual', headers:{'Accept':'application/json'}});
+    if(res.type==='opaqueredirect' || res.status===302 || res.status===303){ window.location.href='/login?next=/workspaces'; throw new Error('Session expired. Please login again.'); }
+    var ctype = (res.headers.get('content-type')||'').toLowerCase();
+    if(ctype.indexOf('application/json')===-1){
+      if(res.redirected || (res.url && res.url.indexOf('/login')!==-1)){ window.location.href='/login?next=/workspaces'; throw new Error('Session expired. Please login again.'); }
+      throw new Error('Server returned HTML instead of JSON. Status: '+res.status);
+    }
+    var data = await res.json().catch(function(){ return {}; });
+    if(!res.ok || !data.ok){ throw new Error(data.error || data.detail || ('Failed: '+res.status)); }
+    return data;
+  }
+
   var form = document.getElementById('createWsForm');
   if(form){
     form.addEventListener('submit', async function(e){
       e.preventDefault();
       var btn = document.getElementById('createWsBtn');
       var name = document.getElementById('wsName').value.trim();
-      if(!name){ show(formErr, 'Please enter a workspace name'); return; }
+      if(!name){ show(formErr,'Please enter a workspace name'); return; }
       btn.disabled = true; btn.textContent = 'Creating...';
       hide(formErr); hide(errBox);
       try{
-        var fd = new FormData(); fd.append('name', name);
+        var fd = new FormData();
+        fd.append('name', name);
+        fd.append('template', document.getElementById('wsTemplate').value || '');
+        fd.append('sector', document.getElementById('wsSector').value || '');
+        fd.append('county', document.getElementById('wsCounty').value || '');
         var data = await postForm('/workspaces/create', fd);
-        show(okBox, 'Workspace created: ' + data.workspace.name);
-        close();
-        window.location.reload();
-      }catch(err){
-        show(formErr, err.message || 'Create failed. Please try again.');
-        show(errBox, err.message || 'Create failed.');
-      }finally{
-        btn.disabled = false; btn.textContent = 'Create';
-      }
+        show(okBox, 'Workspace created: ' + (data.workspace && data.workspace.name ? data.workspace.name : name));
+        close(); window.location.reload();
+      }catch(err){ show(formErr, err.message||'Create failed.'); show(errBox, err.message||'Create failed.'); }
+      finally{ btn.disabled=false; btn.textContent='Create'; }
     });
   }
+
   document.querySelectorAll('.js-switch').forEach(function(b){
     b.addEventListener('click', async function(){
       var id = b.getAttribute('data-switch');
       b.disabled = true; b.textContent = 'Switching...';
-      try{
-        var fd = new FormData(); fd.append('workspace_id', id);
-        await postForm('/workspaces/switch', fd);
-        window.location.reload();
-      }catch(err){ show(errBox, err.message); b.disabled = false; b.textContent = 'Switch'; }
+      try{ var fd = new FormData(); fd.append('workspace_id', id); await postForm('/workspaces/switch', fd); window.location.reload(); }
+      catch(err){ show(errBox, err.message); b.disabled=false; b.textContent='Switch'; }
     });
   });
+
+  // Invite
+  var inviteForm = document.getElementById('inviteForm');
+  if(inviteForm){
+    inviteForm.addEventListener('submit', async function(e){
+      e.preventDefault();
+      var btn = document.getElementById('inviteBtn');
+      var email = document.getElementById('inviteEmail').value.trim();
+      var role = document.getElementById('inviteRole').value;
+      var wid = document.getElementById('inviteWsId').value;
+      if(!email){ show(errBox,'Enter an email'); return; }
+      btn.disabled = true; btn.textContent = 'Inviting...'; hide(errBox);
+      try{
+        var data = await postJSON('/workspaces/'+wid+'/invite', {email: email, role: role});
+        if(data.joined){ show(okBox, 'Member added: '+email); window.location.reload(); }
+        else if(data.invite){
+          var box = document.getElementById('inviteLinkBox');
+          box.textContent = 'Invite link for ' + email + ' (copy and send): ' + window.location.origin + data.invite.link;
+          box.classList.remove('hidden');
+          show(okBox, 'Invite created for ' + email + '. Share the link below.');
+        }
+      }catch(err){ show(errBox, err.message); }
+      finally{ btn.disabled=false; btn.textContent='Invite'; }
+    });
+  }
+
+  // Change role
+  document.querySelectorAll('.js-role').forEach(function(sel){
+    sel.addEventListener('change', async function(){
+      var wid = sel.getAttribute('data-role-ws');
+      var uid = sel.getAttribute('data-role-user');
+      try{ await postJSON('/workspaces/'+wid+'/members/'+uid+'/role', {role: sel.value}); show(okBox,'Role updated'); }
+      catch(err){ show(errBox, err.message); window.location.reload(); }
+    });
+  });
+
+  // Remove member
+  document.querySelectorAll('.js-remove').forEach(function(b){
+    b.addEventListener('click', async function(){
+      if(!confirm('Remove this member?')) return;
+      var wid = b.getAttribute('data-remove-ws');
+      var uid = b.getAttribute('data-remove-user');
+      try{ await postJSON('/workspaces/'+wid+'/members/'+uid+'/remove', {}); window.location.reload(); }
+      catch(err){ show(errBox, err.message); }
+    });
+  });
+
+  // Transfer ownership
+  document.querySelectorAll('.js-transfer').forEach(function(b){
+    b.addEventListener('click', async function(){
+      if(!confirm('Transfer ownership to this member? You will become Admin.')) return;
+      var wid = b.getAttribute('data-transfer-ws');
+      var uid = b.getAttribute('data-transfer-user');
+      try{ await postJSON('/workspaces/'+wid+'/transfer-ownership', {user_id: parseInt(uid)}); show(okBox,'Ownership transferred'); window.location.reload(); }
+      catch(err){ show(errBox, err.message); }
+    });
+  });
+
+  // Delete workspace
+  var delBtn = document.getElementById('deleteWsBtn');
+  if(delBtn){
+    delBtn.addEventListener('click', async function(){
+      if(!confirm('Delete this workspace and ALL its data? This cannot be undone.')) return;
+      var wid = delBtn.getAttribute('data-delete-ws');
+      try{ await postJSON('/workspaces/'+wid+'/delete', {}); window.location.href='/workspaces'; }
+      catch(err){ show(errBox, err.message); }
+    });
+  }
 })();
 </script>
 {% endblock %}
