@@ -11,6 +11,49 @@ from app.modules.risk_sentinel.service import calculate_risk, generate_risk_id, 
 router = APIRouter()
 templates = Jinja2Templates(directory="app/templates", auto_reload=True)
 
+def _wid_for(request=None) -> str:
+    try:
+        from app.core.workspace_context import get_current_workspace_id
+        return str(get_current_workspace_id(request, None) or "public")
+    except Exception:
+        return "public"
+
+def _workspace_clause(model, wid: str):
+    if not wid or str(wid) == "public":
+        return None
+    col = getattr(model, "workspace_id", None)
+    if col is None:
+        col = getattr(model, "tenant_id", None)
+    if col is None:
+        return None
+    try:
+        from sqlalchemy import or_
+        return or_(col == str(wid), col == "default", col == "public", col.is_(None), col == "")
+    except Exception:
+        return col == str(wid)
+
+def _apply_ws(stmt, model, wid: str):
+    clause = _workspace_clause(model, wid)
+    if clause is not None:
+        return stmt.where(clause)
+    return stmt
+
+def _set_ws(obj, wid: str):
+    # New rows created in a workspace belong to that workspace.
+    # Global / public rows keep their existing value.
+    if wid and str(wid) != "public":
+        if hasattr(obj, "workspace_id"):
+            try:
+                obj.workspace_id = str(wid)
+            except Exception:
+                pass
+        elif hasattr(obj, "tenant_id"):
+            try:
+                obj.tenant_id = str(wid)
+            except Exception:
+                pass
+    return obj
+
 def _actor(request: Request):
     # Uses same cookie pattern as your main.py get_current_user_optional
     return request.cookies.get("user_id") or "System"
@@ -41,7 +84,9 @@ def _attach_evidence(risk: Risk):
 
 @router.get("/market/risk", response_class=HTMLResponse)
 def risk_dashboard(request: Request, db: Session = Depends(get_db)):
-    risks = db.exec(select(Risk).order_by(Risk.risk_score.desc())).all()
+    wid = _wid_for(request)
+    stmt = _apply_ws(select(Risk).order_by(Risk.risk_score.desc()), Risk, wid)
+    risks = db.exec(stmt).all()
     total = len(risks)
     critical = sum(1 for r in risks if r.severity == "Critical")
     high = sum(1 for r in risks if r.severity == "High")
@@ -105,8 +150,11 @@ def risk_new(
         evidence_json=json.dumps(_parse_evidence(evidence)),
         created_at=now, updated_at=now, created_by=_actor(request), updated_by=_actor(request),
     )
+    _set_ws(risk, _wid_for(request))
     db.add(risk)
-    db.add(RiskAudit(risk_id=risk_id, action="Risk created", changed_by=_actor(request), notes="Initial risk register entry."))
+    audit = RiskAudit(risk_id=risk_id, action="Risk created", changed_by=_actor(request), notes="Initial risk register entry.")
+    _set_ws(audit, _wid_for(request))
+    db.add(audit)
     db.commit()
     return RedirectResponse(f"/market/risk/{risk_id}", status_code=302)
 
@@ -115,9 +163,11 @@ def risk_new(
 # ---------------------------------------------------------
 
 @router.get("/market/risk/export")
-def risk_export(db: Session = Depends(get_db)):
+def risk_export(request: Request, db: Session = Depends(get_db)):
     import csv, io
-    risks = db.exec(select(Risk).order_by(Risk.risk_score.desc())).all()
+    wid = _wid_for(request)
+    stmt = _apply_ws(select(Risk).order_by(Risk.risk_score.desc()), Risk, wid)
+    risks = db.exec(stmt).all()
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow(["risk_id", "title", "risk_type", "category", "affected_sector", "country", "county", "market", "likelihood", "impact", "risk_score", "severity", "status", "owner", "department", "next_review_date", "created_at"])
@@ -143,17 +193,22 @@ def api_risk_score(payload: dict):
 
 @router.get("/market/risk/{risk_id}", response_class=HTMLResponse)
 def risk_detail(risk_id: str, request: Request, db: Session = Depends(get_db)):
-    risk = db.exec(select(Risk).where(Risk.risk_id == risk_id)).first()
+    wid = _wid_for(request)
+    stmt = _apply_ws(select(Risk).where(Risk.risk_id == risk_id), Risk, wid)
+    risk = db.exec(stmt).first()
     if not risk:
         return HTMLResponse("Risk not found", status_code=404)
-    history = db.exec(select(RiskAudit).where(RiskAudit.risk_id == risk_id).order_by(RiskAudit.changed_at.desc()).limit(100)).all()
+    hist_stmt = _apply_ws(select(RiskAudit).where(RiskAudit.risk_id == risk_id).order_by(RiskAudit.changed_at.desc()).limit(100), RiskAudit, wid)
+    history = db.exec(hist_stmt).all()
     _attach_evidence(risk)
     # FIX: market_details.html, not risk_detail.html
     return templates.TemplateResponse("market_details.html", {"request": request, "risk": risk, "history": history, "risk_statuses": RISK_STATUSES})
 
 @router.get("/market/risk/{risk_id}/edit", response_class=HTMLResponse)
 def risk_edit_form(risk_id: str, request: Request, db: Session = Depends(get_db)):
-    risk = db.exec(select(Risk).where(Risk.risk_id == risk_id)).first()
+    wid = _wid_for(request)
+    stmt = _apply_ws(select(Risk).where(Risk.risk_id == risk_id), Risk, wid)
+    risk = db.exec(stmt).first()
     if not risk:
         return HTMLResponse("Risk not found", status_code=404)
     _attach_evidence(risk)
@@ -173,7 +228,9 @@ def risk_edit(
     source_name: str = Form(""), source_url: str = Form(""), evidence: str = Form("[]"),
     db: Session = Depends(get_db),
 ):
-    risk = db.exec(select(Risk).where(Risk.risk_id == risk_id)).first()
+    wid = _wid_for(request)
+    stmt = _apply_ws(select(Risk).where(Risk.risk_id == risk_id), Risk, wid)
+    risk = db.exec(stmt).first()
     if not risk:
         return HTMLResponse("Risk not found", status_code=404)
     old_status = risk.status
@@ -191,15 +248,19 @@ def risk_edit(
     risk.updated_at = datetime.utcnow(); risk.updated_by = _actor(request); risk.last_reviewed = datetime.utcnow().isoformat()
     db.add(risk)
     if old_status != risk.status:
-        db.add(RiskAudit(risk_id=risk_id, action="Status changed", field_name="status", old_value=old_status, new_value=risk.status, changed_by=_actor(request)))
+        audit = RiskAudit(risk_id=risk_id, action="Status changed", field_name="status", old_value=old_status, new_value=risk.status, changed_by=_actor(request))
     else:
-        db.add(RiskAudit(risk_id=risk_id, action="Risk updated", changed_by=_actor(request)))
+        audit = RiskAudit(risk_id=risk_id, action="Risk updated", changed_by=_actor(request))
+    _set_ws(audit, wid)
+    db.add(audit)
     db.commit()
     return RedirectResponse(f"/market/risk/{risk_id}", status_code=302)
 
 @router.post("/market/risk/{risk_id}/status")
 def risk_update_status(risk_id: str, request: Request, status: str = Form(...), notes: str = Form(""), db: Session = Depends(get_db)):
-    risk = db.exec(select(Risk).where(Risk.risk_id == risk_id)).first()
+    wid = _wid_for(request)
+    stmt = _apply_ws(select(Risk).where(Risk.risk_id == risk_id), Risk, wid)
+    risk = db.exec(stmt).first()
     if not risk:
         return HTMLResponse("Risk not found", status_code=404)
     if status not in RISK_STATUSES:
@@ -207,17 +268,23 @@ def risk_update_status(risk_id: str, request: Request, status: str = Form(...), 
     old = risk.status
     risk.status = status; risk.updated_at = datetime.utcnow(); risk.updated_by = _actor(request)
     db.add(risk)
-    db.add(RiskAudit(risk_id=risk_id, action="Status changed", field_name="status", old_value=old, new_value=status, changed_by=_actor(request), notes=notes))
+    audit = RiskAudit(risk_id=risk_id, action="Status changed", field_name="status", old_value=old, new_value=status, changed_by=_actor(request), notes=notes)
+    _set_ws(audit, wid)
+    db.add(audit)
     db.commit()
     return RedirectResponse(f"/market/risk/{risk_id}", status_code=302)
 
 @router.post("/market/risk/{risk_id}/review")
 def risk_review(risk_id: str, request: Request, notes: str = Form(...), db: Session = Depends(get_db)):
-    risk = db.exec(select(Risk).where(Risk.risk_id == risk_id)).first()
+    wid = _wid_for(request)
+    stmt = _apply_ws(select(Risk).where(Risk.risk_id == risk_id), Risk, wid)
+    risk = db.exec(stmt).first()
     if not risk:
         return HTMLResponse("Risk not found", status_code=404)
     risk.last_reviewed = datetime.utcnow().isoformat(); risk.updated_at = datetime.utcnow(); risk.updated_by = _actor(request)
     db.add(risk)
-    db.add(RiskAudit(risk_id=risk_id, action="Risk reviewed", changed_by=_actor(request), notes=notes))
+    audit = RiskAudit(risk_id=risk_id, action="Risk reviewed", changed_by=_actor(request), notes=notes)
+    _set_ws(audit, wid)
+    db.add(audit)
     db.commit()
     return RedirectResponse(f"/market/risk/{risk_id}", status_code=302)
