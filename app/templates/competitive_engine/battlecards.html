@@ -1,0 +1,295 @@
+{% extends "competitive_engine/base.html" %}
+
+{% block title %}Competitive Battlecards | EvidLens{% endblock %}
+
+{% block content %}
+
+<div class="container-fluid">
+
+    <h2>Competitive Battlecards</h2>
+    <p class="text-muted">
+        Practical competitive intelligence for sales, marketing, procurement and leadership teams.
+    </p>
+
+    <div class="row g-3 mb-4">
+
+        {% for title, description in [
+            ('Sales Battlecards', 'Competitor strengths, weaknesses and sales responses.'),
+            ('Marketing Battlecards', 'Positioning, differentiation and messaging.'),
+            ('Procurement Battlecards', 'Supplier comparisons and negotiation intelligence.'),
+            ('Product Battlecards', 'Features, benefits and product comparisons.'),
+            ('Executive Battlecards', 'Strategic positioning and competitive implications.')
+        ] %}
+        <div class="col-md-4">
+            <div class="card shadow-sm border-0 h-100">
+                <div class="card-body">
+                    <h5>{{ title }}</h5>
+                    <p class="text-muted">{{ description }}</p>
+                    <button class="btn btn-outline-primary btn-sm"
+                            onclick="selectBattlecard('{{ title }}')">
+                        Create Battlecard
+                    </button>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+
+    </div>
+
+    <div class="card shadow-sm border-0 mb-4">
+        <div class="card-header bg-white">
+            <h5>Battlecard Builder</h5>
+        </div>
+
+        <div class="card-body">
+
+            <form id="battlecardForm">
+
+                <div class="row">
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label">Battlecard Type *</label>
+                        <input type="text" id="battlecardType" class="form-control" readonly placeholder="Select a type above">
+                    </div>
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label">Competitor *</label>
+                        <select class="form-select" id="battlecardCompetitor" required>
+                            <option value="">Select competitor...</option>
+                        </select>
+                    </div>
+                </div>
+
+                <button type="button" class="btn btn-outline-primary mb-3" onclick="generateFromEvidence()">
+                    Generate From Verified Evidence
+                </button>
+                <small class="text-muted d-block mb-3">Pulls real products, pricing, observations and threats for this competitor. It does not invent strengths / weaknesses — anything with no evidence is left blank and marked Not recorded.</small>
+                <div id="generateMessage"></div>
+
+                <div class="mb-3">
+                    <label class="form-label">Key Strengths</label>
+                    <textarea class="form-control" id="strengths" rows="3" placeholder="Only what evidence supports."></textarea>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Key Weaknesses</label>
+                    <textarea class="form-control" id="weaknesses" rows="3" placeholder="Only what evidence supports. Do not write a weakness you cannot evidence."></textarea>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Our Competitive Advantage</label>
+                    <textarea class="form-control" id="advantage" rows="3"></textarea>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Recommended Response</label>
+                    <textarea class="form-control" id="response" rows="3"></textarea>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Evidence — Source URL / Reference *</label>
+                    <input type="text" class="form-control" id="battlecardEvidence"
+                           placeholder="e.g. Pricing records, Product list, Threat #3" required>
+                    <small class="text-muted">No evidence = not saved. A battlecard without evidence is not handed to sales.</small>
+                </div>
+
+                <div id="battlecardMessage"></div>
+
+                <button type="submit" class="btn btn-primary">Save Battlecard</button>
+                <button type="button" class="btn btn-outline-secondary" onclick="window.print()">Print Battlecard</button>
+
+            </form>
+
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-header bg-white">
+            <h5>Saved Battlecards (<span id="battlecardCount">0</span>)</h5>
+        </div>
+        <div class="card-body">
+            <div class="table-responsive">
+                <table class="table table-hover">
+                    <thead>
+                        <tr>
+                            <th>Type</th>
+                            <th>Competitor</th>
+                            <th>Strengths</th>
+                            <th>Weaknesses</th>
+                            <th>Evidence</th>
+                            <th>Date</th>
+                        </tr>
+                    </thead>
+                    <tbody id="battlecardTable">
+                        <tr><td colspan="6" class="text-center">Loading saved battlecards...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let competitorNames = {};
+
+async function loadCompetitorsForSelect() {
+    try {
+        const res = await fetch("/api/competitive/competitors?limit=200");
+        if (!res.ok) return;
+        const data = await res.json();
+        const list = Array.isArray(data) ? data : data.items || [];
+        const sel = document.getElementById("battlecardCompetitor");
+        list.forEach(function (c) {
+            competitorNames[c.id] = c.name;
+            const opt = document.createElement("option");
+            opt.value = c.id;
+            opt.textContent = c.name;
+            sel.appendChild(opt);
+        });
+    } catch (e) { console.error(e); }
+}
+
+function selectBattlecard(type) {
+    document.getElementById("battlecardType").value = type;
+    document.querySelector("#battlecardForm").scrollIntoView({ behavior: "smooth" });
+}
+
+async function generateFromEvidence() {
+    const compId = document.getElementById("battlecardCompetitor").value;
+    const msg = document.getElementById("generateMessage");
+    if (!compId) {
+        msg.className = "alert alert-danger";
+        msg.textContent = "Select a competitor first.";
+        return;
+    }
+    try {
+        const [pRes, prRes, oRes, tRes] = await Promise.all([
+            fetch("/api/competitive/products?competitor_id=" + compId),
+            fetch("/api/competitive/pricing?competitor_id=" + compId + "&limit=50"),
+            fetch("/api/competitive/observations?competitor_id=" + compId + "&limit=50"),
+            fetch("/api/competitive/threats-opportunities?competitor_id=" + compId)
+        ]);
+        const products = pRes.ok ? await pRes.json() : [];
+        const pricing = prRes.ok ? await prRes.json() : [];
+        const obs = oRes.ok ? await oRes.json() : [];
+        const threats = tRes.ok ? await tRes.json() : [];
+
+        // ONLY REAL THINGS: build from verified records, never invent a strength/weakness.
+        // Strengths = what they actually have. Weaknesses = gaps in verified coverage, labelled as such.
+        const strengths = [];
+        if (products.length) strengths.push(products.length + " product(s) tracked: " + products.map(function (p) { return p.name; }).join(", "));
+        if (pricing.length) strengths.push(pricing.length + " pricing record(s) tracked");
+        if (obs.length) strengths.push(obs.length + " observation(s) recorded");
+
+        const weaknesses = [];
+        if (!products.length) weaknesses.push("No products recorded — Not recorded, not confirmed absent");
+        if (!pricing.length) weaknesses.push("No pricing records — pricing position Not recorded");
+        const openThreats = (Array.isArray(threats) ? threats : []).filter(function (t) { return t.item_type === "threat" && t.status !== "closed"; });
+        if (openThreats.length) weaknesses.push(openThreats.length + " open threat(s) recorded against this competitor");
+
+        document.getElementById("strengths").value = strengths.length ? strengths.join("\n") : "Not recorded — no verified strengths on file";
+        document.getElementById("weaknesses").value = weaknesses.length ? weaknesses.join("\n") : "Not recorded — no verified weaknesses on file";
+        document.getElementById("advantage").value = "";
+        document.getElementById("response").value = "";
+
+        msg.className = "alert alert-info";
+        msg.textContent = "Generated from " + products.length + " product(s), " + pricing.length + " pricing record(s), " + obs.length + " observation(s). Review and edit before saving — do not add claims without evidence.";
+    } catch (e) {
+        msg.className = "alert alert-danger";
+        msg.textContent = e.message;
+    }
+}
+
+async function loadBattlecards() {
+    try {
+        const res = await fetch("/api/competitive/battlecards?limit=200");
+        if (!res.ok) {
+            document.getElementById("battlecardTable").innerHTML = '<tr><td colspan="6" class="text-center">No battlecards saved yet.</td></tr>';
+            return;
+        }
+        const data = await res.json();
+        const records = Array.isArray(data) ? data : data.items || [];
+        document.getElementById("battlecardCount").textContent = records.length;
+        const tbody = document.getElementById("battlecardTable");
+        tbody.innerHTML = "";
+        if (!records.length) {
+            tbody.innerHTML = '<tr><td colspan="6" class="text-center">No battlecards saved yet.</td></tr>';
+            return;
+        }
+        records.forEach(function (item) {
+            const row = document.createElement("tr");
+            const type = document.createElement("td"); type.textContent = item.type || item.battlecard_type || "—";
+            const comp = document.createElement("td"); comp.textContent = item.competitor_name || competitorNames[item.competitor_id] || ("#" + (item.competitor_id || "—"));
+            const st = document.createElement("td"); st.textContent = item.strengths || "—";
+            const wk = document.createElement("td"); wk.textContent = item.weaknesses || "—";
+            const ev = document.createElement("td");
+            const evVal = item.source_url || item.evidence || item.source;
+            if (evVal && String(evVal).startsWith("http")) {
+                const a = document.createElement("a"); a.href = evVal; a.target = "_blank"; a.rel = "noopener"; a.textContent = "View evidence"; ev.appendChild(a);
+            } else { ev.textContent = evVal || "No evidence recorded"; }
+            const date = document.createElement("td"); date.textContent = item.created_at ? new Date(item.created_at).toLocaleDateString() : "—";
+            [type, comp, st, wk, ev, date].forEach(function (c) { row.appendChild(c); });
+            tbody.appendChild(row);
+        });
+    } catch (e) { console.error(e); }
+}
+
+document.getElementById("battlecardForm").addEventListener("submit", async function (e) {
+    e.preventDefault();
+    const msg = document.getElementById("battlecardMessage");
+    const type = document.getElementById("battlecardType").value.trim();
+    const evidence = document.getElementById("battlecardEvidence").value.trim();
+
+    if (!type) {
+        msg.className = "alert alert-danger";
+        msg.textContent = "Select a battlecard type first - click Create Battlecard on a card above.";
+        return;
+    }
+    if (!evidence) {
+        msg.className = "alert alert-danger";
+        msg.textContent = "Evidence is required. A battlecard without evidence is not handed to sales.";
+        return;
+    }
+
+    const payload = {
+        type: type,
+        battlecard_type: type,
+        competitor_id: Number(document.getElementById("battlecardCompetitor").value),
+        strengths: document.getElementById("strengths").value.trim() || null,
+        weaknesses: document.getElementById("weaknesses").value.trim() || null,
+        advantage: document.getElementById("advantage").value.trim() || null,
+        competitive_advantage: document.getElementById("advantage").value.trim() || null,
+        response: document.getElementById("response").value.trim() || null,
+        recommended_response: document.getElementById("response").value.trim() || null,
+        source_url: evidence,
+        source: evidence,
+        evidence: evidence,
+    };
+
+    try {
+        const res = await fetch("/api/competitive/battlecards", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        });
+        if (!res.ok) {
+            const err = await res.json().catch(function () { return {}; });
+            throw new Error(err.detail || "Unable to save battlecard — check /api/competitive/battlecards exists on the backend.");
+        }
+        msg.className = "alert alert-success";
+        msg.textContent = "Battlecard saved.";
+        this.reset();
+        document.getElementById("battlecardType").value = "";
+        loadBattlecards();
+    } catch (err) {
+        msg.className = "alert alert-danger";
+        msg.textContent = err.message;
+    }
+});
+
+loadCompetitorsForSelect();
+loadBattlecards();
+</script>
+{% endblock %}
