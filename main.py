@@ -76,6 +76,26 @@ app.add_middleware(SessionMiddleware, secret_key=os.getenv("SECRET_KEY", "evidle
 app.add_middleware(CORSMiddleware, allow_origins=["https://app.evidlens.co.ke", "https://evidlens.co.ke", "https://www.evidlens.co.ke", "http://localhost:3000", "http://localhost:5173", "http://localhost:8000"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 app.add_middleware(AuthMiddleware)
 
+# ---------- WORKSPACE HELPERS (for base.html switcher + home gating) ----------
+def _get_workspaces_for_user(db: Session, user_id: int):
+    """List of {id, name, plan, credits} this user owns or is member of. Safe: returns [] on any error."""
+    try:
+        rows = db.execute(text("SELECT DISTINCT w.id, w.name, w.plan, w.credits FROM workspaces w LEFT JOIN workspace_members m ON m.workspace_id=w.id WHERE w.owner_id=:u OR m.user_id=:u ORDER BY w.id DESC"), {"u": user_id}).fetchall()
+        return [{"id": r[0], "name": r[1], "plan": r[2] or "Free", "credits": r[3] or 0, "members": [], "member_count": 0} for r in rows]
+    except Exception:
+        try: db.rollback()
+        except Exception: pass
+        return []
+
+def _get_active_workspace(db: Session, current_user):
+    wid = getattr(current_user, "current_workspace_id", None) if current_user else None
+    if not wid: return None
+    try:
+        from app.core.models import Workspace as _WS
+        return db.get(_WS, int(wid))
+    except Exception:
+        return None
+
 async def get_current_user_optional(request: Request, db: Session = Depends(get_db)) -> Optional[AuthUser]:
     user_id = request.cookies.get("user_id")
     if not user_id:
@@ -353,12 +373,6 @@ def fix_workspace_fks():
         print(f"WORKSPACE FK error: {e}")
 
 def fix_competitive_settings_tables():
-    # FIX: create_all() never adds columns to an EXISTING table.
-    # If competitive_settings was created by the old model (without
-    # default_market / monitoring_categories / dq_*), the new Settings
-    # page would 500 with `column "default_market" does not exist`.
-    # This migrates the existing table in place, same pattern as
-    # fix_auth_user_table / fix_reports_table above.
     try:
         with engine.connect() as conn:
             conn.execute(text("""CREATE TABLE IF NOT EXISTS competitive_settings (id SERIAL PRIMARY KEY, workspace_id VARCHAR DEFAULT 'default', auto_refresh_minutes INTEGER DEFAULT 60, default_county VARCHAR DEFAULT 'All', default_sector VARCHAR DEFAULT 'All', alerts_enabled BOOLEAN DEFAULT TRUE, email_alerts BOOLEAN DEFAULT FALSE, weekly_digest BOOLEAN DEFAULT TRUE, require_evidence BOOLEAN DEFAULT TRUE, require_source_url BOOLEAN DEFAULT TRUE, min_evidence_score INTEGER DEFAULT 1, theme VARCHAR DEFAULT 'light', currency VARCHAR DEFAULT 'KES', updated_at TIMESTAMP DEFAULT NOW())"""))
@@ -415,6 +429,61 @@ def fix_competitive_settings_tables():
         print("✓ COMPETITIVE SETTINGS MIGRATED")
     except Exception as e:
         print(f"COMPETITIVE SETTINGS error: {e}")
+
+# ---------- NEW: WORKSPACE TABLES + ISOLATION + CREDITS ----------
+def fix_workspace_tables():
+    try:
+        with engine.connect() as conn:
+            # Workspace identity columns
+            for col in [
+                "ADD COLUMN IF NOT EXISTS logo_url VARCHAR",
+                "ADD COLUMN IF NOT EXISTS sector VARCHAR",
+                "ADD COLUMN IF NOT EXISTS county VARCHAR",
+                "ADD COLUMN IF NOT EXISTS currency VARCHAR DEFAULT 'KES'",
+                "ADD COLUMN IF NOT EXISTS timezone VARCHAR DEFAULT 'Africa/Nairobi'",
+                "ADD COLUMN IF NOT EXISTS status VARCHAR DEFAULT 'active'",
+            ]:
+                try:
+                    conn.execute(text(f"ALTER TABLE workspaces {col}")); conn.commit()
+                except Exception: conn.rollback()
+            # Invites table
+            conn.execute(text("CREATE TABLE IF NOT EXISTS workspace_invites (id SERIAL PRIMARY KEY, workspace_id INTEGER REFERENCES workspaces(id) ON DELETE CASCADE, email VARCHAR, role VARCHAR DEFAULT 'member', token VARCHAR UNIQUE, invited_by INTEGER, expires_at TIMESTAMP, accepted_at TIMESTAMP, created_at TIMESTAMP DEFAULT NOW())"))
+            conn.commit()
+            # Audit: workspace-scoped columns
+            for col in [
+                "ADD COLUMN IF NOT EXISTS workspace_id VARCHAR",
+                "ADD COLUMN IF NOT EXISTS entity_type VARCHAR(100)",
+                "ADD COLUMN IF NOT EXISTS entity_id VARCHAR",
+                "ADD COLUMN IF NOT EXISTS old_value TEXT",
+                "ADD COLUMN IF NOT EXISTS new_value TEXT",
+            ]:
+                try:
+                    conn.execute(text(f"ALTER TABLE audit_logs {col}")); conn.commit()
+                except Exception: conn.rollback()
+            # Isolation: workspace_id on every data table
+            for tbl in ["competitors", "price_data", "market_metrics", "risks", "social_mentions", "news_articles", "knowledge_chunks", "export_opportunities", "competitive_settings", "competitive_integrations"]:
+                try:
+                    conn.execute(text(f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS workspace_id VARCHAR DEFAULT 'default'")); conn.commit()
+                except Exception: conn.rollback()
+        print("✓ WORKSPACE TABLES MIGRATED")
+    except Exception as e:
+        print(f"WORKSPACE TABLES error: {e}")
+
+def reset_workspace_credits():
+    try:
+        from app.core.plans import get_plan
+        with engine.connect() as conn:
+            rows = conn.execute(text("SELECT id, plan FROM workspaces")).fetchall()
+            for wid, plan_name in rows:
+                class _W: pass
+                w = _W(); w.plan = plan_name
+                credits = get_plan(w)["credits_per_month"]
+                if credits is not None:
+                    conn.execute(text("UPDATE workspaces SET credits=:c WHERE id=:id"), {"c": credits, "id": wid})
+            conn.commit()
+        print("✓ WORKSPACE CREDITS RESET")
+    except Exception as e:
+        print(f"CREDITS RESET error: {e}")
 
 def force_create_tables():
     tables = []
@@ -503,6 +572,10 @@ def on_startup():
     except Exception as e:
         print(f"Competitive settings migrate error: {e}")
     try:
+        fix_workspace_tables()
+    except Exception as e:
+        print(f"Workspace tables migrate error: {e}")
+    try:
         from app.modules.cron.jobs import scrape_kpin_prices
         from app.modules.cron.jobs import fetch_real_news
         from app.modules.cron.jobs import fetch_real_tweets
@@ -511,6 +584,8 @@ def on_startup():
         scheduler.add_job(lambda: safe_job(fetch_real_tweets, "TWEETS"), CronTrigger(hour=getattr(settings, "TWEETS_SCRAPE_HOUR", 5), minute=0), id="tweets_scrape", replace_existing=True)
         scheduler.add_job(lambda: safe_job(send_weekly_pulse, "WEEKLY_PULSE"), CronTrigger(day_of_week="mon", hour=8, minute=0), id="weekly_pulse", replace_existing=True)
         print("Weekly Pulse scheduler started - Monday 8am Africa/Nairobi")
+        scheduler.add_job(lambda: safe_job(reset_workspace_credits, "CREDITS_RESET"), CronTrigger(day=1, hour=0, minute=0), id="credits_reset", replace_existing=True)
+        print("Workspace credits reset scheduler started - 1st of month 00:00")
         scheduler.start()
         print("✓ Scheduler ON - PRODUCTION ONLY, NO SEED")
     except Exception as e:
@@ -534,11 +609,6 @@ app.include_router(risk_router)
 app.include_router(workspaces_router)
 app.include_router(analysis_router)
 app.include_router(analysis_api_router)
-# FIX: pages_router REMOVED from here. It was registered BEFORE the
-# Competitive routes below, so its old /competitive handler
-# (trying competitive.html / market_competitive.html / location_competitive.html)
-# stole /competitive and the correct Competitive routes never ran.
-# pages_router is now included AFTER the Competitive block below.
 app.include_router(data_router)
 app.include_router(billing_page_router)
 app.include_router(competitive_router)
@@ -563,106 +633,91 @@ app.include_router(meta.router)
 app.include_router(pulse_enterprise_router)
 app.include_router(competitive_settings_router)
 
-# ============================================================
-# COMPETITIVE ENGINE PAGES
-# FIXED: template names now match the files on disk EXACTLY.
-# Old code used "Competitive_dashboard.html" (no folder, wrong case)
-# - on Linux / Render that 404s because the file is
-#   app/templates/competitive_engine/competitive_dashboard.html
-# All names below are lowercase snake_case + competitive_engine/ prefix,
-# matching your final listing.
-# Registered BEFORE pages_router, so these win for /competitive*.
-# ============================================================
-
-def _competitive_page(request: Request, template_name: str, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
+def _competitive_page(request: Request, template_name: str, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     if current_user is None:
         return RedirectResponse(url="/login", status_code=302)
+    ctx = {"request": request, "current_user": current_user, "workspaces": _get_workspaces_for_user(db, current_user.id), "current_workspace_id": getattr(current_user, "current_workspace_id", None)}
     try:
-        return templates.TemplateResponse(template_name, {"request": request, "current_user": current_user})
+        return templates.TemplateResponse(template_name, ctx)
     except Exception as e:
-        # FIX: old fallback went to competitive_dashboard.html, which itself
-        # extends competitive_engine/base.html. If base.html was missing,
-        # the fallback 500ed too. Fall back to dashboard.html (root, known
-        # to exist) so /competitive never 500s.
         print(f"TemplateNotFound: {template_name} - falling back to dashboard.html - {e}")
-        return templates.TemplateResponse("dashboard.html", {"request": request, "current_user": current_user, "missing_template": template_name})
+        return templates.TemplateResponse("dashboard.html", {**ctx, "missing_template": template_name})
 
 @app.get("/competitive", response_class=HTMLResponse)
-def competitive_home(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    return _competitive_page(request, "competitive_engine/competitive_dashboard.html", current_user)
+def competitive_home(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
+    return _competitive_page(request, "competitive_engine/competitive_dashboard.html", current_user, db)
 
 @app.get("/competitive/dashboard", response_class=HTMLResponse)
-def competitive_dashboard(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    return _competitive_page(request, "competitive_engine/competitive_dashboard.html", current_user)
+def competitive_dashboard(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
+    return _competitive_page(request, "competitive_engine/competitive_dashboard.html", current_user, db)
 
 @app.get("/competitive/competitors", response_class=HTMLResponse)
-def competitive_competitors(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    return _competitive_page(request, "competitive_engine/competitors.html", current_user)
+def competitive_competitors(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
+    return _competitive_page(request, "competitive_engine/competitors.html", current_user, db)
 
 @app.get("/competitive/competitors/{competitor_id}", response_class=HTMLResponse)
-def competitive_profile(request: Request, competitor_id: int, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
+def competitive_profile(request: Request, competitor_id: int, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     if current_user is None:
         return RedirectResponse(url="/login", status_code=302)
+    ctx = {"request": request, "current_user": current_user, "competitor_id": competitor_id, "workspaces": _get_workspaces_for_user(db, current_user.id), "current_workspace_id": getattr(current_user, "current_workspace_id", None)}
     try:
-        return templates.TemplateResponse("competitive_engine/competitor_profile.html", {"request": request, "current_user": current_user, "competitor_id": competitor_id})
+        return templates.TemplateResponse("competitive_engine/competitor_profile.html", ctx)
     except Exception as e:
         print(f"TemplateNotFound: competitor_profile.html - falling back to dashboard.html - {e}")
-        return templates.TemplateResponse("dashboard.html", {"request": request, "current_user": current_user, "missing_template": "competitive_engine/competitor_profile.html"})
+        return templates.TemplateResponse("dashboard.html", {**ctx, "missing_template": "competitive_engine/competitor_profile.html"})
 
 @app.get("/competitive/discover", response_class=HTMLResponse)
-def competitive_discover(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    return _competitive_page(request, "competitive_engine/competitor_discovery.html", current_user)
+def competitive_discover(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
+    return _competitive_page(request, "competitive_engine/competitor_discovery.html", current_user, db)
 
 @app.get("/competitive/monitoring", response_class=HTMLResponse)
-def competitive_monitoring(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    return _competitive_page(request, "competitive_engine/competitive_monitoring.html", current_user)
+def competitive_monitoring(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
+    return _competitive_page(request, "competitive_engine/competitive_monitoring.html", current_user, db)
 
 @app.get("/competitive/alerts", response_class=HTMLResponse)
-def competitive_alerts(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    return _competitive_page(request, "competitive_engine/competitive_alerts.html", current_user)
+def competitive_alerts(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
+    return _competitive_page(request, "competitive_engine/competitive_alerts.html", current_user, db)
 
 @app.get("/competitive/market-position", response_class=HTMLResponse)
-def competitive_market_position(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    return _competitive_page(request, "competitive_engine/market_position.html", current_user)
+def competitive_market_position(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
+    return _competitive_page(request, "competitive_engine/market_position.html", current_user, db)
 
 @app.get("/competitive/pricing", response_class=HTMLResponse)
-def competitive_pricing(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    return _competitive_page(request, "competitive_engine/pricing_intelligence.html", current_user)
+def competitive_pricing(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
+    return _competitive_page(request, "competitive_engine/pricing_intelligence.html", current_user, db)
 
 @app.get("/competitive/products", response_class=HTMLResponse)
-def competitive_products(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    return _competitive_page(request, "competitive_engine/product_intelligence.html", current_user)
+def competitive_products(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
+    return _competitive_page(request, "competitive_engine/product_intelligence.html", current_user, db)
 
 @app.get("/competitive/customer", response_class=HTMLResponse)
-def competitive_customer(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    return _competitive_page(request, "competitive_engine/customer_intelligence.html", current_user)
+def competitive_customer(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
+    return _competitive_page(request, "competitive_engine/customer_intelligence.html", current_user, db)
 
 @app.get("/competitive/strategy", response_class=HTMLResponse)
-def competitive_strategy(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    return _competitive_page(request, "competitive_engine/strategic_analysis.html", current_user)
+def competitive_strategy(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
+    return _competitive_page(request, "competitive_engine/strategic_analysis.html", current_user, db)
 
 @app.get("/competitive/threats", response_class=HTMLResponse)
-def competitive_threats(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    return _competitive_page(request, "competitive_engine/threats_opportunities.html", current_user)
+def competitive_threats(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
+    return _competitive_page(request, "competitive_engine/threats_opportunities.html", current_user, db)
 
 @app.get("/competitive/battlecards", response_class=HTMLResponse)
-def competitive_battlecards(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    return _competitive_page(request, "competitive_engine/battlecards.html", current_user)
+def competitive_battlecards(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
+    return _competitive_page(request, "competitive_engine/battlecards.html", current_user, db)
 
 @app.get("/competitive/reports", response_class=HTMLResponse)
-def competitive_reports(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    return _competitive_page(request, "competitive_engine/competitive_reports.html", current_user)
+def competitive_reports(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
+    return _competitive_page(request, "competitive_engine/competitive_reports.html", current_user, db)
 
 @app.get("/competitive/library", response_class=HTMLResponse)
-def competitive_library(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    return _competitive_page(request, "competitive_engine/intelligence_library.html", current_user)
+def competitive_library(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
+    return _competitive_page(request, "competitive_engine/intelligence_library.html", current_user, db)
 
 @app.get("/competitive/settings", response_class=HTMLResponse)
-def competitive_settings(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    return _competitive_page(request, "competitive_engine/competitive_settings.html", current_user)
+def competitive_settings(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
+    return _competitive_page(request, "competitive_engine/competitive_settings.html", current_user, db)
 
-# FIX: pages_router AFTER Competitive routes, so it can no longer steal /competitive.
-# Its other routes (/, /login, etc. defined in pages_router) still work as fallback.
 app.include_router(pages_router)
 
 @app.get("/privacy", response_class=HTMLResponse)
@@ -746,12 +801,21 @@ def auth_reset_alias(request: Request):
     return RedirectResponse(url="/forgot-password", status_code=302)
 
 @app.get("/pricing", response_class=HTMLResponse)
-def pricing_page(request: Request):
-    return templates.TemplateResponse("pricing.html", {"request": request})
+def pricing_page(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
+    ctx = {"request": request, "current_user": current_user}
+    if current_user:
+        ctx["workspaces"] = _get_workspaces_for_user(db, current_user.id)
+        ctx["current_workspace_id"] = getattr(current_user, "current_workspace_id", None)
+    return templates.TemplateResponse("pricing.html", ctx)
 
 @app.get("/pricing-data")
 def pricing_data_alias():
-    return {"plans": [{"code": "FREE", "name": "Free", "monthly": 0, "annual": 0, "analyses": 5, "reports": 1, "seats": 1, "engines": 6}, {"code": "BASIC", "name": "Starter", "monthly": 500, "annual": 5000, "analyses": 10, "reports": 5, "seats": 1, "engines": 8}, {"code": "PROFESSIONAL", "name": "Pro", "monthly": 1500, "annual": 15000, "analyses": 100, "reports": 30, "seats": 1, "engines": 11}, {"code": "ENTERPRISE", "name": "Enterprise", "monthly": 5000, "annual": 50000, "analyses": -1, "reports": -1, "seats": 5, "engines": 12}]}
+    return {"plans": [
+        {"code": "FREE", "name": "Free", "monthly": 0, "annual": 0, "workspaces": 1, "members": 2, "credits_per_month": 50, "engines": 3, "engine_keys": ["competitive", "demand", "pricing"]},
+        {"code": "BASIC", "name": "Starter", "monthly": 500, "annual": 5000, "workspaces": 2, "members": 5, "credits_per_month": 500, "engines": 6, "engine_keys": ["competitive", "demand", "pricing", "location", "consumer", "risk"]},
+        {"code": "PROFESSIONAL", "name": "Pro", "monthly": 1500, "annual": 15000, "workspaces": 5, "members": 15, "credits_per_month": 2000, "engines": 10, "engine_keys": ["competitive", "demand", "pricing", "location", "consumer", "risk", "policy", "knowledge", "reports", "ai"]},
+        {"code": "ENTERPRISE", "name": "Enterprise", "monthly": 5000, "annual": 50000, "workspaces": None, "members": None, "credits_per_month": None, "engines": 13, "engine_keys": ["competitive", "demand", "pricing", "location", "consumer", "risk", "policy", "knowledge", "reports", "ai", "export", "funding", "local_sales"]},
+    ]}
 
 @app.get("/welcome", response_class=HTMLResponse)
 def welcome_page(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
@@ -769,6 +833,27 @@ def dashboard_alias(request: Request, current_user: Optional[AuthUser] = Depends
 def root(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     if current_user is None:
         return RedirectResponse(url="/login", status_code=302)
+    # ---------- WORKSPACE ONBOARDING ----------
+    # New user with no workspace at all -> send to /workspaces to create first one.
+    # User who IS a member of a workspace but has no active one -> activate first.
+    workspaces_list = _get_workspaces_for_user(db, current_user.id)
+    cur_wid = getattr(current_user, "current_workspace_id", None)
+    if not cur_wid and workspaces_list:
+        try:
+            current_user.current_workspace_id = workspaces_list[0]["id"]; db.add(current_user); db.commit(); cur_wid = workspaces_list[0]["id"]
+        except Exception:
+            try: db.rollback()
+            except Exception: pass
+    if not workspaces_list:
+        return RedirectResponse(url="/workspaces?onboarding=1", status_code=302)
+    # ---------- PLAN GATING ----------
+    active_ws = _get_active_workspace(db, current_user)
+    try:
+        from app.core.plans import get_plan, ROUTE_TO_ENGINE
+        allowed = get_plan(active_ws)["engines"] if active_ws else ["competitive", "demand", "pricing"]
+    except Exception:
+        allowed = ["competitive", "demand", "pricing"]
+        from app.core.plans import ROUTE_TO_ENGINE
     cutoff = datetime.now(UTC).replace(tzinfo=None) - timedelta(hours=48)
     real_count = 0
     try:
@@ -778,17 +863,12 @@ def root(request: Request, current_user: Optional[AuthUser] = Depends(get_curren
         else:
             real_count = db.exec(select(func.count()).select_from(MarketMetric).where(MarketMetric.created_at >= cutoff, MarketMetric.product.is_not(None), MarketMetric.product != "")).first() or 0
     except Exception:
-        try:
-            db.rollback()
+        try: db.rollback()
+        except Exception: pass
+        try: real_count = db.exec(select(func.count()).select_from(MarketMetric).where(MarketMetric.created_at >= cutoff)).first() or 0
         except Exception:
-            pass
-        try:
-            real_count = db.exec(select(func.count()).select_from(MarketMetric).where(MarketMetric.created_at >= cutoff)).first() or 0
-        except Exception:
-            try:
-                db.rollback()
-            except Exception:
-                pass
+            try: db.rollback()
+            except Exception: pass
             real_count = 0
     API = {}
     API["prices"] = "/api/data/prices"
@@ -808,26 +888,17 @@ def root(request: Request, current_user: Optional[AuthUser] = Depends(get_curren
     API["search"] = "/analysis/search"
     API["logout"] = "/auth/logout"
     API["login"] = "/login"
-
     def safe_count(stmt):
         try:
             result = db.exec(stmt).first()
-            if result is None:
-                return 0
-            if isinstance(result, (list, tuple)):
-                return result[0] or 0
+            if result is None: return 0
+            if isinstance(result, (list, tuple)): return result[0] or 0
             return result or 0
         except Exception:
-            try:
-                db.rollback()
-            except Exception:
-                pass
+            try: db.rollback()
+            except Exception: pass
             return 0
-
-    # FIX: Competitive Engine count - single source of truth.
-    # Was: max() of 5 different Competitor tables (core, pricing, competitive Company, KenyaLens, Company).
-    # That mixed different products, so home said "3" while Competitive said "0 evidence".
-    # Now: count ONLY competitive_engine.models.Competitor (active), via its own SQLAlchemy engine.
+    # Competitive count — filtered to active workspace if that column exists
     competitor_count = 0
     try:
         from app.modules.competitive_engine.database import get_db as _comp_get_db
@@ -835,16 +906,16 @@ def root(request: Request, current_user: Optional[AuthUser] = Depends(get_curren
         try:
             from app.modules.competitive_engine import models as _comp_models
             from sqlalchemy import select as _sa_select, func as _sa_func
-            competitor_count = _comp_db.scalar(_sa_select(_sa_func.count(_comp_models.Competitor.id)).where(_comp_models.Competitor.is_active.is_(True))) or 0
+            _stmt = _sa_select(_sa_func.count(_comp_models.Competitor.id)).where(_comp_models.Competitor.is_active.is_(True))
+            # Only filter if model actually has workspace_id (older DBs won't)
+            if hasattr(_comp_models.Competitor, "workspace_id") and cur_wid is not None:
+                _stmt = _stmt.where(_comp_models.Competitor.workspace_id == str(cur_wid))
+            competitor_count = _comp_db.scalar(_stmt) or 0
         finally:
-            try:
-                _comp_db.close()
-            except Exception:
-                pass
+            try: _comp_db.close()
+            except Exception: pass
     except Exception:
-        # Fallback: old core table, so home page never crashes if competitive DB is down
         competitor_count = safe_count(select(func.count()).select_from(Competitor))
-
     from app.modules.pricing_engine.models import ProductPrice
     p1 = safe_count(select(func.count()).select_from(PriceData))
     p2 = safe_count(select(func.count()).select_from(ProductPrice))
@@ -874,13 +945,15 @@ def root(request: Request, current_user: Optional[AuthUser] = Depends(get_curren
     modules.append({"key": "Core OS", "name": "Knowledge Base", "route": "/kb", "icon": "📚", "count": knowledge_count})
     modules.append({"key": "Report Builder", "name": "Report Builder", "route": "/reports", "icon": "📑", "count": report_count})
     modules.append({"key": "AI Insights", "name": "AI Insights", "route": "/ai", "icon": "🧠", "count": knowledge_count})
+    # Filter modules by active workspace plan — Free sees 3, Starter 6, Pro 10, Enterprise 13
+    modules = [m for m in modules if ROUTE_TO_ENGINE.get(m["route"], "competitive") in allowed]
     data_payload = {}
     data_payload["last_updated"] = datetime.now(UTC).strftime("%Y-%m-%d %H:%M")
     data_payload["stats"] = {"insights_generated": metric_count, "reports_exported": report_count}
     data_payload["modules"] = modules
     data_payload["has_real_data"] = real_count > 0
     data_payload["real_count"] = real_count
-    return templates.TemplateResponse("dashboard.html", {"request": request, "API": API, "data": data_payload, "current_user": current_user})
+    return templates.TemplateResponse("dashboard.html", {"request": request, "API": API, "data": data_payload, "current_user": current_user, "workspaces": workspaces_list, "current_workspace_id": cur_wid, "active_workspace": active_ws})
 
 @app.post("/api/run-scraper")
 def run_scraper():
