@@ -56,6 +56,15 @@ def get_db():
         db.close()
 
 def init_db():
-    from . import models  # noqa
+    # FIX: import ALL models before create_all, otherwise their
+    # tables are never created.
+    # Was: only `from . import models`
+    # That left competitive_settings / competitive_integrations
+    # missing -> GET /api/competitive/settings 500ed with
+    # `relation "competitive_settings" does not exist`.
+    # Now: models + settings_models, so every Competitive table
+    # exists on startup.
+    from . import models  # noqa: F401
+    from . import settings_models  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
