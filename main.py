@@ -68,27 +68,24 @@ from app.modules.consumer_voice.scheduled_reports import send_weekly_pulse
 from app.modules.risk_sentinel.router import router as risk_router
 from app.modules.risk_sentinel.models import Risk, RiskAudit  # noqa: F401
 from app.modules.competitive_engine.settings_router import router as competitive_settings_router
-from app.core.plans import is_admin, get_plan as get_plan_for_user
+from app.core.plans import get_plan as get_plan_for_user
 
 HARDCODED_ADMINS = {"kijjoo98@gmail.com"}
 
 def _is_admin(user) -> bool:
-    try:
-        if is_admin(user):
-            return True
-    except Exception:
-        pass
+    # FIX: ONLY hardcoded email is platform admin.
+    # NEVER is_admin(user) from plans.py - that checks ADMIN_EMAILS env + role='ADMIN',
+    # which is how joram.mbr@gmail.com was getting ENTERPRISE without being hardcoded.
+    # NEVER role. NEVER ADMIN_EMAIL env.
     try:
         email = (getattr(user, "email", "") or "").strip().lower()
-        if email in HARDCODED_ADMINS:
-            return True
+        return email in HARDCODED_ADMINS
     except Exception:
-        pass
-    return False
+        return False
 
 def _owner_effective_plan(db, workspace):
     """Workspace OWNER's plan is the source of truth — members inherit it.
-    FIX: NEVER fall back to stale ws.plan == ENTERPRISE."""
+    FIX: admin OR active + not-expired subscription ONLY. NEVER auth_user.plan. NEVER ws.plan."""
     if not workspace:
         return None
     owner_id = getattr(workspace, "owner_id", None)
@@ -108,7 +105,12 @@ def _owner_effective_plan(db, workspace):
         from app.core.models import UserSubscription
         from app.core.plans import PLANS
         from app.core.billing import normalize_plan as _norm
-        sub = db.exec(select(UserSubscription).where(UserSubscription.user_id == int(owner_id), UserSubscription.status == "active")).first()
+        # FIX: only active AND (no expiry OR future expiry). Expired must NOT count.
+        sub = db.exec(select(UserSubscription).where(
+            UserSubscription.user_id == int(owner_id),
+            UserSubscription.status == "active",
+            (UserSubscription.expires_at.is_(None)) | (UserSubscription.expires_at > datetime.now(UTC))
+        )).first()
         if sub:
             raw = getattr(sub, "plan_code", None) or getattr(sub, "plan_name", None) or getattr(sub, "plan", None) or "FREE"
             code = _norm(raw)
@@ -119,14 +121,7 @@ def _owner_effective_plan(db, workspace):
             db.rollback()
         except Exception:
             pass
-    if owner is not None:
-        try:
-            from app.core.plans import PLANS, normalize_plan as _np
-            own = _np(getattr(owner, "plan", None))
-            if own in ("FREE", "BASIC", "PROFESSIONAL"):
-                return PLANS[own]
-        except Exception:
-            pass
+    # FIX: NO stored-plan fallback. No subscription -> FREE.
     try:
         from app.core.plans import PLANS
         return PLANS["FREE"]
@@ -144,13 +139,7 @@ def _effective_plan(workspace, user, db=None):
         owner_plan = _owner_effective_plan(db, workspace)
         if owner_plan:
             return owner_plan
-    try:
-        from app.core.plans import PLANS, normalize_plan as _np
-        own = _np(getattr(user, "plan", None)) if user else "FREE"
-        if own in PLANS and own != "ENTERPRISE":
-            return PLANS[own]
-    except Exception:
-        pass
+    # FIX: NO user.plan fallback. Member's own stored plan never grants access.
     return {"code": "FREE", "engines": ["competitive", "demand", "pricing"]}
 
 UTC = timezone.utc
@@ -200,7 +189,6 @@ def _resolve_workspace_id(request, current_user):
     return None
 
 def _get_active_workspace(db: Session, current_user, request=None):
-    # FIX: never use getattr(user, "current_workspace_id") - AuthUser has no such column.
     if not current_user:
         return None
     wid = _resolve_workspace_id(request, current_user) if request is not None else None
@@ -607,7 +595,7 @@ def fix_workspace_tables():
         print(f"WORKSPACE TABLES error: {e}")
 
 def reset_workspace_credits():
-    # FIX: plan from OWNER subscription/admin, NEVER stale ws.plan.
+    # FIX: plan from OWNER subscription/admin ONLY, with expiry check. NEVER stale ws.plan.
     try:
         from app.core.plans import PLANS
         from app.core.billing import normalize_plan as _norm
@@ -622,7 +610,7 @@ def reset_workspace_credits():
                         continue
                     sub_plan = None
                     if owner_id:
-                        r = conn.execute(text("SELECT COALESCE(plan_code, plan_name, 'FREE') FROM usersubscription WHERE user_id=:u AND status='active' LIMIT 1"), {"u": owner_id}).fetchone()
+                        r = conn.execute(text("SELECT COALESCE(plan_code, plan_name, 'FREE') FROM usersubscription WHERE user_id=:u AND status='active' AND (expires_at IS NULL OR expires_at > NOW()) LIMIT 1"), {"u": owner_id}).fetchone()
                         if r:
                             sub_plan = _norm(r[0])
                     code = sub_plan if (sub_plan and sub_plan in PLANS) else "FREE"
@@ -630,6 +618,12 @@ def reset_workspace_credits():
                     if credits is None:
                         credits = 0
                     conn.execute(text("UPDATE workspaces SET plan=:p, credits=:c WHERE id=:id"), {"p": code, "c": credits, "id": wid})
+                except Exception:
+                    try:
+                        conn.rollback()
+                    except Exception:
+                        pass
+                    continue
             conn.commit()
         print("✓ WORKSPACE CREDITS RESET")
     except Exception as e:
@@ -955,9 +949,6 @@ def root(request: Request, current_user: Optional[AuthUser] = Depends(get_curren
     workspaces_list = _get_workspaces_for_user(db, current_user.id)
     if not workspaces_list:
         return RedirectResponse(url="/workspaces?onboarding=1", status_code=302)
-    # FIX: active workspace = middleware-resolved + membership-validated, fallback personal.
-    # NEVER workspaces_list[0] (newest = often someone else's ENTERPRISE).
-    # NEVER assign current_user.current_workspace_id - AuthUser has no such column.
     active_ws = _get_active_workspace(db, current_user, request=request)
     cur_wid = str(active_ws.id) if active_ws else None
     try:
@@ -1082,10 +1073,10 @@ def health():
     return {"status": "ok", "version": "2.6.4"}
 @app.get("/api/debug/whoami")
 def debug_whoami(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
-    from app.core.plans import ADMIN_EMAILS
+    from app.core.plans import ADMIN_EMAILS, is_admin as _plans_is_admin
     ws = _get_active_workspace(db, current_user, request=request)
     plan = _effective_plan(ws, current_user, db=db)
-    return {"email_in_db": getattr(current_user, "email", None), "is_admin_plans_py": is_admin(current_user), "is_admin_main_py_hardcoded": _is_admin(current_user), "admin_emails_loaded": sorted(list(ADMIN_EMAILS)), "admin_email_env_raw": os.getenv("ADMIN_EMAIL"), "active_workspace_id": str(ws.id) if ws else None, "active_workspace_found": ws is not None, "active_workspace_plan_in_db": getattr(ws, "plan", None) if ws else None, "effective_plan": plan["code"], "effective_engines": plan["engines"], "module_count_should_be": len(plan["engines"])}
+    return {"email_in_db": getattr(current_user, "email", None), "is_admin_plans_py": _plans_is_admin(current_user), "is_admin_main_py_hardcoded": _is_admin(current_user), "admin_emails_loaded": sorted(list(ADMIN_EMAILS)), "admin_email_env_raw": os.getenv("ADMIN_EMAIL"), "active_workspace_id": str(ws.id) if ws else None, "active_workspace_found": ws is not None, "active_workspace_plan_in_db": getattr(ws, "plan", None) if ws else None, "effective_plan": plan["code"], "effective_engines": plan["engines"], "module_count_should_be": len(plan["engines"])}
 if __name__ == "__main__":
     import uvicorn
     port = int(os.getenv("PORT", 8000))
