@@ -484,11 +484,14 @@ app.include_router(meta.router)
 app.include_router(pulse_enterprise_router)
 
 # ============================================================
-# COMPETITIVE ENGINE PAGES - NEW
-# Explicit routes for the 16 existing templates.
-# Must be AFTER pages_router include, so pages_router does not steal them,
-# and BEFORE /{catch-all} style routes if any are added later.
-# Each template calls /api/competitive/* - the honest backend.
+# COMPETITIVE ENGINE PAGES
+# FIXED: template names now match the files on disk EXACTLY.
+# Old code used "Competitive_dashboard.html" (no folder, wrong case)
+# - on Linux / Render that 404s because the file is
+#   app/templates/competitive_engine/competitive_dashboard.html
+# All names below are lowercase snake_case + competitive_engine/ prefix,
+# matching your final listing.
+# Must be AFTER pages_router include, so pages_router does not steal them.
 # ============================================================
 
 def _competitive_page(request: Request, template_name: str, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
@@ -498,69 +501,74 @@ def _competitive_page(request: Request, template_name: str, current_user: Option
 
 @app.get("/competitive", response_class=HTMLResponse)
 def competitive_home(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    return _competitive_page(request, "Competitive_dashboard.html", current_user)
+    return _competitive_page(request, "competitive_engine/competitive_dashboard.html", current_user)
 
 @app.get("/competitive/dashboard", response_class=HTMLResponse)
 def competitive_dashboard(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    return _competitive_page(request, "Competitive_dashboard.html", current_user)
+    return _competitive_page(request, "competitive_engine/competitive_dashboard.html", current_user)
 
 @app.get("/competitive/competitors", response_class=HTMLResponse)
 def competitive_competitors(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    return _competitive_page(request, "Competitors.html", current_user)
+    return _competitive_page(request, "competitive_engine/competitors.html", current_user)
 
 @app.get("/competitive/competitors/{competitor_id}", response_class=HTMLResponse)
 def competitive_profile(request: Request, competitor_id: int, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
     if current_user is None:
         return RedirectResponse(url="/login", status_code=302)
-    return templates.TemplateResponse("Competitor_profile.html", {"request": request, "current_user": current_user, "competitor_id": competitor_id})
+    return templates.TemplateResponse("competitive_engine/competitor_profile.html", {"request": request, "current_user": current_user, "competitor_id": competitor_id})
 
 @app.get("/competitive/discover", response_class=HTMLResponse)
 def competitive_discover(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    return _competitive_page(request, "Competitor_discovery.html", current_user)
+    return _competitive_page(request, "competitive_engine/competitor_discovery.html", current_user)
 
 @app.get("/competitive/monitoring", response_class=HTMLResponse)
 def competitive_monitoring(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    return _competitive_page(request, "Competitive_monitoring.html", current_user)
+    return _competitive_page(request, "competitive_engine/competitive_monitoring.html", current_user)
 
 @app.get("/competitive/alerts", response_class=HTMLResponse)
 def competitive_alerts(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    return _competitive_page(request, "Competitive_Alerts.html", current_user)
+    return _competitive_page(request, "competitive_engine/competitive_alerts.html", current_user)
 
 @app.get("/competitive/market-position", response_class=HTMLResponse)
 def competitive_market_position(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    return _competitive_page(request, "Market_position.html", current_user)
+    return _competitive_page(request, "competitive_engine/market_position.html", current_user)
 
 @app.get("/competitive/pricing", response_class=HTMLResponse)
 def competitive_pricing(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    return _competitive_page(request, "Pricing_Intelligence.html", current_user)
+    return _competitive_page(request, "competitive_engine/pricing_intelligence.html", current_user)
 
 @app.get("/competitive/products", response_class=HTMLResponse)
 def competitive_products(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    return _competitive_page(request, "Product_Intelligence.html", current_user)
+    return _competitive_page(request, "competitive_engine/product_intelligence.html", current_user)
 
 @app.get("/competitive/customer", response_class=HTMLResponse)
 def competitive_customer(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    return _competitive_page(request, "Customer_Intelligence.html", current_user)
+    return _competitive_page(request, "competitive_engine/customer_intelligence.html", current_user)
 
 @app.get("/competitive/strategy", response_class=HTMLResponse)
 def competitive_strategy(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    return _competitive_page(request, "Strategic_Analysis.html", current_user)
+    return _competitive_page(request, "competitive_engine/strategic_analysis.html", current_user)
 
 @app.get("/competitive/threats", response_class=HTMLResponse)
 def competitive_threats(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    return _competitive_page(request, "Threats_opportunities.html", current_user)
+    return _competitive_page(request, "competitive_engine/threats_opportunities.html", current_user)
+
+@app.get("/competitive/battlecards", response_class=HTMLResponse)
+def competitive_battlecards(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
+    # battlecards.html is NOT in your listing yet - create it from the battlecards template, or this route 404s.
+    return _competitive_page(request, "competitive_engine/battlecards.html", current_user)
 
 @app.get("/competitive/reports", response_class=HTMLResponse)
 def competitive_reports(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    return _competitive_page(request, "Competitive_reports.html", current_user)
+    return _competitive_page(request, "competitive_engine/competitive_reports.html", current_user)
 
 @app.get("/competitive/library", response_class=HTMLResponse)
 def competitive_library(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    return _competitive_page(request, "Intelligence_Library.html", current_user)
+    return _competitive_page(request, "competitive_engine/intelligence_library.html", current_user)
 
 @app.get("/competitive/settings", response_class=HTMLResponse)
 def competitive_settings(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    return _competitive_page(request, "Competitive_settings.html", current_user)
+    return _competitive_page(request, "competitive_engine/competitive_settings.html", current_user)
 
 @app.get("/privacy", response_class=HTMLResponse)
 def privacy_page(request: Request):
