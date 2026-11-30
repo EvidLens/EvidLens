@@ -20,6 +20,7 @@ class InvoiceStatus(str, enum.Enum):
 
 class Business(SQLModel, table=True):
     __tablename__ = "businesses"
+    __table_args__ = {"extend_existing": True}
     id: Optional[int] = Field(default=None, primary_key=True)
     name: str = Field(index=True)
     owner_id: Optional[int] = Field(default=None, foreign_key="user.id", index=True)
@@ -34,6 +35,7 @@ class Business(SQLModel, table=True):
 
 class TeamMember(SQLModel, table=True):
     __tablename__ = "team_members"
+    __table_args__ = {"extend_existing": True}
     id: Optional[int] = Field(default=None, primary_key=True)
     business_id: Optional[int] = Field(default=None, foreign_key="businesses.id", index=True)
     user_id: Optional[int] = Field(default=None, foreign_key="user.id", index=True)
@@ -45,6 +47,7 @@ class TeamMember(SQLModel, table=True):
 
 class Product(SQLModel, table=True):
     __tablename__ = "business_products"
+    __table_args__ = {"extend_existing": True}
     id: Optional[int] = Field(default=None, primary_key=True)
     business_id: Optional[int] = Field(default=None, foreign_key="businesses.id", index=True)
     name: str = Field(index=True)
@@ -57,6 +60,7 @@ class Product(SQLModel, table=True):
 
 class Invoice(SQLModel, table=True):
     __tablename__ = "invoices"
+    __table_args__ = {"extend_existing": True}
     id: Optional[int] = Field(default=None, primary_key=True)
     business_id: Optional[int] = Field(default=None, foreign_key="businesses.id", index=True)
     invoice_number: Optional[str] = Field(default=None, index=True)
@@ -70,6 +74,7 @@ class Invoice(SQLModel, table=True):
 
 class Employee(SQLModel, table=True):
     __tablename__ = "employees"
+    __table_args__ = {"extend_existing": True}
     id: Optional[int] = Field(default=None, primary_key=True)
     business_id: Optional[int] = Field(default=None, foreign_key="businesses.id", index=True)
     full_name: str = Field(index=True)
@@ -79,7 +84,12 @@ class Employee(SQLModel, table=True):
     is_active: bool = Field(default=True)
 
 class AuditLog(SQLModel, table=True):
-    __tablename__ = "audit_logs"
+    # FIX: was "audit_logs" — collided with app/core/models.py AuditLog
+    # which has different columns (workspace_id / entity_type / old_value).
+    # Renamed to its own table so both can coexist. Class name unchanged,
+    # so service.py / router.py need NO changes.
+    __tablename__ = "business_audit_logs"
+    __table_args__ = {"extend_existing": True}
     id: Optional[int] = Field(default=None, primary_key=True)
     business_id: Optional[int] = Field(default=None, foreign_key="businesses.id", index=True)
     user_id: Optional[int] = Field(default=None, foreign_key="user.id", index=True)
