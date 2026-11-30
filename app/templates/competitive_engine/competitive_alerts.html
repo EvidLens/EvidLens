@@ -1,0 +1,297 @@
+{% extends "competitive_engine/base.html" %}
+
+{% block title %}Competitive Alerts | EvidLens{% endblock %}
+
+{% block content %}
+
+<div class="container-fluid">
+
+    <h2>Competitive Intelligence Alerts</h2>
+    <p class="text-muted">
+        Monitor significant developments that may require management attention.
+    </p>
+
+    <div class="row g-3 mb-4">
+
+        <div class="col-md-3">
+            <div class="card border-0 shadow-sm">
+                <div class="card-body">
+                    <small class="text-muted">Critical Alerts</small>
+                    <h3 id="criticalAlerts">0</h3>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-3">
+            <div class="card border-0 shadow-sm">
+                <div class="card-body">
+                    <small class="text-muted">High Priority</small>
+                    <h3 id="highAlerts">0</h3>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-3">
+            <div class="card border-0 shadow-sm">
+                <div class="card-body">
+                    <small class="text-muted">Medium Priority</small>
+                    <h3 id="mediumAlerts">0</h3>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-3">
+            <div class="card border-0 shadow-sm">
+                <div class="card-body">
+                    <small class="text-muted">Low Priority</small>
+                    <h3 id="lowAlerts">0</h3>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-header bg-white">
+            <h5>Alert Centre</h5>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead>
+                    <tr>
+                        <th>Priority</th>
+                        <th>Alert</th>
+                        <th>Competitor</th>
+                        <th>Date</th>
+                        <th>Status</th>
+                        <th>Evidence</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+
+                <tbody id="alertTable">
+                    <tr>
+                        <td colspan="7" class="text-center">
+                            Loading alerts...
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0 mt-4">
+        <div class="card-header bg-white">
+            <h5>Alert Configuration</h5>
+        </div>
+
+        <div class="card-body">
+
+            <div class="row g-3">
+
+                <div class="col-md-4">
+                    <label class="form-label">Minimum Priority</label>
+                    <select class="form-select" id="minimumPriority">
+                        <option value="critical">Critical only</option>
+                        <option value="high">High and above</option>
+                        <option value="medium">Medium and above</option>
+                        <option value="low" selected>All priorities</option>
+                    </select>
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">Alert Frequency</label>
+                    <select class="form-select" id="frequency">
+                        <option value="immediate">Immediate</option>
+                        <option value="daily">Daily Summary</option>
+                        <option value="weekly">Weekly Summary</option>
+                    </select>
+                </div>
+
+                <div class="col-md-4 d-flex align-items-end">
+                    <button class="btn btn-primary w-100"
+                            onclick="saveAlertSettings()">
+                        Save Preferences
+                    </button>
+                </div>
+
+            </div>
+            <div id="alertSettingsMessage" class="mt-3"></div>
+            <small class="text-muted">Alerts are open Threats & Opportunities from the Threats register. Closing an alert here closes the underlying threat — there is no separate alerts table to get out of sync.</small>
+
+        </div>
+    </div>
+
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let allAlerts = [];
+let competitorNames = {};
+const PRIORITY_ORDER = { critical: 4, high: 3, medium: 2, low: 1 };
+
+async function loadCompetitors() {
+    try {
+        const res = await fetch("/api/competitive/competitors?limit=200");
+        if (!res.ok) return;
+        const data = await res.json();
+        (Array.isArray(data) ? data : data.items || []).forEach(function (c) {
+            competitorNames[c.id] = c.name;
+        });
+    } catch (e) { console.error(e); }
+}
+
+async function loadAlerts() {
+    try {
+        await loadCompetitors();
+
+        // ONLY REAL THINGS: alerts = open / monitoring Threats & Opportunities.
+        // No separate alerts service is invented - that would duplicate the Threats register.
+        const res = await fetch("/api/competitive/threats-opportunities?limit=500");
+        if (!res.ok) throw new Error("Unable to retrieve alerts");
+        const data = await res.json();
+        const records = Array.isArray(data) ? data : data.items || [];
+
+        allAlerts = records.filter(function (x) {
+            return x.status !== "closed";
+        });
+
+        // Counts - real counts of open items, by priority
+        document.getElementById("criticalAlerts").textContent =
+            allAlerts.filter(function (x) { return (x.priority || "").toLowerCase() === "critical"; }).length;
+        document.getElementById("highAlerts").textContent =
+            allAlerts.filter(function (x) { return (x.priority || "").toLowerCase() === "high"; }).length;
+        document.getElementById("mediumAlerts").textContent =
+            allAlerts.filter(function (x) { return (x.priority || "").toLowerCase() === "medium"; }).length;
+        document.getElementById("lowAlerts").textContent =
+            allAlerts.filter(function (x) { return (x.priority || "").toLowerCase() === "low"; }).length;
+
+        renderAlerts();
+
+    } catch (e) {
+        console.error(e);
+        document.getElementById("alertTable").innerHTML =
+            '<tr><td colspan="7" class="text-center">Unable to load alerts.</td></tr>';
+    }
+}
+
+function renderAlerts() {
+    const min = document.getElementById("minimumPriority").value;
+    const minLevel = PRIORITY_ORDER[min] || 1;
+
+    const filtered = allAlerts.filter(function (x) {
+        return (PRIORITY_ORDER[(x.priority || "low").toLowerCase()] || 1) >= minLevel;
+    });
+
+    // Highest priority first, newest first within a priority
+    filtered.sort(function (a, b) {
+        const pa = PRIORITY_ORDER[(a.priority || "low").toLowerCase()] || 1;
+        const pb = PRIORITY_ORDER[(b.priority || "low").toLowerCase()] || 1;
+        if (pb !== pa) return pb - pa;
+        return new Date(b.created_at || 0) - new Date(a.created_at || 0);
+    });
+
+    const tbody = document.getElementById("alertTable");
+    tbody.innerHTML = "";
+
+    if (!filtered.length) {
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center">No open alerts at this priority level.</td></tr>';
+        return;
+    }
+
+    filtered.forEach(function (item) {
+        const row = document.createElement("tr");
+
+        const pri = document.createElement("td");
+        const badgeClass = item.priority === "critical" ? "danger" : item.priority === "high" ? "warning" : item.priority === "medium" ? "info" : "secondary";
+        pri.innerHTML = '<span class="badge bg-' + badgeClass + '">' + (item.priority || "—") + '</span>';
+
+        const title = document.createElement("td");
+        title.textContent = (item.item_type ? item.item_type + ": " : "") + (item.title || "—");
+        if (item.description) title.title = item.description;
+
+        const comp = document.createElement("td");
+        comp.textContent = item.competitor_name || competitorNames[item.competitor_id] || ("#" + (item.competitor_id || "—"));
+
+        const date = document.createElement("td");
+        date.textContent = item.created_at ? new Date(item.created_at).toLocaleDateString() : "—";
+
+        const status = document.createElement("td");
+        status.textContent = item.status || "Open";
+
+        const ev = document.createElement("td");
+        const evVal = item.source_url || item.evidence_url || item.source || item.evidence;
+        if (evVal && String(evVal).startsWith("http")) {
+            const a = document.createElement("a");
+            a.href = evVal; a.target = "_blank"; a.rel = "noopener"; a.textContent = "View evidence";
+            ev.appendChild(a);
+        } else {
+            ev.textContent = evVal || "No evidence recorded";
+        }
+
+        const action = document.createElement("td");
+        const btn = document.createElement("button");
+        btn.className = "btn btn-sm btn-outline-secondary";
+        btn.textContent = "Acknowledge / Close";
+        btn.onclick = function () { closeAlert(item.id); };
+        action.appendChild(btn);
+
+        [pri, title, comp, date, status, ev, action].forEach(function (c) { row.appendChild(c); });
+        tbody.appendChild(row);
+    });
+}
+
+async function closeAlert(id) {
+    if (!confirm("Close this alert? This will close the underlying threat / opportunity.")) return;
+    try {
+        const res = await fetch("/api/competitive/threats-opportunities/" + id, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ status: "closed" })
+        });
+        if (!res.ok) {
+            // Fallback: some backends only support PUT
+            const res2 = await fetch("/api/competitive/threats-opportunities/" + id, {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ status: "closed" })
+            });
+            if (!res2.ok) throw new Error("Unable to close alert — check PATCH / PUT on /threats-opportunities/{id} exists.");
+        }
+        loadAlerts();
+    } catch (e) {
+        alert(e.message);
+    }
+}
+
+function saveAlertSettings() {
+    const settings = {
+        minimum_priority: document.getElementById("minimumPriority").value,
+        frequency: document.getElementById("frequency").value
+    };
+    // Filter preference is applied immediately (renderAlerts), and kept in this browser.
+    // There is no account-wide settings API in the competitive engine - do not pretend one exists.
+    localStorage.setItem("competitive_alert_settings", JSON.stringify(settings));
+    document.getElementById("alertSettingsMessage").className = "alert alert-success";
+    document.getElementById("alertSettingsMessage").textContent =
+        "Alert preferences saved in this browser and applied to the Alert Centre above. Frequency (Immediate / Daily / Weekly) is a display preference — no email / push service is connected.";
+    renderAlerts();
+}
+
+function loadAlertSettings() {
+    try {
+        const saved = JSON.parse(localStorage.getItem("competitive_alert_settings") || "{}");
+        if (saved.minimum_priority) document.getElementById("minimumPriority").value = saved.minimum_priority;
+        if (saved.frequency) document.getElementById("frequency").value = saved.frequency;
+    } catch (e) { /* ignore */ }
+}
+
+document.getElementById("minimumPriority").addEventListener("change", renderAlerts);
+
+loadAlertSettings();
+loadAlerts();
+</script>
+{% endblock %}
