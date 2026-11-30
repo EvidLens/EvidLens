@@ -15,6 +15,56 @@ router = APIRouter(prefix="/kb", tags=["Knowledge Base"])
 templates = Jinja2Templates(directory="app/templates")
 logger = logging.getLogger("evidlens.kb")
 
+def _wid_for(request=None, user=None) -> str:
+    try:
+        from app.core.workspace_context import get_current_workspace_id
+        return str(get_current_workspace_id(request, user) or "public")
+    except Exception:
+        return "public"
+
+def _apply_ws(q, model, wid: str):
+    # Global / seeded rows live under 'default' / 'public' / NULL / ''.
+    # Strict == wid hid all global KB reports for workspace members.
+    if wid and str(wid) != "public":
+        col = None
+        if hasattr(model, "workspace_id"):
+            col = model.workspace_id
+        elif hasattr(model, "tenant_id"):
+            col = model.tenant_id
+        if col is not None:
+            try:
+                from sqlalchemy import or_
+                return q.where(or_(col == str(wid), col == "default", col == "public", col.is_(None), col == ""))
+            except Exception:
+                return q
+    return q
+
+async def _require_kb(request: Request, db: Session = Depends(get_db)):
+    # Workspace members: dashboard already filtered modules by the
+    # EFFECTIVE (workspace-owner) plan. Do NOT re-check the member's
+    # personal FREE plan here, or members stay locked.
+    try:
+        user = await get_current_user(request, db) if False else None
+    except Exception:
+        user = None
+    # get_current_user in guards may be sync/async - try both safely
+    try:
+        from app.core.guards import get_current_user as _gcu
+        out = _gcu(request, db)
+        if hasattr(out, "__await__"):
+            user = await out
+        else:
+            user = out
+    except Exception:
+        pass
+    wid = _wid_for(request, user)
+    if wid and wid != "public":
+        return True
+    plan = str(getattr(user, "plan_code", "") or getattr(user, "plan", "") or "FREE").upper() if user is not None else "FREE"
+    if plan in ("", "FREE", "TRIAL"):
+        raise HTTPException(status_code=402, detail="Knowledge Base locked. Upgrade required.")
+    return True
+
 KENYA_SECTORS = [
     "Banks", "Microfinance Institutions", "Insurance & HMOs", "Fintechs & Mobile Money",
     "Capital Markets & Investment Banks", "SACCOs", "Retail - Supermarkets & Chains",
@@ -123,10 +173,12 @@ def _normalize_item(p):
         "is_live": False,
     }
 
-def _get_recent(db):
+def _get_recent(db, request=None, user=None):
     recent = []
     try:
-        rows = db.exec(select(SectorReport).order_by(desc(SectorReport.created_at)).limit(12)).all()
+        wid = _wid_for(request, user)
+        stmt = _apply_ws(select(SectorReport).order_by(desc(SectorReport.created_at)).limit(12), SectorReport, wid)
+        rows = db.exec(stmt).all()
         recent = [{"sector": getattr(r, "sector", ""), "title": getattr(r, "title", "") or getattr(r, "sector", ""), "summary": (getattr(r, "summary", "") or "")[:180]} for r in rows]
     except Exception as e:
         logger.exception(f"kb recent failed: {e}")
@@ -140,7 +192,7 @@ def _get_recent(db):
 @router.get("", response_class=HTMLResponse)
 @router.get("/", response_class=HTMLResponse)
 async def kb_home(request: Request, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    recent = _get_recent(db)
+    recent = _get_recent(db, request=request, user=current_user)
     policies = [_normalize_policy(p) for p in POLICY_DIRECTORY]
     guides = [_normalize_item(p) for p in GUIDE_DIRECTORY]
     licences = [_normalize_item(p) for p in LICENCE_DIRECTORY]
@@ -179,7 +231,7 @@ async def kb_home(request: Request, current_user: User = Depends(get_current_use
 @router.get("/policy", response_class=HTMLResponse)
 @router.get("/policies", response_class=HTMLResponse)
 async def policy_page(request: Request, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    recent = _get_recent(db)
+    recent = _get_recent(db, request=request, user=current_user)
     policies = [_normalize_policy(p) for p in POLICY_DIRECTORY]
     return templates.TemplateResponse("kb_policy.html", {
         "request": request,
@@ -204,7 +256,7 @@ async def policy_page(request: Request, current_user: User = Depends(get_current
 
 @router.get("/guides", response_class=HTMLResponse)
 async def guides_page(request: Request, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    recent = _get_recent(db)
+    recent = _get_recent(db, request=request, user=current_user)
     guides = [_normalize_item(p) for p in GUIDE_DIRECTORY]
     return templates.TemplateResponse("kb_guides.html", {
         "request": request,
@@ -230,7 +282,7 @@ async def guides_page(request: Request, current_user: User = Depends(get_current
 @router.get("/licences", response_class=HTMLResponse)
 @router.get("/licenses", response_class=HTMLResponse)
 async def licences_page(request: Request, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    recent = _get_recent(db)
+    recent = _get_recent(db, request=request, user=current_user)
     licences = [_normalize_item(p) for p in LICENCE_DIRECTORY]
     return templates.TemplateResponse("kb_licences.html", {
         "request": request,
@@ -270,7 +322,7 @@ def policies_json():
 def list_sectors():
     return {"sectors": KENYA_SECTORS, "total": len(KENYA_SECTORS)}
 
-@router.get("/report/{sector}", response_model=ReportResponse, dependencies=[Depends(require_module(module_number=3))])
+@router.get("/report/{sector}", response_model=ReportResponse, dependencies=[Depends(_require_kb)])
 def get_report(request: Request, sector: str, county: Optional[str] = Query(None), db: Session = Depends(get_db)):
     if sector not in KENYA_SECTORS:
         raise HTTPException(status_code=404, detail="Sector not found. Use /kb/sectors to list all sectors")
@@ -289,7 +341,7 @@ def get_report(request: Request, sector: str, county: Optional[str] = Query(None
         raise HTTPException(status_code=404, detail="No report available for this sector yet")
     return report
 
-@router.post("/search", dependencies=[Depends(require_module(module_number=3))])
+@router.post("/search", dependencies=[Depends(_require_kb)])
 def search_kb(request: Request, req: SearchRequest, db: Session = Depends(get_db)):
     try:
         results = search_knowledge(db, req.query, req.sector, req.county, req.top_k)
@@ -305,7 +357,7 @@ def search_kb(request: Request, req: SearchRequest, db: Session = Depends(get_db
         out.append({"chunk_text": r.chunk_text, "sector": r.sector, "county": r.county, "source": r.source, "published_at": pub})
     return {"query": req.query, "results": out, "total": len(out)}
 
-@router.post("/ingest", dependencies=[Depends(require_module(module_number=3))])
+@router.post("/ingest", dependencies=[Depends(_require_kb)])
 def ingest_data(request: Request, background_tasks: BackgroundTasks, sector: str, db: Session = Depends(get_db)):
     if sector not in KENYA_SECTORS:
         raise HTTPException(status_code=404, detail="Sector not found")
