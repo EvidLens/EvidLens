@@ -11,6 +11,7 @@ from app.core.guards import get_current_user
 from app.core.models import User
 from app.core.plans import PLANS, get_plan, check_workspace_limit, check_member_limit, is_admin as plans_is_admin
 from app.core.workspace import get_active_workspace_id, get_member_role, can_admin, can_access, log_audit
+from app.core.workspace_context import get_current_workspace_id, set_workspace_cookie
 
 router = APIRouter(prefix="/workspaces", tags=["Workspaces"])
 templates = Jinja2Templates(directory="app/templates")
@@ -42,7 +43,6 @@ def _normalize_plan(raw) -> str:
 def _owner_effective_plan(db, owner_id) -> str | None:
     if not owner_id:
         return None
-    # 1. Admin owner -> ENTERPRISE, even if DB says Free / no subscription row
     try:
         owner = None
         if HAS_AUTH_USER and AuthUser is not None:
@@ -63,7 +63,6 @@ def _owner_effective_plan(db, owner_id) -> str | None:
                 return "ENTERPRISE"
     except Exception:
         pass
-    # 2. Owner's active UserSubscription is the source of truth, not workspaces.plan
     try:
         from app.core.models import UserSubscription
         sub = db.exec(select(UserSubscription).where(UserSubscription.user_id == int(owner_id), UserSubscription.status == "active", UserSubscription.expires_at > datetime.now(UTC))).first()
@@ -84,17 +83,13 @@ def _owner_effective_plan(db, owner_id) -> str | None:
 def _effective_plan_for_ws(db, ws) -> str:
     if not ws:
         return "FREE"
-    # Workspace's own plan field, if it is already paid (not stale Free)
     ws_plan = _normalize_plan(getattr(ws, "plan", None))
     owner_plan = _owner_effective_plan(db, getattr(ws, "owner_id", None))
     if owner_plan:
-        # Owner plan wins: members inherit it, stale "Free" on the row must not cap them
         return owner_plan
     return ws_plan
 
 def _sync_ws_plan_in_memory(db, ws):
-    # Use for limit checks (check_member_limit / check_workspace_limit read ws.plan).
-    # Callers that commit afterwards will also persist the corrected plan to DB.
     try:
         ws.plan = _effective_plan_for_ws(db, ws)
     except Exception:
@@ -169,17 +164,48 @@ def _members_for(db, wid):
         return [{"user_id": m.user_id, "full_name": getattr(m, "full_name", None) or getattr(m, "email", "User"), "email": getattr(m, "email", ""), "role": getattr(m, "role", "member") or "member"} for m in rows]
     except Exception: return []
 
+def _set_current_workspace(request, response, wid):
+    # FIX: never do real.current_workspace_id = wid or user.current_workspace_id = wid.
+    # AuthUser has no such field -> "'AuthUser' object has no field 'current_workspace_id'" -> 500.
+    # Workspace lives ONLY in session + cookie. get_current_workspace_id() reads those.
+    try:
+        request.session["current_workspace_id"] = wid
+        request.session["workspace_id"] = wid
+    except Exception:
+        pass
+    if response is not None:
+        try:
+            set_workspace_cookie(response, wid)
+        except Exception:
+            pass
+    return response
+
+def _current_wid(request, current_user, real=None):
+    # Cookie / session / header / state first, user field only via safe getattr.
+    try:
+        wid = get_current_workspace_id(request, current_user)
+        if wid and str(wid) != "public":
+            return wid
+    except Exception:
+        pass
+    try:
+        wid = get_active_workspace_id(request, real or current_user)
+        if wid and str(wid) != "public":
+            return wid
+    except Exception:
+        pass
+    return None
+
 @router.get("", response_class=HTMLResponse)
 @router.get("/", response_class=HTMLResponse)
 async def list_workspaces(request: Request, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     real = _get_real_user(db, request, current_user)
     workspaces, cur_id = [], None
     if real:
-        cur_id = getattr(real, "current_workspace_id", None)
+        cur_id = _current_wid(request, current_user, real)
         try:
             rows = db.execute(text("SELECT DISTINCT w.id, w.name, w.plan, w.credits, w.sector, w.county, w.owner_id FROM workspaces w LEFT JOIN workspace_members m ON m.workspace_id=w.id WHERE w.owner_id=:u OR m.user_id=:u ORDER BY w.id DESC"), {"u": real.id}).fetchall()
             for r in rows:
-                # r: id, name, plan, credits, sector, county, owner_id
                 _ws = type("W", (), {"plan": r[2], "owner_id": r[6]})()
                 eff = _effective_plan_for_ws(db, _ws)
                 workspaces.append({"id": r[0], "name": r[1], "plan": eff, "effective_plan": eff, "plan_code": eff, "credits": r[3] or 0, "sector": r[4], "county": r[5], "owner_id": r[6], "members": _members_for(db, r[0]), "member_count": _count_members(db, r[0])})
@@ -195,11 +221,10 @@ async def list_workspaces(request: Request, current_user: User = Depends(get_cur
                 ws = db.get(Workspace, inv.workspace_id)
                 if ws: invites.append({"id": inv.id, "token": inv.token, "workspace_name": ws.name, "role": inv.role})
         except Exception: pass
-    # Header badge in base.html: use the CURRENT workspace's effective plan, not the viewer's personal plan
     plan_code = "FREE"
     if cur_id:
         for w in workspaces:
-            if w["id"] == cur_id:
+            if str(w["id"]) == str(cur_id):
                 plan_code = w["plan"]
                 break
     elif workspaces:
@@ -215,11 +240,11 @@ async def create_workspace(request: Request, name: Optional[str] = Form(None), c
     name = (name or body.get("name") or "").strip()
     if not name: return JSONResponse({"ok": False, "error": "Workspace name is required"}, status_code=400)
     if len(name) > 80: name = name[:80]
-    # New workspace inherits the CREATOR's effective plan, not hardcoded Free
     cur_plan_code = _owner_effective_plan(db, real.id) or "Free"
     try:
-        if getattr(real, "current_workspace_id", None):
-            cur = db.get(Workspace, real.current_workspace_id)
+        cur_wid = _current_wid(request, current_user, real)
+        if cur_wid:
+            cur = db.get(Workspace, int(cur_wid)) if str(cur_wid).isdigit() else None
             if cur: cur_plan_code = _effective_plan_for_ws(db, cur)
     except Exception: pass
     allowed, err = check_workspace_limit(cur_plan_code, _count_owned(db, real.id))
@@ -242,37 +267,39 @@ async def create_workspace(request: Request, name: Optional[str] = Form(None), c
             except Exception:
                 try: db.rollback()
                 except Exception: pass
-        try:
-            real.current_workspace_id = ws.id; db.add(real); db.commit()
-        except Exception:
-            try: db.rollback()
-            except Exception: pass
         log_audit(db, ws.id, real.id, "workspace_created", "workspace", ws.id, None, name)
     except Exception as e:
         logger.exception(e)
         try: db.rollback()
         except Exception: pass
         return JSONResponse({"ok": False, "error": _clean(e)}, status_code=500)
-    return JSONResponse({"ok": True, "workspace": {"id": ws.id, "name": ws.name}}) if is_json else RedirectResponse("/workspaces", status_code=303)
+    if is_json:
+        resp = JSONResponse({"ok": True, "workspace": {"id": ws.id, "name": ws.name}})
+    else:
+        resp = RedirectResponse("/workspaces", status_code=303)
+    return _set_current_workspace(request, resp, ws.id)
 
 @router.post("/switch")
 async def switch_workspace(request: Request, workspace_id: Optional[int] = Form(None), current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     is_json = _is_json(request)
     if workspace_id is None:
         body = await _form_or_json(request, ["workspace_id", "id"]); workspace_id = body.get("workspace_id") or body.get("id")
-        if workspace_id is not None: workspace_id = int(workspace_id)
+        if workspace_id is not None:
+            try: workspace_id = int(workspace_id)
+            except Exception: pass
     if workspace_id is None: return JSONResponse({"ok": False, "error": "Workspace id required"}, status_code=400)
     real = _get_real_user(db, request, current_user)
     if not real: return JSONResponse({"ok": False, "error": "Session expired."}, status_code=401)
     ws = db.get(Workspace, workspace_id)
     if not ws or not can_access(db, ws.id, real.id): return JSONResponse({"ok": False, "error": "You are not a member of this workspace"}, status_code=403)
     try:
-        real.current_workspace_id = workspace_id; db.add(real); db.commit()
-        try: request.session["current_workspace_id"] = workspace_id
-        except Exception: pass
         log_audit(db, ws.id, real.id, "workspace_switched", "workspace", ws.id)
     except Exception as e: return JSONResponse({"ok": False, "error": _clean(e)}, status_code=500)
-    return JSONResponse({"ok": True, "workspace_id": workspace_id}) if is_json else RedirectResponse("/workspaces", status_code=303)
+    if is_json:
+        resp = JSONResponse({"ok": True, "workspace_id": workspace_id})
+    else:
+        resp = RedirectResponse("/workspaces", status_code=303)
+    return _set_current_workspace(request, resp, workspace_id)
 
 @router.post("/{workspace_id}/invite")
 async def invite_member(request: Request, workspace_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -285,7 +312,6 @@ async def invite_member(request: Request, workspace_id: int, current_user: User 
     email = str(body.get("email") or "").strip().lower(); role = str(body.get("role") or "member").lower()
     if not email or "@" not in email: return JSONResponse({"ok": False, "error": "Valid email required"}, status_code=400)
     if role not in ["admin", "member", "viewer"]: return JSONResponse({"ok": False, "error": "Role must be admin, member or viewer"}, status_code=400)
-    # Member limit must use EFFECTIVE plan, not stale ws.plan = Free (Free caps at 2)
     _sync_ws_plan_in_memory(db, ws)
     allowed, err = check_member_limit(ws, _count_members(db, workspace_id))
     if not allowed: return JSONResponse({"ok": False, "error": err}, status_code=403)
@@ -324,14 +350,14 @@ async def join_via_token(request: Request, token: str, current_user: User = Depe
         if not existing:
             db.add(WorkspaceMember(workspace_id=inv.workspace_id, user_id=real.id, role=inv.role, full_name=getattr(real, "full_name", None), email=real.email))
         inv.accepted_at = datetime.utcnow(); db.add(inv)
-        real.current_workspace_id = inv.workspace_id; db.add(real); db.commit()
-        request.session["current_workspace_id"] = inv.workspace_id
+        db.commit()
         log_audit(db, inv.workspace_id, real.id, "invite_accepted", "workspace", inv.workspace_id)
     except Exception as e:
         try: db.rollback()
         except Exception: pass
         return RedirectResponse("/workspaces?error=Join+failed", status_code=303)
-    return RedirectResponse("/workspaces", status_code=303)
+    resp = RedirectResponse("/workspaces", status_code=303)
+    return _set_current_workspace(request, resp, inv.workspace_id)
 
 @router.post("/{workspace_id}/members/{member_user_id}/role")
 async def change_role(request: Request, workspace_id: int, member_user_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -389,6 +415,7 @@ async def delete_workspace(request: Request, workspace_id: int, current_user: Us
     ws = db.get(Workspace, workspace_id)
     if not ws: return JSONResponse({"ok": False, "error": "Workspace not found"}, status_code=404)
     if ws.owner_id != real.id: return JSONResponse({"ok": False, "error": "Only owner can delete"}, status_code=403)
+    was_current = str(_current_wid(request, current_user, real) or "") == str(workspace_id)
     try:
         for tbl in ["competitors", "price_data", "market_metrics", "risks", "social_mentions", "knowledge_chunks", "export_opportunities", "competitive_settings", "competitive_integrations", "audit_logs"]:
             try: db.execute(text(f"DELETE FROM {tbl} WHERE workspace_id = :w"), {"w": str(workspace_id)})
@@ -400,13 +427,21 @@ async def delete_workspace(request: Request, workspace_id: int, current_user: Us
         db.execute(text("DELETE FROM workspace_members WHERE workspace_id=:w"), {"w": workspace_id})
         db.execute(text("DELETE FROM workspace_invites WHERE workspace_id=:w"), {"w": workspace_id})
         db.delete(ws); db.commit()
-        if getattr(real, "current_workspace_id", None) == workspace_id:
-            real.current_workspace_id = None; db.add(real); db.commit()
     except Exception as e:
         try: db.rollback()
         except Exception: pass
         return JSONResponse({"ok": False, "error": _clean(e)}, status_code=500)
-    return JSONResponse({"ok": True})
+    resp = JSONResponse({"ok": True})
+    if was_current:
+        try:
+            request.session.pop("current_workspace_id", None)
+            request.session.pop("workspace_id", None)
+        except Exception: pass
+        try: resp.delete_cookie("workspace_id", path="/")
+        except Exception: pass
+        try: resp.delete_cookie("current_workspace_id", path="/")
+        except Exception: pass
+    return resp
 
 @router.get("/{workspace_id}", response_class=HTMLResponse)
 async def workspace_detail(request: Request, workspace_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -423,6 +458,6 @@ async def workspace_detail(request: Request, workspace_id: int, current_user: Us
                 audit_list = [{"user_id": a[0], "action": a[1], "entity": a[2], "at": str(a[3])} for a in audit]
             except Exception: audit_list = []
     if not ws: return RedirectResponse("/workspaces?error=Not+found", status_code=303)
-    request.session["current_workspace_id"] = workspace_id
     eff = _effective_plan_for_ws(db, ws)
-    return templates.TemplateResponse("workspaces.html", {"request": request, "current_user": current_user, "user": current_user, "workspaces": [{"id": ws.id, "name": ws.name, "plan": eff, "effective_plan": eff, "plan_code": eff, "credits": ws.credits, "sector": getattr(ws, "sector", None), "county": getattr(ws, "county", None), "members": members, "member_count": len(members), "owner_id": ws.owner_id}], "current_workspace_id": workspace_id, "detail_mode": True, "my_role": my_role, "audit": audit_list, "plan_code": eff, "effective_plan": eff})
+    resp = templates.TemplateResponse("workspaces.html", {"request": request, "current_user": current_user, "user": current_user, "workspaces": [{"id": ws.id, "name": ws.name, "plan": eff, "effective_plan": eff, "plan_code": eff, "credits": ws.credits, "sector": getattr(ws, "sector", None), "county": getattr(ws, "county", None), "members": members, "member_count": len(members), "owner_id": ws.owner_id}], "current_workspace_id": workspace_id, "detail_mode": True, "my_role": my_role, "audit": audit_list, "plan_code": eff, "effective_plan": eff})
+    return _set_current_workspace(request, resp, workspace_id)
