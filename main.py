@@ -352,6 +352,70 @@ def fix_workspace_fks():
     except Exception as e:
         print(f"WORKSPACE FK error: {e}")
 
+def fix_competitive_settings_tables():
+    # FIX: create_all() never adds columns to an EXISTING table.
+    # If competitive_settings was created by the old model (without
+    # default_market / monitoring_categories / dq_*), the new Settings
+    # page would 500 with `column "default_market" does not exist`.
+    # This migrates the existing table in place, same pattern as
+    # fix_auth_user_table / fix_reports_table above.
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("""CREATE TABLE IF NOT EXISTS competitive_settings (id SERIAL PRIMARY KEY, workspace_id VARCHAR DEFAULT 'default', auto_refresh_minutes INTEGER DEFAULT 60, default_county VARCHAR DEFAULT 'All', default_sector VARCHAR DEFAULT 'All', alerts_enabled BOOLEAN DEFAULT TRUE, email_alerts BOOLEAN DEFAULT FALSE, weekly_digest BOOLEAN DEFAULT TRUE, require_evidence BOOLEAN DEFAULT TRUE, require_source_url BOOLEAN DEFAULT TRUE, min_evidence_score INTEGER DEFAULT 1, theme VARCHAR DEFAULT 'light', currency VARCHAR DEFAULT 'KES', updated_at TIMESTAMP DEFAULT NOW())"""))
+            conn.commit()
+            conn.execute(text("""CREATE TABLE IF NOT EXISTS competitive_integrations (id SERIAL PRIMARY KEY, key VARCHAR UNIQUE, name VARCHAR, description VARCHAR, enabled BOOLEAN DEFAULT FALSE, connected BOOLEAN DEFAULT FALSE, last_sync_at TIMESTAMP, last_sync_status VARCHAR DEFAULT 'never', last_sync_count INTEGER DEFAULT 0, config JSON DEFAULT '{}'::json, updated_at TIMESTAMP DEFAULT NOW())"""))
+            conn.commit()
+            settings_cols = [
+                "ADD COLUMN IF NOT EXISTS workspace_id VARCHAR DEFAULT 'default'",
+                "ADD COLUMN IF NOT EXISTS auto_refresh_minutes INTEGER DEFAULT 60",
+                "ADD COLUMN IF NOT EXISTS default_county VARCHAR DEFAULT 'All'",
+                "ADD COLUMN IF NOT EXISTS default_sector VARCHAR DEFAULT 'All'",
+                "ADD COLUMN IF NOT EXISTS alerts_enabled BOOLEAN DEFAULT TRUE",
+                "ADD COLUMN IF NOT EXISTS email_alerts BOOLEAN DEFAULT FALSE",
+                "ADD COLUMN IF NOT EXISTS weekly_digest BOOLEAN DEFAULT TRUE",
+                "ADD COLUMN IF NOT EXISTS require_evidence BOOLEAN DEFAULT TRUE",
+                "ADD COLUMN IF NOT EXISTS require_source_url BOOLEAN DEFAULT TRUE",
+                "ADD COLUMN IF NOT EXISTS min_evidence_score INTEGER DEFAULT 1",
+                "ADD COLUMN IF NOT EXISTS theme VARCHAR DEFAULT 'light'",
+                "ADD COLUMN IF NOT EXISTS currency VARCHAR DEFAULT 'KES'",
+                "ADD COLUMN IF NOT EXISTS default_market VARCHAR DEFAULT 'Kenya'",
+                "ADD COLUMN IF NOT EXISTS default_currency VARCHAR DEFAULT 'KES'",
+                "ADD COLUMN IF NOT EXISTS default_period INTEGER DEFAULT 30",
+                "ADD COLUMN IF NOT EXISTS monitoring_categories JSON DEFAULT '[\"product\",\"pricing\",\"marketing\",\"expansion\",\"leadership\",\"partnership\",\"regulatory\",\"digital\"]'::json",
+                "ADD COLUMN IF NOT EXISTS dq_source BOOLEAN DEFAULT TRUE",
+                "ADD COLUMN IF NOT EXISTS dq_verification BOOLEAN DEFAULT TRUE",
+                "ADD COLUMN IF NOT EXISTS dq_dates BOOLEAN DEFAULT TRUE",
+                "ADD COLUMN IF NOT EXISTS dq_hide_unverified BOOLEAN DEFAULT FALSE",
+                "ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT NOW()",
+            ]
+            for col in settings_cols:
+                try:
+                    conn.execute(text(f"ALTER TABLE competitive_settings {col}"))
+                    conn.commit()
+                except Exception:
+                    conn.rollback()
+            integration_cols = [
+                "ADD COLUMN IF NOT EXISTS key VARCHAR",
+                "ADD COLUMN IF NOT EXISTS name VARCHAR",
+                "ADD COLUMN IF NOT EXISTS description VARCHAR",
+                "ADD COLUMN IF NOT EXISTS enabled BOOLEAN DEFAULT FALSE",
+                "ADD COLUMN IF NOT EXISTS connected BOOLEAN DEFAULT FALSE",
+                "ADD COLUMN IF NOT EXISTS last_sync_at TIMESTAMP",
+                "ADD COLUMN IF NOT EXISTS last_sync_status VARCHAR DEFAULT 'never'",
+                "ADD COLUMN IF NOT EXISTS last_sync_count INTEGER DEFAULT 0",
+                "ADD COLUMN IF NOT EXISTS config JSON DEFAULT '{}'::json",
+                "ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT NOW()",
+            ]
+            for col in integration_cols:
+                try:
+                    conn.execute(text(f"ALTER TABLE competitive_integrations {col}"))
+                    conn.commit()
+                except Exception:
+                    conn.rollback()
+        print("✓ COMPETITIVE SETTINGS MIGRATED")
+    except Exception as e:
+        print(f"COMPETITIVE SETTINGS error: {e}")
+
 def force_create_tables():
     tables = []
     tables.append("""CREATE TABLE IF NOT EXISTS company (id SERIAL PRIMARY KEY, name VARCHAR, sector VARCHAR, county VARCHAR, description TEXT, rating FLOAT DEFAULT 0, reviews INTEGER DEFAULT 0, lat FLOAT DEFAULT 0, lng FLOAT DEFAULT 0, created_at TIMESTAMP DEFAULT NOW())""")
@@ -384,6 +448,12 @@ def on_startup():
     except Exception as e:
         print(f"DB init error: {e}")
         traceback.print_exc()
+    try:
+        from app.modules.competitive_engine.database import init_db as competitive_init_db
+        competitive_init_db()
+        print("✓ COMPETITIVE DB INIT OK")
+    except Exception as e:
+        print(f"Competitive DB init error: {e}")
     try:
         fix_workspace_fks()
     except Exception as e:
@@ -428,6 +498,10 @@ def on_startup():
         fix_risk_tables()
     except Exception as e:
         print(f"Risk tables migrate error: {e}")
+    try:
+        fix_competitive_settings_tables()
+    except Exception as e:
+        print(f"Competitive settings migrate error: {e}")
     try:
         from app.modules.cron.jobs import scrape_kpin_prices
         from app.modules.cron.jobs import fetch_real_news
@@ -506,11 +580,12 @@ def _competitive_page(request: Request, template_name: str, current_user: Option
     try:
         return templates.TemplateResponse(template_name, {"request": request, "current_user": current_user})
     except Exception as e:
-        # FIX: if one Competitive template is missing (e.g. battlecards.html
-        # not created yet), fall back to dashboard instead of 500ing.
-        # Log it once so you know which file to create.
-        print(f"TemplateNotFound: {template_name} - falling back to competitive_dashboard.html - {e}")
-        return templates.TemplateResponse("competitive_engine/competitive_dashboard.html", {"request": request, "current_user": current_user, "missing_template": template_name})
+        # FIX: old fallback went to competitive_dashboard.html, which itself
+        # extends competitive_engine/base.html. If base.html was missing,
+        # the fallback 500ed too. Fall back to dashboard.html (root, known
+        # to exist) so /competitive never 500s.
+        print(f"TemplateNotFound: {template_name} - falling back to dashboard.html - {e}")
+        return templates.TemplateResponse("dashboard.html", {"request": request, "current_user": current_user, "missing_template": template_name})
 
 @app.get("/competitive", response_class=HTMLResponse)
 def competitive_home(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
@@ -528,7 +603,11 @@ def competitive_competitors(request: Request, current_user: Optional[AuthUser] =
 def competitive_profile(request: Request, competitor_id: int, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
     if current_user is None:
         return RedirectResponse(url="/login", status_code=302)
-    return templates.TemplateResponse("competitive_engine/competitor_profile.html", {"request": request, "current_user": current_user, "competitor_id": competitor_id})
+    try:
+        return templates.TemplateResponse("competitive_engine/competitor_profile.html", {"request": request, "current_user": current_user, "competitor_id": competitor_id})
+    except Exception as e:
+        print(f"TemplateNotFound: competitor_profile.html - falling back to dashboard.html - {e}")
+        return templates.TemplateResponse("dashboard.html", {"request": request, "current_user": current_user, "missing_template": "competitive_engine/competitor_profile.html"})
 
 @app.get("/competitive/discover", response_class=HTMLResponse)
 def competitive_discover(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
@@ -568,7 +647,6 @@ def competitive_threats(request: Request, current_user: Optional[AuthUser] = Dep
 
 @app.get("/competitive/battlecards", response_class=HTMLResponse)
 def competitive_battlecards(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
-    # battlecards.html is NOT in your listing yet - create it from the battlecards template, or this route 404s.
     return _competitive_page(request, "competitive_engine/battlecards.html", current_user)
 
 @app.get("/competitive/reports", response_class=HTMLResponse)
