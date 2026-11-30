@@ -1,0 +1,255 @@
+{% extends "competitive_engine/base.html" %}
+
+{% block title %}Intelligence Library | EvidLens{% endblock %}
+
+{% block content %}
+
+<div class="container-fluid">
+
+    <h2>Intelligence Library</h2>
+    <p class="text-muted">
+        Central repository for competitive evidence, documents, observations and intelligence sources.
+    </p>
+
+    <div class="card shadow-sm border-0 mb-4">
+        <div class="card-body">
+
+            <div class="row g-3">
+
+                <div class="col-md-5">
+                    <input type="search" class="form-control"
+                           id="librarySearch"
+                           placeholder="Search intelligence records...">
+                </div>
+
+                <div class="col-md-3">
+                    <select class="form-select" id="sourceType">
+                        <option value="">All Source Types</option>
+                        <option value="primary">Primary Research</option>
+                        <option value="company">Company Publication</option>
+                        <option value="government">Government Publication</option>
+                        <option value="industry">Industry Report</option>
+                        <option value="media">Media</option>
+                        <option value="review">Online Review</option>
+                        <option value="observation">Observation</option>
+                        <option value="pricing">Pricing Record</option>
+                        <option value="analysis">Strategic Analysis</option>
+                    </select>
+                </div>
+
+                <div class="col-md-2">
+                    <select class="form-select" id="verification">
+                        <option value="">All Verification</option>
+                        <option value="verified">Has Evidence Link</option>
+                        <option value="unverified">No Evidence Link</option>
+                    </select>
+                </div>
+
+                <div class="col-md-2">
+                    <button class="btn btn-primary w-100"
+                            onclick="searchLibrary()">Search</button>
+                </div>
+
+            </div>
+
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-header bg-white">
+            <h5>Evidence Register (<span id="libraryCount">0</span>)</h5>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead>
+                    <tr>
+                        <th>Source</th>
+                        <th>Source Type</th>
+                        <th>Competitor</th>
+                        <th>Publication Date</th>
+                        <th>Verification</th>
+                        <th>Reference</th>
+                    </tr>
+                </thead>
+
+                <tbody id="libraryTable">
+                    <tr>
+                        <td colspan="6" class="text-center">
+                            Loading intelligence sources...
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="alert alert-info mt-4">
+        EvidLens should preserve the original source, retrieval date,
+        publication date, verification status and relevant evidence excerpt
+        for every material intelligence claim. <strong>Verification here means: has a traceable evidence link / reference.</strong> A record without evidence is shown as unverified — it is not treated as verified because it was saved.
+    </div>
+
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let allEvidence = [];
+let competitorNames = {};
+
+async function loadCompetitors() {
+    try {
+        const res = await fetch("/api/competitive/competitors?limit=200");
+        if (!res.ok) return;
+        const data = await res.json();
+        (Array.isArray(data) ? data : data.items || []).forEach(function (c) {
+            competitorNames[c.id] = c.name;
+        });
+    } catch (e) { console.error(e); }
+}
+
+function toEvidence(item, kind, sourceTypeLabel) {
+    const evidence = item.source_url || item.evidence_url || item.source || item.evidence || "";
+    return {
+        title: item.title || item.name || item.product_name || "—",
+        source_type: sourceTypeLabel || item.source_type || kind,
+        competitor: item.competitor_name || competitorNames[item.competitor_id] || ("#" + (item.competitor_id || "—")),
+        date: item.created_at || item.detected_at || item.observed_at || item.publication_date || null,
+        evidence: evidence,
+        verified: !!(evidence && String(evidence).trim()),
+        raw: item,
+    };
+}
+
+async function loadLibrary() {
+    try {
+        await loadCompetitors();
+
+        // ONLY REAL THINGS: merge every evidence-bearing collection.
+        // No separate "library" table is invented - the library IS the evidence in these records.
+        const [oRes, prRes, pRes, tRes, aRes] = await Promise.all([
+            fetch("/api/competitive/observations?limit=500"),
+            fetch("/api/competitive/pricing?limit=500"),
+            fetch("/api/competitive/products?limit=500"),
+            fetch("/api/competitive/threats-opportunities?limit=500"),
+            fetch("/api/competitive/analyses?limit=500")
+        ]);
+
+        const norm = async function (res) {
+            if (!res.ok) return [];
+            const d = await res.json();
+            return Array.isArray(d) ? d : d.items || [];
+        };
+
+        const observations = await norm(oRes);
+        const pricing = await norm(prRes);
+        const products = await norm(pRes);
+        const threats = await norm(tRes);
+        const analyses = await norm(aRes);
+
+        allEvidence = []
+            .concat(observations.map(function (x) { return toEvidence(x, "observation", x.source_type || "Observation"); }))
+            .concat(pricing.map(function (x) { return toEvidence(x, "pricing", "Pricing Record"); }))
+            .concat(products.map(function (x) { return toEvidence(x, "product", "Product Record"); }))
+            .concat(threats.map(function (x) { return toEvidence(x, "threat", "Threat / Opportunity"); }))
+            .concat(analyses.map(function (x) { return toEvidence(x, "analysis", "Strategic Analysis"); }));
+
+        // Newest first
+        allEvidence.sort(function (a, b) {
+            return new Date(b.date || 0) - new Date(a.date || 0);
+        });
+
+        searchLibrary();
+
+    } catch (e) {
+        console.error(e);
+        document.getElementById("libraryTable").innerHTML =
+            '<tr><td colspan="6" class="text-center">Unable to load evidence register.</td></tr>';
+    }
+}
+
+function searchLibrary() {
+    const query = (document.getElementById("librarySearch").value || "").toLowerCase().trim();
+    const type = document.getElementById("sourceType").value.toLowerCase();
+    const verification = document.getElementById("verification").value;
+
+    const filtered = allEvidence.filter(function (item) {
+        if (query) {
+            const hay = [item.title, item.competitor, item.source_type, item.evidence].join(" ").toLowerCase();
+            if (!hay.includes(query)) return false;
+        }
+        if (type) {
+            const st = (item.source_type || "").toLowerCase();
+            // Map filter labels to record types loosely - e.g. "primary" matches source_type=primary
+            if (type === "primary" && st !== "primary") return false;
+            if (type === "company" && !st.includes("company")) return false;
+            if (type === "government" && !st.includes("government")) return false;
+            if (type === "industry" && !st.includes("industry")) return false;
+            if (type === "media" && !st.includes("media")) return false;
+            if (type === "review" && !st.includes("review")) return false;
+            if (type === "observation" && !st.includes("observation")) return false;
+            if (type === "pricing" && !st.includes("pricing")) return false;
+            if (type === "analysis" && !st.includes("analysis")) return false;
+        }
+        if (verification === "verified" && !item.verified) return false;
+        if (verification === "unverified" && item.verified) return false;
+        return true;
+    });
+
+    document.getElementById("libraryCount").textContent = filtered.length;
+
+    const tbody = document.getElementById("libraryTable");
+    tbody.innerHTML = "";
+
+    if (!filtered.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center">No intelligence records match this search.</td></tr>';
+        return;
+    }
+
+    filtered.forEach(function (item) {
+        const row = document.createElement("tr");
+
+        const source = document.createElement("td");
+        source.textContent = item.title;
+        if (item.raw.description || item.raw.content) {
+            source.title = item.raw.description || item.raw.content;
+        }
+
+        const st = document.createElement("td");
+        st.textContent = item.source_type;
+
+        const comp = document.createElement("td");
+        comp.textContent = item.competitor;
+
+        const date = document.createElement("td");
+        date.textContent = item.date ? new Date(item.date).toLocaleDateString() : "Not recorded";
+
+        const ver = document.createElement("td");
+        ver.innerHTML = item.verified
+            ? '<span class="badge bg-success">Has Evidence</span>'
+            : '<span class="badge bg-warning text-dark">No Evidence</span>';
+
+        const ref = document.createElement("td");
+        if (item.evidence && String(item.evidence).startsWith("http")) {
+            const a = document.createElement("a");
+            a.href = item.evidence; a.target = "_blank"; a.rel = "noopener"; a.textContent = "View evidence";
+            ref.appendChild(a);
+        } else {
+            ref.textContent = item.evidence || "No reference recorded";
+        }
+
+        [source, st, comp, date, ver, ref].forEach(function (c) { row.appendChild(c); });
+        tbody.appendChild(row);
+    });
+}
+
+// Live search as you type, plus the Search button
+document.getElementById("librarySearch").addEventListener("input", searchLibrary);
+document.getElementById("sourceType").addEventListener("change", searchLibrary);
+document.getElementById("verification").addEventListener("change", searchLibrary);
+
+loadLibrary();
+</script>
+{% endblock %}
