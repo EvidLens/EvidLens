@@ -127,39 +127,98 @@
 {% block scripts %}
 <script>
 let activityChart = null;
+let competitorNames = {};
 
 function setText(id, value) {
     const el = document.getElementById(id);
     if (el) el.textContent = value ?? 0;
 }
 
+function normList(data) {
+    return Array.isArray(data) ? data : (data.items || []);
+}
+
+async function loadCompetitorsMap() {
+    try {
+        const res = await fetch("/api/competitive/competitors?limit=500");
+        if (!res.ok) return [];
+        const list = normList(await res.json());
+        list.forEach(function (c) { competitorNames[c.id] = c.name; });
+        return list;
+    } catch (e) { console.error(e); return []; }
+}
+
+function competitorName(item) {
+    return item.competitor_name || competitorNames[item.competitor_id] || ("#" + (item.competitor_id || "—"));
+}
+
+function renderDashboard(data) {
+    setText("competitors_tracked", data.competitors_tracked);
+    setText("competitors_with_evidence", data.competitors_with_evidence);
+    setText("threats_open", data.threats_open);
+    setText("opportunities_open", data.opportunities_open);
+    setText("developments_last_30_days", data.developments_last_30_days);
+    setText("pricing_observations", data.pricing_observations);
+    setText("new_alerts", data.new_alerts);
+
+    if (data.note) {
+        const noteEl = document.getElementById("dashboard-note");
+        if (noteEl) noteEl.textContent = data.note;
+    }
+
+    drawActivityChart(data);
+}
+
 async function loadDashboard() {
     try {
         const response = await fetch("/api/competitive/dashboard");
         if (!response.ok) throw new Error("Dashboard request failed");
-
         const data = await response.json();
-
-        // FIX: use the keys service.dashboard() actually returns.
-        // Old template used total_competitors / open_threats / total_observations
-        // which do not exist, so every card fell through to 0 / —.
-        setText("competitors_tracked", data.competitors_tracked);
-        setText("competitors_with_evidence", data.competitors_with_evidence);
-        setText("threats_open", data.threats_open);
-        setText("opportunities_open", data.opportunities_open);
-        setText("developments_last_30_days", data.developments_last_30_days);
-        setText("pricing_observations", data.pricing_observations);
-        setText("new_alerts", data.new_alerts);
-
-        if (data.note) {
-            const noteEl = document.getElementById("dashboard-note");
-            if (noteEl) noteEl.textContent = data.note;
-        }
-
-        drawActivityChart(data);
-
+        renderDashboard(data);
+        return;
     } catch (error) {
-        console.error("Dashboard error:", error);
+        console.warn("Dashboard endpoint failed, falling back to individual endpoints:", error);
+    }
+
+    // FALLBACK: compute the same 7 numbers from the individual endpoints.
+    // Dashboard must not stay blank just because /dashboard is down.
+    try {
+        const [cRes, oRes, prRes, tRes] = await Promise.all([
+            fetch("/api/competitive/competitors?limit=500"),
+            fetch("/api/competitive/observations?limit=500"),
+            fetch("/api/competitive/pricing?limit=500"),
+            fetch("/api/competitive/threats-opportunities?limit=500")
+        ]);
+        const competitors = cRes.ok ? normList(await cRes.json()) : [];
+        const observations = oRes.ok ? normList(await oRes.json()) : [];
+        const pricing = prRes.ok ? normList(await prRes.json()) : [];
+        const threats = tRes.ok ? normList(await tRes.json()) : [];
+
+        const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+        const in30d = function (x) {
+            const raw = x.created_at || x.detected_at || x.observed_at;
+            return raw && new Date(raw) >= cutoff;
+        };
+        const hasEvidence = function (x) {
+            return !!(x.source_url || x.evidence_url || x.source || x.evidence);
+        };
+
+        const withEvidenceIds = new Set();
+        observations.forEach(function (o) { if (hasEvidence(o)) withEvidenceIds.add(o.competitor_id); });
+        pricing.forEach(function (p) { if (hasEvidence(p)) withEvidenceIds.add(p.competitor_id); });
+
+        renderDashboard({
+            competitors_tracked: competitors.length,
+            competitors_with_evidence: withEvidenceIds.size,
+            threats_open: threats.filter(function (t) { return t.item_type === "threat" && t.status !== "closed"; }).length,
+            opportunities_open: threats.filter(function (t) { return t.item_type === "opportunity" && t.status !== "closed"; }).length,
+            developments_last_30_days: observations.filter(in30d).length,
+            pricing_observations: pricing.length,
+            new_alerts: threats.filter(function (t) { return t.status !== "closed" && in30d(t); }).length,
+            note: "Counts reflect records stored in EvidLens. They are not estimates of the external market. (Dashboard endpoint unavailable — computed from individual records.)"
+        });
+    } catch (e) {
+        console.error("Dashboard fallback failed:", e);
     }
 }
 
@@ -198,9 +257,10 @@ async function loadRecentObservations() {
     const tbody = document.getElementById("recent-observations");
     if (!tbody) return;
     try {
+        await loadCompetitorsMap();
         const response = await fetch("/api/competitive/observations?limit=10");
         if (!response.ok) throw new Error("Observations request failed");
-        const rows = await response.json();
+        const rows = normList(await response.json());
 
         if (!rows || rows.length === 0) {
             tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted">No intelligence recorded yet. Add an observation to a competitor to see it here.</td></tr>';
@@ -208,13 +268,21 @@ async function loadRecentObservations() {
         }
 
         tbody.innerHTML = rows.map(function (o) {
-            const date = o.detected_at ? new Date(o.detected_at).toLocaleDateString() : "—";
+            const date = (o.detected_at || o.created_at) ? new Date(o.detected_at || o.created_at).toLocaleDateString() : "—";
+            // FIX: competitor NAME + evidence link, not competitor_id / source_id.
+            const ev = o.source_url || o.evidence_url || o.source;
+            const sourceHtml = ev && String(ev).startsWith("http")
+                ? '<a href="' + ev + '" target="_blank" rel="noopener">View evidence</a>'
+                : (ev || "No evidence recorded");
+            const comp = competitorName(o);
+            const title = (o.title || "").replace(/</g, "&lt;");
+            const cat = (o.category || "—").replace(/</g, "&lt;");
             return '<tr>'
-                + '<td>' + (o.competitor_id ?? "—") + '</td>'
-                + '<td>' + (o.title ?? "") + '</td>'
-                + '<td>' + (o.category ?? "—") + '</td>'
+                + '<td>' + comp + '</td>'
+                + '<td>' + title + '</td>'
+                + '<td>' + cat + '</td>'
                 + '<td>' + date + '</td>'
-                + '<td>' + (o.source_id ?? "—") + '</td>'
+                + '<td>' + sourceHtml + '</td>'
                 + '</tr>';
         }).join("");
     } catch (error) {
