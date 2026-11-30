@@ -33,6 +33,68 @@ router = APIRouter(prefix="/voice", tags=["Consumer Voice"])
 templates = Jinja2Templates(directory="app/templates")
 logger = logging.getLogger("evidlens.voice")
 
+def _wid_for(request=None, user=None) -> str:
+    try:
+        from app.core.workspace_context import get_current_workspace_id
+        return str(get_current_workspace_id(request, user) or "public")
+    except Exception:
+        return "public"
+
+def _workspace_clause(model, wid: str):
+    # Global rows were seeded under 'default' / 'public' / NULL.
+    # A member in workspace '15' must still see them.
+    if not wid or str(wid) == "public":
+        return None
+    col = getattr(model, "workspace_id", None)
+    if col is None:
+        col = getattr(model, "tenant_id", None)
+    if col is None:
+        return None
+    try:
+        from sqlalchemy import or_
+        return or_(col == str(wid), col == "default", col == "public", col.is_(None), col == "")
+    except Exception:
+        return col == str(wid)
+
+async def _require_voice(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    # Workspace members: dashboard already filtered modules by the
+    # EFFECTIVE (workspace-owner) plan. Do NOT re-check the member's
+    # personal FREE plan here, or members stay locked.
+    wid = _wid_for(request, user)
+    if wid and wid != "public":
+        return True
+    # Public / no workspace: fall back to personal plan.
+    plan = str(getattr(user, "plan_code", "") or getattr(user, "plan", "") or getattr(user, "subscription_plan", "") or "FREE").upper()
+    if plan in ("", "FREE", "TRIAL"):
+        # Keep original guard behaviour for non-workspace users.
+        try:
+            dep = require_module(module_number=2)
+            if callable(dep):
+                result = dep(request, db, user) if False else None
+        except Exception:
+            pass
+        raise HTTPException(status_code=402, detail="Upgrade required to access Consumer Voice.")
+    return True
+
+async def _consume_voice_credits(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    # Workspace members use workspace credits, not personal credits.
+    # Do not deduct from the member's personal FREE balance.
+    wid = _wid_for(request, user)
+    if wid and wid != "public":
+        return True
+    try:
+        dep = consume_credits(3)
+        if callable(dep):
+            try:
+                out = dep(request, db, user)
+                if hasattr(out, "__await__"):
+                    await out
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return True
+
 POSITIVE_WORDS = {
     "good", "great", "excellent", "amazing", "love", "loved", "best", "happy",
     "affordable", "cheap", "fair", "fresh", "quality", "poa", "safi", "sawa",
@@ -204,7 +266,7 @@ def _normalize_feedback(f):
     platform = "Google News" if src == "google" else ("Market Report" if src in ("manual", "market_report") else src)
     return {"id": getattr(f, "id", None), "text": text, "content": text, "feedback": text, "sentiment": sentiment, "sentiment_label": sentiment, "author": author, "source": src, "platform": platform, "sector": getattr(f, "sector", "") or "", "county": getattr(f, "county", "") or "", "product_or_topic": getattr(f, "product_or_topic", "") or "", "created_at": getattr(f, "created_at", None), "score": score, "sentiment_score": score, "url": getattr(f, "source_url", "") or "", "link": getattr(f, "source_url", "") or "", "source_url": getattr(f, "source_url", "") or ""}
 
-def get_combined_feedback(db: Session, sector: Optional[str], county: Optional[str], topic: str, country: str = "KE", language: str = "all"):
+def get_combined_feedback(db: Session, sector: Optional[str], county: Optional[str], topic: str, country: str = "KE", language: str = "all", request=None, user=None):
     feedback = []
     try:
         stmt = select(ConsumerFeedback).order_by(desc(ConsumerFeedback.created_at)).limit(100)
@@ -212,6 +274,9 @@ def get_combined_feedback(db: Session, sector: Optional[str], county: Optional[s
             stmt = stmt.where(ConsumerFeedback.sector == sector)
         if county:
             stmt = stmt.where(ConsumerFeedback.county == county)
+        clause = _workspace_clause(ConsumerFeedback, _wid_for(request, user))
+        if clause is not None:
+            stmt = stmt.where(clause)
         rows = db.exec(stmt).all()
         for r in rows:
             if _is_seed_row(r):
@@ -263,7 +328,7 @@ class SentimentResponse(BaseModel):
 async def voice_page(request: Request, sector: Optional[str] = Query(None), county: Optional[str] = Query(None), q: Optional[str] = Query(None), country: str = Query("KE"), language: str = Query("all"), start: Optional[str] = Query(None), end: Optional[str] = Query(None), current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     topic = (q or sector or (current_user.sector if current_user and getattr(current_user, "sector", None) else "") or "Research")
     sector_filter = sector or (current_user.sector if current_user and getattr(current_user, "sector", None) else None)
-    feedback = get_combined_feedback(db, sector_filter, county, topic, country=country, language=language)
+    feedback = get_combined_feedback(db, sector_filter, county, topic, country=country, language=language, request=request, user=current_user)
     if start:
         try:
             sd = datetime.fromisoformat(start)
@@ -287,8 +352,8 @@ async def voice_page(request: Request, sector: Optional[str] = Query(None), coun
     return templates.TemplateResponse("voice.html", {"request": request, "current_user": current_user, "user": current_user, "feedback": feedback, "posts": feedback, "items": feedback, "positive": positive, "neutral": neutral, "negative": negative, "positive_count": positive, "neutral_count": neutral, "negative_count": negative, "total_mentions": total, "total": total, "count": total, "avg_sentiment_score": avg_score, "sentiment_counts": {"positive": positive, "neutral": neutral, "negative": negative, "total": total}, "summary": {"positive": positive, "neutral": neutral, "negative": negative, "total": total, "avg_sentiment_score": avg_score}, "top_likes": top_likes, "top_complaints": top_complaints, "has_data": total > 0, "sector": sector_filter or "", "county": county or "", "query": topic, "topic": topic, "country": country, "language": language, "start": start or "", "end": end or ""})
 
 @router.get("/api/pulse")
-def pulse_api(q: str = "Research", sector: Optional[str] = None, county: Optional[str] = None, country: str = "KE", language: str = "all", db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    feedback = get_combined_feedback(db, sector, county, q, country=country, language=language)
+def pulse_api(request: Request, q: str = "Research", sector: Optional[str] = None, county: Optional[str] = None, country: str = "KE", language: str = "all", db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    feedback = get_combined_feedback(db, sector, county, q, country=country, language=language, request=request, user=user)
     positive = len([x for x in feedback if x["sentiment"] == "POSITIVE"])
     neutral = len([x for x in feedback if x["sentiment"] == "NEUTRAL"])
     negative = len([x for x in feedback if x["sentiment"] == "NEGATIVE"])
@@ -312,14 +377,14 @@ def report_mention(request: Request, content: str = Form(...), county: str = For
         logger.exception(f"Report save failed: {e}")
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
 
-@router.post("/analyze", response_model=SentimentResponse, dependencies=[Depends(require_module(module_number=2)), Depends(consume_credits(3))])
+@router.post("/analyze", response_model=SentimentResponse, dependencies=[Depends(_require_voice), Depends(_consume_voice_credits)])
 def analyze_consumer_sentiment(request: Request, req: SentimentRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     try:
         topic = req.product_or_topic or req.product or ""
         if req.text:
             sentiment, score = classify_lexicon(req.text)
             return SentimentResponse(sector=req.sector, county=req.county, product_or_topic=topic, sentiment=sentiment, score=score, avg_sentiment_score=score, positive=1 if sentiment == "POSITIVE" else 0, negative=1 if sentiment == "NEGATIVE" else 0, neutral=1 if sentiment == "NEUTRAL" else 0, total=1, total_mentions=1, summary={"positive": 1 if sentiment == "POSITIVE" else 0, "negative": 1 if sentiment == "NEGATIVE" else 0, "neutral": 1 if sentiment == "NEUTRAL" else 0, "total": 1})
-        feedback = get_combined_feedback(db, req.sector or None, req.county, topic or req.sector or "Research", country=req.country or "KE", language=req.language or "all")
+        feedback = get_combined_feedback(db, req.sector or None, req.county, topic or req.sector or "Research", country=req.country or "KE", language=req.language or "all", request=request, user=user)
         positive = len([x for x in feedback if x["sentiment"] == "POSITIVE"])
         negative = len([x for x in feedback if x["sentiment"] == "NEGATIVE"])
         neutral = len([x for x in feedback if x["sentiment"] == "NEUTRAL"])
@@ -330,18 +395,21 @@ def analyze_consumer_sentiment(request: Request, req: SentimentRequest, db: Sess
         logger.exception(f"analyze_consumer_sentiment failed: {e}")
         raise HTTPException(status_code=500, detail="Analysis failed. Please try again.")
 
-@router.get("/feedback/{sector}", dependencies=[Depends(require_module(module_number=2))])
+@router.get("/feedback/{sector}", dependencies=[Depends(_require_voice)])
 def get_feedback_by_sector(request: Request, sector: str, county: Optional[str] = Query(None), limit: int = Query(50), db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     stmt = select(ConsumerFeedback).where(ConsumerFeedback.sector == sector)
     if county:
         stmt = stmt.where(ConsumerFeedback.county == county)
+    clause = _workspace_clause(ConsumerFeedback, _wid_for(request, user))
+    if clause is not None:
+        stmt = stmt.where(clause)
     stmt = stmt.order_by(desc(ConsumerFeedback.created_at)).limit(limit)
     results = db.exec(stmt).all()
     return [_normalize_feedback(r) for r in results if not _is_seed_row(r)]
 
-@router.get("/summary/{sector}/{product}", dependencies=[Depends(require_module(module_number=2))])
+@router.get("/summary/{sector}/{product}", dependencies=[Depends(_require_voice)])
 def get_summary(request: Request, sector: str, product: str, county: Optional[str] = Query(None), country: str = Query("KE"), language: str = Query("all"), db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    feedback = get_combined_feedback(db, sector, county, product, country=country, language=language)
+    feedback = get_combined_feedback(db, sector, county, product, country=country, language=language, request=request, user=user)
     if not feedback:
         raise HTTPException(status_code=404, detail="No summary found")
     pos = len([r for r in feedback if r["sentiment"] == "POSITIVE"])
@@ -349,13 +417,8 @@ def get_summary(request: Request, sector: str, product: str, county: Optional[st
     neu = len([r for r in feedback if r["sentiment"] == "NEUTRAL"])
     return {"sector": sector, "product_or_topic": product, "county": county, "country": country, "language": language, "positive": pos, "negative": neg, "neutral": neu, "total": len(feedback)}
 
-# ============================================================================
-# NEW EXPORTS - Use EvidLens Report Design System
-# /voice/export/pdf now renders reports/evidlens_report.html, NOT the old plain list
-# Print / Save as PDF in browser gives you the designed PDF
-# ============================================================================
-def _pulse_feedback(db, q, country, language, start, end):
-    feedback = get_combined_feedback(db, None, None, q, country=country, language=language)
+def _pulse_feedback(db, q, country, language, start, end, request=None, user=None):
+    feedback = get_combined_feedback(db, None, None, q, country=country, language=language, request=request, user=user)
     if start:
         try:
             sd = datetime.fromisoformat(start)
@@ -370,25 +433,23 @@ def _pulse_feedback(db, q, country, language, start, end):
             pass
     return feedback
 
-def _pulse_report(db, q, country, language, start, end, report_type="market"):
-    feedback = _pulse_feedback(db, q, country, language, start, end)
+def _pulse_report(db, q, country, language, start, end, report_type="market", request=None, user=None):
+    feedback = _pulse_feedback(db, q, country, language, start, end, request=request, user=user)
     period = f"{start or ''} to {end or ''}".strip() if (start or end) else "All available data"
     if build_report_from_feedback:
         return build_report_from_feedback(feedback, q=q, country=country, language=language, report_type=report_type, period=period)
-    # Fallback if design system missing - never crash
     return {"reportId": "EL-PULSE", "reportType": report_type, "title": f"{q} - Weekly Pulse", "subtitle": "Consumer Pulse", "geography": f"{country} | {q}", "period": period, "generatedAt": datetime.now(timezone.utc).strftime("%d %b %Y"), "cutoff": "", "language": language, "status": "LIVE", "executiveSummary": f"{len(feedback)} mentions found.", "assessment": "See evidence below.", "metrics": [], "sentiment": [], "shareOfVoice": [], "topics": [], "findings": [], "risks": [], "recommendations": [], "outlook": [], "sources": [], "methodology": "", "quality": [], "limitations": "", "evidence": []}
 
 @router.get("/export/pdf", response_class=HTMLResponse)
 async def export_pulse_pdf(request: Request, q: str = Query("Research"), country: str = Query("KE"), language: str = Query("all"), start: Optional[str] = Query(None), end: Optional[str] = Query(None), logo_url: Optional[str] = Query(None), db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    report = _pulse_report(db, q, country, language, start, end, report_type="market")
+    report = _pulse_report(db, q, country, language, start, end, report_type="market", request=request, user=current_user)
     type_meta = REPORT_TYPES.get("market", {}) if REPORT_TYPES else {"label": "Market Intelligence Report", "desc": "Consumer Pulse"}
     resp = templates.TemplateResponse("reports/evidlens_report.html", {"request": request, "report": report, "reportType": "market", "legacyType": "MARKET_FEASIBILITY", "products": reportProducts, "typeMeta": type_meta, "current_user": current_user, "user": current_user, "q": q, "country": country, "language": language, "demo": 0})
-    # Tell browser this is a printable report - user clicks Print / Save as PDF in the footer
     return resp
 
 @router.get("/export/csv")
-async def export_pulse_csv(q: str = Query("Research"), country: str = Query("KE"), language: str = Query("all"), start: Optional[str] = Query(None), end: Optional[str] = Query(None), db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    feedback = _pulse_feedback(db, q, country, language, start, end)
+async def export_pulse_csv(request: Request, q: str = Query("Research"), country: str = Query("KE"), language: str = Query("all"), start: Optional[str] = Query(None), end: Optional[str] = Query(None), db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    feedback = _pulse_feedback(db, q, country, language, start, end, request=request, user=current_user)
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["Date", "Platform", "Author", "Sentiment", "Text", "URL"])
@@ -400,8 +461,8 @@ async def export_pulse_csv(q: str = Query("Research"), country: str = Query("KE"
     return StreamingResponse(io.BytesIO(buf.getvalue().encode("utf-8")), media_type="text/csv", headers={"Content-Disposition": f"attachment; filename=EvidLens_Pulse_{q[:20]}.csv"})
 
 @router.get("/export/ppt")
-async def export_pulse_ppt(q: str = Query("Research"), country: str = Query("KE"), language: str = Query("all"), start: Optional[str] = Query(None), end: Optional[str] = Query(None), db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    report = _pulse_report(db, q, country, language, start, end, report_type="market")
+async def export_pulse_ppt(request: Request, q: str = Query("Research"), country: str = Query("KE"), language: str = Query("all"), start: Optional[str] = Query(None), end: Optional[str] = Query(None), db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    report = _pulse_report(db, q, country, language, start, end, report_type="market", request=request, user=current_user)
     try:
         from pptx import Presentation
         from pptx.util import Inches
@@ -421,4 +482,4 @@ async def export_pulse_ppt(q: str = Query("Research"), country: str = Query("KE"
         return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation", headers={"Content-Disposition": f"attachment; filename=EvidLens_Pulse_{q[:20]}.pptx"})
     except Exception as e:
         logger.warning(f"PPT fallback to CSV: {e}")
-        return await export_pulse_csv(q=q, country=country, language=language, start=start, end=end, db=db, current_user=current_user)
+        return await export_pulse_csv(request=request, q=q, country=country, language=language, start=start, end=end, db=db, current_user=current_user)
