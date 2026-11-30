@@ -68,6 +68,7 @@ from app.modules.consumer_voice.scheduled_reports import send_weekly_pulse
 from app.modules.risk_sentinel.router import router as risk_router
 from app.modules.risk_sentinel.models import Risk, RiskAudit  # noqa: F401
 from app.modules.competitive_engine.settings_router import router as competitive_settings_router
+from app.core.plans import is_admin, get_plan as get_plan_for_user
 UTC = timezone.utc
 scheduler = AsyncIOScheduler(timezone=getattr(settings, "SCHEDULER_TIMEZONE", "Africa/Nairobi"))
 APP_VERSION = "2.6.4"
@@ -251,12 +252,10 @@ def fix_audit_table():
         with engine.connect() as conn:
             conn.execute(text("""CREATE TABLE IF NOT EXISTS audit_logs (id SERIAL PRIMARY KEY, workspace_id VARCHAR(50), user_id INTEGER, action VARCHAR(100), report_id INTEGER, entity_type VARCHAR(100), entity_id VARCHAR(100), old_value VARCHAR(1000), new_value VARCHAR(1000), ip VARCHAR(50), user_agent TEXT, created_at TIMESTAMP DEFAULT NOW())"""))
             conn.commit()
-            # If audit_logs already existed from old version, add missing cols
             for col in ["ADD COLUMN IF NOT EXISTS workspace_id VARCHAR(50)", "ADD COLUMN IF NOT EXISTS entity_type VARCHAR(100)", "ADD COLUMN IF NOT EXISTS entity_id VARCHAR(100)", "ADD COLUMN IF NOT EXISTS old_value VARCHAR(1000)", "ADD COLUMN IF NOT EXISTS new_value VARCHAR(1000)", "ADD COLUMN IF NOT EXISTS report_id INTEGER", "ADD COLUMN IF NOT EXISTS ip VARCHAR(50)", "ADD COLUMN IF NOT EXISTS user_agent TEXT"]:
                 try:
                     conn.execute(text(f"ALTER TABLE audit_logs {col}")); conn.commit()
                 except Exception: conn.rollback()
-            # Business OS has its own table — never reuse audit_logs
             conn.execute(text("""CREATE TABLE IF NOT EXISTS business_audit_logs (id SERIAL PRIMARY KEY, business_id INTEGER, user_id INTEGER, action VARCHAR(255), entity VARCHAR(255), entity_id INTEGER, timestamp TIMESTAMP DEFAULT NOW(), details TEXT)"""))
             conn.commit()
         print("✓ AUDIT_LOGS READY")
@@ -443,7 +442,6 @@ def fix_competitive_settings_tables():
 def fix_workspace_tables():
     try:
         with engine.connect() as conn:
-            # Workspace identity columns — MUST match app/core/models.py Workspace
             for col in [
                 "ADD COLUMN IF NOT EXISTS logo_url VARCHAR(500)",
                 "ADD COLUMN IF NOT EXISTS sector VARCHAR(100)",
@@ -457,19 +455,16 @@ def fix_workspace_tables():
                 try:
                     conn.execute(text(f"ALTER TABLE workspaces {col}")); conn.commit()
                 except Exception: conn.rollback()
-            # Workspace members — ensure full_name / email
             for col in ["ADD COLUMN IF NOT EXISTS full_name VARCHAR(150)", "ADD COLUMN IF NOT EXISTS email VARCHAR(255)", "ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT NOW()"]:
                 try:
                     conn.execute(text(f"ALTER TABLE workspace_members {col}")); conn.commit()
                 except Exception: conn.rollback()
-            # Invites table
             conn.execute(text("CREATE TABLE IF NOT EXISTS workspace_invites (id SERIAL PRIMARY KEY, workspace_id INTEGER REFERENCES workspaces(id) ON DELETE CASCADE, email VARCHAR(255), role VARCHAR(20) DEFAULT 'member', token VARCHAR(255) UNIQUE, invited_by INTEGER, expires_at TIMESTAMP, accepted_at TIMESTAMP, created_at TIMESTAMP DEFAULT NOW())"))
             conn.commit()
             for col in ["ADD COLUMN IF NOT EXISTS token VARCHAR(255)", "ADD COLUMN IF NOT EXISTS invited_by INTEGER", "ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP", "ADD COLUMN IF NOT EXISTS accepted_at TIMESTAMP", "ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT NOW()"]:
                 try:
                     conn.execute(text(f"ALTER TABLE workspace_invites {col}")); conn.commit()
                 except Exception: conn.rollback()
-            # Audit: workspace-scoped columns
             for col in [
                 "ADD COLUMN IF NOT EXISTS workspace_id VARCHAR(50)",
                 "ADD COLUMN IF NOT EXISTS entity_type VARCHAR(100)",
@@ -480,10 +475,8 @@ def fix_workspace_tables():
                 try:
                     conn.execute(text(f"ALTER TABLE audit_logs {col}")); conn.commit()
                 except Exception: conn.rollback()
-            # Business OS audit — own table
             conn.execute(text("CREATE TABLE IF NOT EXISTS business_audit_logs (id SERIAL PRIMARY KEY, business_id INTEGER, user_id INTEGER, action VARCHAR(255), entity VARCHAR(255), entity_id INTEGER, timestamp TIMESTAMP DEFAULT NOW(), details TEXT)"))
             conn.commit()
-            # Isolation: workspace_id on every data table
             for tbl in ["competitors", "price_data", "market_metrics", "risks", "social_mentions", "news_articles", "knowledge_chunks", "export_opportunities", "competitive_settings", "competitive_integrations"]:
                 try:
                     conn.execute(text(f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS workspace_id VARCHAR(50) DEFAULT 'default'")); conn.commit()
@@ -494,13 +487,28 @@ def fix_workspace_tables():
 
 def reset_workspace_credits():
     try:
-        from app.core.plans import get_plan
+        # ADMIN BYPASS — never reset admin workspaces to Free credits.
+        # Admin workspaces are owned by ADMIN_EMAIL, keep 999999 + ENTERPRISE.
         with engine.connect() as conn:
-            rows = conn.execute(text("SELECT id, plan FROM workspaces")).fetchall()
-            for wid, plan_name in rows:
+            # First: ensure any workspace owned by admin stays ENTERPRISE / 999999
+            try:
+                admin_email = os.getenv("ADMIN_EMAIL", "kijjoo98@gmail.com")
+                conn.execute(text("UPDATE workspaces SET plan='ENTERPRISE', credits=999999 WHERE owner_id IN (SELECT id FROM auth_user WHERE lower(email)=lower(:e))"), {"e": admin_email})
+                conn.commit()
+            except Exception:
+                conn.rollback()
+            rows = conn.execute(text("SELECT id, plan, owner_id FROM workspaces")).fetchall()
+            for wid, plan_name, owner_id in rows:
+                # Skip admin-owned workspaces
+                try:
+                    owner = conn.execute(text("SELECT lower(email) FROM auth_user WHERE id=:id"), {"id": owner_id}).scalar() if owner_id else None
+                    if owner and owner.strip().lower() == os.getenv("ADMIN_EMAIL", "kijjoo98@gmail.com").strip().lower():
+                        continue
+                except Exception:
+                    pass
                 class _W: pass
                 w = _W(); w.plan = plan_name
-                credits = get_plan(w)["credits_per_month"]
+                credits = get_plan_for_user(w)["credits_per_month"]
                 if credits is not None:
                     conn.execute(text("UPDATE workspaces SET credits=:c WHERE id=:id"), {"c": credits, "id": wid})
             conn.commit()
@@ -868,11 +876,16 @@ def root(request: Request, current_user: Optional[AuthUser] = Depends(get_curren
     if not workspaces_list:
         return RedirectResponse(url="/workspaces?onboarding=1", status_code=302)
     active_ws = _get_active_workspace(db, current_user)
+    # ADMIN BYPASS — admin is ENTERPRISE in code, even if DB says Free.
+    # This must use get_plan(ws, user=...) not get_plan(ws) alone.
     try:
-        from app.core.plans import get_plan, ROUTE_TO_ENGINE
-        allowed = get_plan(active_ws)["engines"] if active_ws else ["competitive", "demand", "pricing"]
+        from app.core.plans import ROUTE_TO_ENGINE
+        plan_dict = get_plan_for_user(active_ws, user=current_user)
+        allowed = plan_dict["engines"]
+        plan_code = plan_dict["code"]
     except Exception:
         allowed = ["competitive", "demand", "pricing"]
+        plan_code = "FREE"
         from app.core.plans import ROUTE_TO_ENGINE
     cutoff = datetime.now(UTC).replace(tzinfo=None) - timedelta(hours=48)
     real_count = 0
@@ -963,14 +976,16 @@ def root(request: Request, current_user: Optional[AuthUser] = Depends(get_curren
     modules.append({"key": "Core OS", "name": "Knowledge Base", "route": "/kb", "icon": "📚", "count": knowledge_count})
     modules.append({"key": "Report Builder", "name": "Report Builder", "route": "/reports", "icon": "📑", "count": report_count})
     modules.append({"key": "AI Insights", "name": "AI Insights", "route": "/ai", "icon": "🧠", "count": knowledge_count})
-    modules = [m for m in modules if ROUTE_TO_ENGINE.get(m["route"], "competitive") in allowed]
+    # ADMIN BYPASS — do NOT filter modules for admin. Normal users: filter to their plan.
+    if not is_admin(current_user):
+        modules = [m for m in modules if ROUTE_TO_ENGINE.get(m["route"], "competitive") in allowed]
     data_payload = {}
     data_payload["last_updated"] = datetime.now(UTC).strftime("%Y-%m-%d %H:%M")
     data_payload["stats"] = {"insights_generated": metric_count, "reports_exported": report_count}
     data_payload["modules"] = modules
     data_payload["has_real_data"] = real_count > 0
     data_payload["real_count"] = real_count
-    return templates.TemplateResponse("dashboard.html", {"request": request, "API": API, "data": data_payload, "current_user": current_user, "workspaces": workspaces_list, "current_workspace_id": cur_wid, "active_workspace": active_ws})
+    return templates.TemplateResponse("dashboard.html", {"request": request, "API": API, "data": data_payload, "current_user": current_user, "workspaces": workspaces_list, "current_workspace_id": cur_wid, "active_workspace": active_ws, "is_admin": is_admin(current_user), "plan_code": plan_code, "allowed_engines": allowed})
 
 @app.post("/api/run-scraper")
 def run_scraper():
