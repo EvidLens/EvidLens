@@ -8,6 +8,7 @@ from fastapi import (
     Request,
 )
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from .database import get_db
@@ -68,15 +69,44 @@ def actor_name():
     # Replace with your existing authenticated-user dependency.
     return "system"
 
+def _tenant_clause(model, tenant_id: str):
+    # Shared / global rows were seeded under 'default' / 'public' / NULL.
+    # A member in workspace '15' must still see them.
+    # Private rows (tenant_id == workspace) are still matched first.
+    col = getattr(model, "tenant_id", None)
+    if col is None:
+        col = getattr(model, "workspace_id", None)
+    if col is None or not tenant_id or str(tenant_id) == "public":
+        return None
+    return or_(
+        col == str(tenant_id),
+        col == "default",
+        col == "public",
+        col.is_(None),
+        col == "",
+    )
+
 def _tenant_id(request: Request | None = None, tenant_id: str | None = None):
-    # FIX: single place to resolve tenant. Today: header or query param,
-    # default "public" so existing single-tenant installs keep working.
-    # Tomorrow: replace body with `return request.state.user.tenant_id`
-    # and delete the header fallback.
+    # Single source of truth: app/core/workspace_context.py
+    # 1. session (set when user opens /workspaces/{id})
+    # 2. x-workspace-id header
+    # 3. request.state.workspace_id
+    # 4. user.current_workspace_id
+    # Fallbacks below only apply when workspace_context returns "public".
+    try:
+        from app.core.workspace_context import get_current_workspace_id
+        wid = get_current_workspace_id(request, None)
+        if wid and str(wid) != "public":
+            return str(wid)
+    except Exception:
+        pass
     if tenant_id:
         return tenant_id
     if request is not None:
         header = request.headers.get("x-tenant-id")
+        if header:
+            return header
+        header = request.headers.get("x-workspace-id")
         if header:
             return header
     return "public"
@@ -845,7 +875,11 @@ def patch_threat(
     tenant_id: str = Depends(_tenant_dep),
 ):
     from sqlalchemy import select as _select
-    obj = db.scalars(_select(models.ThreatOpportunity).where(models.ThreatOpportunity.id == item_id, models.ThreatOpportunity.tenant_id == tenant_id)).first()
+    stmt = _select(models.ThreatOpportunity).where(models.ThreatOpportunity.id == item_id)
+    clause = _tenant_clause(models.ThreatOpportunity, tenant_id)
+    if clause is not None:
+        stmt = stmt.where(clause)
+    obj = db.scalars(stmt).first()
     if not obj:
         raise HTTPException(404, "Threat / opportunity not found.")
     # Real fields on ThreatOpportunity - no severity / owner / due_date
@@ -865,7 +899,11 @@ def patch_battlecard(
     tenant_id: str = Depends(_tenant_dep),
 ):
     from sqlalchemy import select as _select
-    obj = db.scalars(_select(models.Battlecard).where(models.Battlecard.id == battlecard_id, models.Battlecard.tenant_id == tenant_id)).first()
+    stmt = _select(models.Battlecard).where(models.Battlecard.id == battlecard_id)
+    clause = _tenant_clause(models.Battlecard, tenant_id)
+    if clause is not None:
+        stmt = stmt.where(clause)
+    obj = db.scalars(stmt).first()
     if not obj:
         raise HTTPException(404, "Battlecard not found.")
     # Real fields on Battlecard - no title / talking_points / status
@@ -884,7 +922,11 @@ def delete_battlecard(
     tenant_id: str = Depends(_tenant_dep),
 ):
     from sqlalchemy import select as _select
-    obj = db.scalars(_select(models.Battlecard).where(models.Battlecard.id == battlecard_id, models.Battlecard.tenant_id == tenant_id)).first()
+    stmt = _select(models.Battlecard).where(models.Battlecard.id == battlecard_id)
+    clause = _tenant_clause(models.Battlecard, tenant_id)
+    if clause is not None:
+        stmt = stmt.where(clause)
+    obj = db.scalars(stmt).first()
     if not obj:
         raise HTTPException(404, "Battlecard not found.")
     db.delete(obj)
@@ -900,7 +942,11 @@ def patch_alert(
 ):
     from sqlalchemy import select as _select
     # FIX: model is CompetitiveAlert, NOT Alert
-    obj = db.scalars(_select(models.CompetitiveAlert).where(models.CompetitiveAlert.id == alert_id, models.CompetitiveAlert.tenant_id == tenant_id)).first()
+    stmt = _select(models.CompetitiveAlert).where(models.CompetitiveAlert.id == alert_id)
+    clause = _tenant_clause(models.CompetitiveAlert, tenant_id)
+    if clause is not None:
+        stmt = stmt.where(clause)
+    obj = db.scalars(stmt).first()
     if not obj:
         raise HTTPException(404, "Alert not found.")
     # Real fields on CompetitiveAlert - no is_read / title
@@ -939,8 +985,9 @@ def get_audit(
     from sqlalchemy import select as _select
 
     stmt = _select(models.AuditEvent)
-    if tenant_id is not None:
-        stmt = stmt.where(models.AuditEvent.tenant_id == tenant_id)
+    clause = _tenant_clause(models.AuditEvent, tenant_id)
+    if clause is not None:
+        stmt = stmt.where(clause)
     stmt = (
         stmt
         .order_by(models.AuditEvent.created_at.desc())
