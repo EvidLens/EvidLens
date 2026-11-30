@@ -3,156 +3,581 @@
 {% block title %}Competitive Intelligence Dashboard | EvidLens{% endblock %}
 
 {% block content %}
+<style>
+  :root {
+    --el-navy: #0f2d55;
+    --el-teal: #00a3cc;
+    --el-teal-soft: rgba(0, 163, 204, 0.12);
+    --el-muted: #6c757d;
+    --el-card-radius: 12px;
+  }
 
-<div class="container-fluid">
+  .el-page-title h2 {
+    color: var(--el-navy);
+    font-weight: 700;
+    margin-bottom: 0.25rem;
+  }
 
-    <div class="d-flex justify-content-between align-items-center mb-4">
-        <div>
-            <h2>Competitive Intelligence</h2>
-            <p class="text-muted">Executive overview of your competitive landscape.</p>
+  .el-kpi-card {
+    border: 0;
+    border-radius: var(--el-card-radius);
+    box-shadow: 0 1px 3px rgba(15, 45, 85, 0.08);
+    transition: box-shadow 0.15s ease, transform 0.15s ease;
+  }
+  .el-kpi-card:hover {
+    box-shadow: 0 4px 14px rgba(15, 45, 85, 0.12);
+    transform: translateY(-1px);
+  }
+  .el-kpi-label {
+    font-size: 0.8rem;
+    color: var(--el-muted);
+    margin-bottom: 0.35rem;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+  .el-kpi-value {
+    font-size: 1.75rem;
+    font-weight: 700;
+    color: var(--el-navy);
+    margin: 0;
+  }
+  .el-kpi-delta {
+    font-size: 0.75rem;
+    margin-top: 0.25rem;
+  }
+  .el-kpi-delta.up { color: #198754; }
+  .el-kpi-delta.down { color: #dc3545; }
+  .el-kpi-delta.flat { color: var(--el-muted); }
+  .el-kpi-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 10px;
+    background: var(--el-teal-soft);
+    color: var(--el-teal);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.25rem;
+  }
+
+  .el-card {
+    border: 0;
+    border-radius: var(--el-card-radius);
+    box-shadow: 0 1px 3px rgba(15, 45, 85, 0.08);
+  }
+  .el-card .card-header {
+    background: #fff;
+    border-bottom: 1px solid #eef1f4;
+    font-weight: 600;
+    color: var(--el-navy);
+  }
+
+  .el-period .btn {
+    font-size: 0.8rem;
+    padding: 0.25rem 0.65rem;
+  }
+  .el-period .btn.active {
+    background: var(--el-navy);
+    border-color: var(--el-navy);
+    color: #fff;
+  }
+
+  .el-badge-cat {
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 0.25rem 0.5rem;
+    border-radius: 999px;
+    background: var(--el-teal-soft);
+    color: var(--el-navy);
+  }
+
+  .el-skeleton {
+    background: linear-gradient(90deg, #eef1f4 25%, #f7f9fb 50%, #eef1f4 75%);
+    background-size: 200% 100%;
+    animation: el-shimmer 1.2s ease-in-out infinite;
+    border-radius: 6px;
+    color: transparent !important;
+  }
+  @keyframes el-shimmer {
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+  }
+
+  .el-empty {
+    padding: 2.5rem 1rem;
+    text-align: center;
+    color: var(--el-muted);
+  }
+  .el-empty i {
+    font-size: 2rem;
+    color: var(--el-teal);
+    opacity: 0.7;
+  }
+
+  .el-note {
+    font-size: 0.75rem;
+    color: var(--el-muted);
+    line-height: 1.4;
+  }
+
+  .el-takeaway {
+    background: linear-gradient(135deg, rgba(15,45,85,0.04), rgba(0,163,204,0.08));
+    border-left: 3px solid var(--el-teal);
+    border-radius: 0 8px 8px 0;
+    padding: 0.75rem 1rem;
+    font-size: 0.9rem;
+    color: var(--el-navy);
+  }
+
+  #activityChart {
+    max-height: 280px;
+  }
+</style>
+
+<div class="container-fluid py-2">
+
+  <!-- Header -->
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
+    <div class="el-page-title">
+      <h2>Competitive Intelligence</h2>
+      <p class="text-muted mb-0">Executive overview of your competitive landscape.</p>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <div class="btn-group el-period" role="group" aria-label="Period">
+        <button type="button" class="btn btn-outline-secondary" data-days="7">7d</button>
+        <button type="button" class="btn btn-outline-secondary active" data-days="30">30d</button>
+        <button type="button" class="btn btn-outline-secondary" data-days="90">90d</button>
+      </div>
+      <button class="btn btn-outline-secondary" id="btn-refresh" type="button">
+        <i class="bi bi-arrow-clockwise"></i> Refresh
+      </button>
+      <a href="/competitive/competitors" class="btn btn-primary" style="background:var(--el-navy);border-color:var(--el-navy);">
+        + Add Competitor
+      </a>
+    </div>
+  </div>
+
+  <!-- Executive takeaway -->
+  <div class="el-takeaway mb-4" id="exec-takeaway">
+    Loading summary…
+  </div>
+
+  <!-- KPI cards -->
+  <div class="row g-3 mb-4" id="kpi-row">
+    {% set cards = [
+      ('Competitors Tracked', 'competitors_tracked', 'bi-buildings', null),
+      ('With Evidence', 'competitors_with_evidence', 'bi-activity', null),
+      ('Threats Open', 'threats_open', 'bi-exclamation-triangle', 'threats_delta'),
+      ('Opportunities Open', 'opportunities_open', 'bi-lightbulb', 'opps_delta')
+    ] %}
+    {% for label, key, icon, delta_id in cards %}
+    <div class="col-xl-3 col-md-6">
+      <div class="card el-kpi-card h-100">
+        <div class="card-body d-flex justify-content-between align-items-start">
+          <div>
+            <p class="el-kpi-label">{{ label }}</p>
+            <h3 id="{{ key }}" class="el-kpi-value el-skeleton">—</h3>
+            {% if delta_id %}
+            <div id="{{ delta_id }}" class="el-kpi-delta flat"></div>
+            {% endif %}
+          </div>
+          <div class="el-kpi-icon"><i class="bi {{ icon }}"></i></div>
         </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
 
-        <div>
-            <button class="btn btn-outline-secondary" onclick="location.reload()">
-                <i class="bi bi-arrow-clockwise"></i> Refresh
-            </button>
-            <a href="/competitive/competitors" class="btn btn-primary">
-                + Add Competitor
-            </a>
+  <div class="row g-3">
+
+    <!-- Activity trend -->
+    <div class="col-lg-8">
+      <div class="card el-card h-100">
+        <div class="card-header d-flex justify-content-between align-items-center">
+          <span>Competitive Activity</span>
+          <small class="text-muted" id="chart-period-label">Last 30 days</small>
         </div>
+        <div class="card-body position-relative">
+          <div id="chart-empty" class="el-empty d-none">
+            <i class="bi bi-graph-up d-block mb-2"></i>
+            <div>No developments in this period yet.</div>
+            <small>Add observations to build your activity trend.</small>
+          </div>
+          <canvas id="activityChart" height="120"></canvas>
+        </div>
+      </div>
     </div>
 
-    <div class="row g-3 mb-4">
-
-        {% set cards = [
-            ('Competitors Tracked', 'competitors_tracked', 'bi-buildings'),
-            ('With Evidence', 'competitors_with_evidence', 'bi-activity'),
-            ('Threats Open', 'threats_open', 'bi-exclamation-triangle'),
-            ('Opportunities Open', 'opportunities_open', 'bi-lightbulb')
-        ] %}
-
-        {% for label, key, icon in cards %}
-        <div class="col-xl-3 col-md-6">
-            <div class="card shadow-sm border-0 h-100">
-                <div class="card-body">
-                    <div class="d-flex justify-content-between">
-                        <div>
-                            <p class="text-muted mb-1">{{ label }}</p>
-                            <h3 id="{{ key }}" class="fw-bold">—</h3>
-                        </div>
-                        <i class="bi {{ icon }} fs-2 text-primary"></i>
-                    </div>
-                </div>
-            </div>
+    <!-- Snapshot -->
+    <div class="col-lg-4">
+      <div class="card el-card h-100">
+        <div class="card-header">Intelligence Snapshot</div>
+        <div class="card-body">
+          <div class="mb-3">
+            <small class="text-muted">Developments (<span class="period-label">30</span> days)</small>
+            <h4 id="developments_last_30_days" class="fw-bold text-navy el-skeleton" style="color:var(--el-navy)">—</h4>
+          </div>
+          <hr class="my-2">
+          <div class="mb-3">
+            <small class="text-muted">Pricing Records</small>
+            <h4 id="pricing_observations" class="fw-bold el-skeleton" style="color:var(--el-navy)">—</h4>
+          </div>
+          <hr class="my-2">
+          <div class="mb-3">
+            <small class="text-muted">New Alerts (<span class="period-label">30</span> days)</small>
+            <h4 id="new_alerts" class="fw-bold el-skeleton" style="color:var(--el-navy)">—</h4>
+          </div>
+          <hr class="my-2">
+          <p class="el-note mb-0" id="dashboard-note">
+            Counts reflect records stored in EvidLens. They are not estimates of the external market.
+          </p>
         </div>
-        {% endfor %}
-
+      </div>
     </div>
 
-    <div class="row g-3">
-
-        <div class="col-lg-8">
-            <div class="card shadow-sm border-0">
-                <div class="card-header bg-white">
-                    <h5 class="mb-0">Competitive Activity</h5>
-                </div>
-                <div class="card-body">
-                    <canvas id="activityChart" height="110"></canvas>
-                </div>
-            </div>
+    <!-- Latest developments -->
+    <div class="col-12">
+      <div class="card el-card">
+        <div class="card-header d-flex justify-content-between align-items-center">
+          <span>Latest Competitive Developments</span>
+          <a href="/competitive/monitoring" class="text-decoration-none small" style="color:var(--el-teal);">View all</a>
         </div>
-
-        <div class="col-lg-4">
-            <div class="card shadow-sm border-0 h-100">
-                <div class="card-header bg-white">
-                    <h5 class="mb-0">Intelligence Snapshot</h5>
-                </div>
-                <div class="card-body">
-                    <div class="mb-3">
-                        <small class="text-muted">Developments (30 days)</small>
-                        <h4 id="developments_last_30_days">—</h4>
-                    </div>
-                    <hr>
-                    <div class="mb-3">
-                        <small class="text-muted">Pricing Records</small>
-                        <h4 id="pricing_observations">—</h4>
-                    </div>
-                    <hr>
-                    <div>
-                        <small class="text-muted">New Alerts</small>
-                        <h4 id="new_alerts">—</h4>
-                    </div>
-                    <hr>
-                    <div>
-                        <small class="text-muted" id="dashboard-note">Counts reflect records stored in EvidLens. They are not estimates of the external market.</small>
-                    </div>
-                </div>
-            </div>
+        <div class="table-responsive">
+          <table class="table table-hover mb-0 align-middle">
+            <thead class="table-light">
+              <tr>
+                <th>Competitor</th>
+                <th>Development</th>
+                <th>Category</th>
+                <th>Date</th>
+                <th>Source</th>
+              </tr>
+            </thead>
+            <tbody id="recent-observations">
+              <tr>
+                <td colspan="5" class="text-center text-muted py-4">
+                  <span class="el-skeleton d-inline-block" style="width:180px;height:1rem;">Loading intelligence…</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
-
-        <div class="col-12">
-            <div class="card shadow-sm border-0">
-                <div class="card-header bg-white d-flex justify-content-between">
-                    <h5 class="mb-0">Latest Competitive Developments</h5>
-                    <a href="/competitive/monitoring" class="text-decoration-none">View all</a>
-                </div>
-                <div class="table-responsive">
-                    <table class="table table-hover mb-0">
-                        <thead>
-                            <tr>
-                                <th>Competitor</th>
-                                <th>Development</th>
-                                <th>Category</th>
-                                <th>Date</th>
-                                <th>Source</th>
-                            </tr>
-                        </thead>
-                        <tbody id="recent-observations">
-                            <tr>
-                                <td colspan="5" class="text-center text-muted">
-                                    Loading intelligence...
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
-
+      </div>
     </div>
+
+  </div>
 </div>
 
 {% endblock %}
 
 {% block scripts %}
 <script>
-let activityChart = null;
-let competitorNames = {};
+(function () {
+  let activityChart = null;
+  let competitorNames = {};
+  let selectedDays = 30;
 
-function setText(id, value) {
-    const el = document.getElementById(id);
-    if (el) el.textContent = value ?? 0;
-}
+  // Cached lists for client-side period filtering / trend
+  let cache = {
+    competitors: [],
+    observations: [],
+    pricing: [],
+    threats: [],
+    dashboard: null
+  };
 
-function normList(data) {
-    return Array.isArray(data) ? data : (data.items || []);
-}
+  function $(id) { return document.getElementById(id); }
 
-async function loadCompetitorsMap() {
+  function setText(id, value) {
+    const el = $(id);
+    if (!el) return;
+    el.classList.remove("el-skeleton");
+    el.textContent = (value === null || value === undefined) ? "0" : String(value);
+  }
+
+  function normList(data) {
+    if (Array.isArray(data)) return data;
+    if (data && Array.isArray(data.items)) return data.items;
+    if (data && Array.isArray(data.results)) return data.results;
+    return [];
+  }
+
+  function parseDate(raw) {
+    if (!raw) return null;
+    const d = new Date(raw);
+    return isNaN(d.getTime()) ? null : d;
+  }
+
+  function itemDate(x) {
+    return parseDate(x.detected_at || x.created_at || x.observed_at || x.updated_at);
+  }
+
+  function inLastDays(x, days) {
+    const d = itemDate(x);
+    if (!d) return false;
+    const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+    return d.getTime() >= cutoff;
+  }
+
+  function hasEvidence(x) {
+    return !!(x.source_url || x.evidence_url || x.source || x.evidence);
+  }
+
+  function escapeHtml(s) {
+    return String(s || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  async function loadCompetitorsMap() {
     try {
-        const res = await fetch("/api/competitive/competitors?limit=500");
-        if (!res.ok) return [];
-        const list = normList(await res.json());
-        list.forEach(function (c) { competitorNames[c.id] = c.name; });
-        return list;
-    } catch (e) { console.error(e); return []; }
-}
+      const res = await fetch("/api/competitive/competitors?limit=500");
+      if (!res.ok) return [];
+      const list = normList(await res.json());
+      competitorNames = {};
+      list.forEach(function (c) { competitorNames[c.id] = c.name; });
+      cache.competitors = list;
+      return list;
+    } catch (e) {
+      console.error(e);
+      return [];
+    }
+  }
 
-function competitorName(item) {
-    return item.competitor_name || competitorNames[item.competitor_id] || ("#" + (item.competitor_id || "—"));
-}
+  function competitorName(item) {
+    return item.competitor_name
+      || competitorNames[item.competitor_id]
+      || ("#" + (item.competitor_id || "—"));
+  }
 
-function renderDashboard(data) {
+  function setDelta(id, current, previous) {
+    const el = $(id);
+    if (!el) return;
+    if (previous === null || previous === undefined) {
+      el.textContent = "";
+      el.className = "el-kpi-delta flat";
+      return;
+    }
+    const diff = (current || 0) - (previous || 0);
+    if (diff === 0) {
+      el.textContent = "No change vs prior period";
+      el.className = "el-kpi-delta flat";
+    } else if (diff > 0) {
+      el.textContent = "↑ +" + diff + " vs prior period";
+      el.className = "el-kpi-delta up";
+    } else {
+      el.textContent = "↓ " + diff + " vs prior period";
+      el.className = "el-kpi-delta down";
+    }
+  }
+
+  function buildTrendBuckets(observations, days) {
+    // Daily counts for the selected window (honest — only from stored observations)
+    const buckets = {};
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    for (let i = days - 1; i >= 0; i--) {
+      const d = new Date(today);
+      d.setDate(today.getDate() - i);
+      const key = d.toISOString().slice(0, 10);
+      buckets[key] = 0;
+    }
+
+    observations.forEach(function (o) {
+      if (!inLastDays(o, days)) return;
+      const dt = itemDate(o);
+      if (!dt) return;
+      const key = dt.toISOString().slice(0, 10);
+      if (Object.prototype.hasOwnProperty.call(buckets, key)) {
+        buckets[key] += 1;
+      }
+    });
+
+    const labels = Object.keys(buckets);
+    const values = labels.map(function (k) { return buckets[k]; });
+
+    // Compact labels for chart
+    const shortLabels = labels.map(function (k) {
+      const p = k.split("-");
+      return Number(p[1]) + "/" + Number(p[2]);
+    });
+
+    return { labels: shortLabels, values: values, total: values.reduce(function (a, b) { return a + b; }, 0) };
+  }
+
+  function drawActivityChart(observations, days) {
+    const canvas = $("activityChart");
+    const emptyEl = $("chart-empty");
+    if (!canvas || typeof Chart === "undefined") return;
+
+    const trend = buildTrendBuckets(observations, days);
+
+    if (activityChart) {
+      activityChart.destroy();
+      activityChart = null;
+    }
+
+    if (!trend.values.some(function (v) { return v > 0; })) {
+      canvas.classList.add("d-none");
+      if (emptyEl) emptyEl.classList.remove("d-none");
+      return;
+    }
+
+    canvas.classList.remove("d-none");
+    if (emptyEl) emptyEl.classList.add("d-none");
+
+    activityChart = new Chart(canvas, {
+      type: "line",
+      data: {
+        labels: trend.labels,
+        datasets: [{
+          label: "Developments",
+          data: trend.values,
+          borderColor: "#00a3cc",
+          backgroundColor: "rgba(0, 163, 204, 0.15)",
+          fill: true,
+          tension: 0.3,
+          pointRadius: days > 45 ? 0 : 3,
+          pointHoverRadius: 5,
+          borderWidth: 2
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: true,
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              title: function (items) {
+                return items[0] ? "Day " + items[0].label : "";
+              }
+            }
+          }
+        },
+        scales: {
+          x: {
+            grid: { display: false },
+            ticks: {
+              maxTicksLimit: days <= 30 ? 10 : 12,
+              color: "#6c757d",
+              font: { size: 10 }
+            }
+          },
+          y: {
+            beginAtZero: true,
+            ticks: { precision: 0, color: "#6c757d" },
+            grid: { color: "rgba(15,45,85,0.06)" }
+          }
+        }
+      }
+    });
+  }
+
+  function computeFromLists(days) {
+    const competitors = cache.competitors || [];
+    const observations = cache.observations || [];
+    const pricing = cache.pricing || [];
+    const threats = cache.threats || [];
+
+    const obsInPeriod = observations.filter(function (o) { return inLastDays(o, days); });
+    const obsPrior = observations.filter(function (o) {
+      const d = itemDate(o);
+      if (!d) return false;
+      const end = Date.now() - days * 86400000;
+      const start = end - days * 86400000;
+      const t = d.getTime();
+      return t >= start && t < end;
+    });
+
+    const openThreats = threats.filter(function (t) {
+      return t.item_type === "threat" && t.status !== "closed";
+    });
+    const openOpps = threats.filter(function (t) {
+      return t.item_type === "opportunity" && t.status !== "closed";
+    });
+
+    // Prior-period open counts are approximate (status is current); only show delta when we have dated opens in window
+    const threatsInPeriod = threats.filter(function (t) {
+      return t.item_type === "threat" && t.status !== "closed" && inLastDays(t, days);
+    });
+    const threatsPrior = threats.filter(function (t) {
+      if (t.item_type !== "threat") return false;
+      const d = itemDate(t);
+      if (!d) return false;
+      const end = Date.now() - days * 86400000;
+      const start = end - days * 86400000;
+      const ts = d.getTime();
+      return ts >= start && ts < end;
+    });
+    const oppsInPeriod = threats.filter(function (t) {
+      return t.item_type === "opportunity" && t.status !== "closed" && inLastDays(t, days);
+    });
+    const oppsPrior = threats.filter(function (t) {
+      if (t.item_type !== "opportunity") return false;
+      const d = itemDate(t);
+      if (!d) return false;
+      const end = Date.now() - days * 86400000;
+      const start = end - days * 86400000;
+      const ts = d.getTime();
+      return ts >= start && ts < end;
+    });
+
+    const withEvidenceIds = new Set();
+    observations.forEach(function (o) {
+      if (hasEvidence(o)) withEvidenceIds.add(o.competitor_id);
+    });
+    pricing.forEach(function (p) {
+      if (hasEvidence(p)) withEvidenceIds.add(p.competitor_id);
+    });
+
+    const newAlerts = threats.filter(function (t) {
+      return t.status !== "closed" && inLastDays(t, days);
+    });
+
+    return {
+      competitors_tracked: competitors.length,
+      competitors_with_evidence: withEvidenceIds.size,
+      threats_open: openThreats.length,
+      opportunities_open: openOpps.length,
+      developments_last_30_days: obsInPeriod.length,
+      pricing_observations: pricing.length,
+      new_alerts: newAlerts.length,
+      _threats_period: threatsInPeriod.length,
+      _threats_prior: threatsPrior.length,
+      _opps_period: oppsInPeriod.length,
+      _opps_prior: oppsPrior.length,
+      _obs_prior: obsPrior.length
+    };
+  }
+
+  function buildTakeaway(data, days) {
+    const parts = [];
+    const tracked = data.competitors_tracked || 0;
+    const evid = data.competitors_with_evidence || 0;
+    const devs = data.developments_last_30_days || 0;
+    const threats = data.threats_open || 0;
+    const opps = data.opportunities_open || 0;
+
+    if (tracked === 0) {
+      return "No competitors tracked yet. Add competitors to start building your intelligence base.";
+    }
+    parts.push(tracked + " competitor" + (tracked === 1 ? "" : "s") + " tracked");
+    if (evid > 0) parts.push(evid + " with evidence on file");
+    if (devs > 0) parts.push(devs + " development" + (devs === 1 ? "" : "s") + " in the last " + days + " days");
+    else parts.push("no developments logged in the last " + days + " days");
+    if (threats > 0 || opps > 0) {
+      parts.push(threats + " open threat" + (threats === 1 ? "" : "s") + ", " + opps + " open opportunit" + (opps === 1 ? "y" : "ies"));
+    }
+    return parts.join(" · ") + ".";
+  }
+
+  function renderDashboard(data, days) {
+    days = days || selectedDays;
+
     setText("competitors_tracked", data.competitors_tracked);
     setText("competitors_with_evidence", data.competitors_with_evidence);
     setText("threats_open", data.threats_open);
@@ -161,137 +586,177 @@ function renderDashboard(data) {
     setText("pricing_observations", data.pricing_observations);
     setText("new_alerts", data.new_alerts);
 
-    if (data.note) {
-        const noteEl = document.getElementById("dashboard-note");
-        if (noteEl) noteEl.textContent = data.note;
-    }
+    // Deltas only where we can compute from dated records (honest)
+    setDelta("threats_delta", data._threats_period, data._threats_prior);
+    setDelta("opps_delta", data._opps_period, data._opps_prior);
 
-    drawActivityChart(data);
-}
-
-async function loadDashboard() {
-    try {
-        const response = await fetch("/api/competitive/dashboard");
-        if (!response.ok) throw new Error("Dashboard request failed");
-        const data = await response.json();
-        renderDashboard(data);
-        return;
-    } catch (error) {
-        console.warn("Dashboard endpoint failed, falling back to individual endpoints:", error);
-    }
-
-    // FALLBACK: compute the same 7 numbers from the individual endpoints.
-    // Dashboard must not stay blank just because /dashboard is down.
-    try {
-        const [cRes, oRes, prRes, tRes] = await Promise.all([
-            fetch("/api/competitive/competitors?limit=500"),
-            fetch("/api/competitive/observations?limit=500"),
-            fetch("/api/competitive/pricing?limit=500"),
-            fetch("/api/competitive/threats-opportunities?limit=500")
-        ]);
-        const competitors = cRes.ok ? normList(await cRes.json()) : [];
-        const observations = oRes.ok ? normList(await oRes.json()) : [];
-        const pricing = prRes.ok ? normList(await prRes.json()) : [];
-        const threats = tRes.ok ? normList(await tRes.json()) : [];
-
-        const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-        const in30d = function (x) {
-            const raw = x.created_at || x.detected_at || x.observed_at;
-            return raw && new Date(raw) >= cutoff;
-        };
-        const hasEvidence = function (x) {
-            return !!(x.source_url || x.evidence_url || x.source || x.evidence);
-        };
-
-        const withEvidenceIds = new Set();
-        observations.forEach(function (o) { if (hasEvidence(o)) withEvidenceIds.add(o.competitor_id); });
-        pricing.forEach(function (p) { if (hasEvidence(p)) withEvidenceIds.add(p.competitor_id); });
-
-        renderDashboard({
-            competitors_tracked: competitors.length,
-            competitors_with_evidence: withEvidenceIds.size,
-            threats_open: threats.filter(function (t) { return t.item_type === "threat" && t.status !== "closed"; }).length,
-            opportunities_open: threats.filter(function (t) { return t.item_type === "opportunity" && t.status !== "closed"; }).length,
-            developments_last_30_days: observations.filter(in30d).length,
-            pricing_observations: pricing.length,
-            new_alerts: threats.filter(function (t) { return t.status !== "closed" && in30d(t); }).length,
-            note: "Counts reflect records stored in EvidLens. They are not estimates of the external market. (Dashboard endpoint unavailable — computed from individual records.)"
-        });
-    } catch (e) {
-        console.error("Dashboard fallback failed:", e);
-    }
-}
-
-function drawActivityChart(data) {
-    const canvas = document.getElementById("activityChart");
-    if (!canvas || typeof Chart === "undefined") return;
-
-    if (activityChart) activityChart.destroy();
-
-    // Honest chart: only what the API returned. No invented trend.
-    activityChart = new Chart(canvas, {
-        type: "bar",
-        data: {
-            labels: ["Tracked", "With Evidence", "Developments (30d)", "New Alerts", "Threats", "Opportunities"],
-            datasets: [{
-                label: "Records in EvidLens",
-                data: [
-                    data.competitors_tracked ?? 0,
-                    data.competitors_with_evidence ?? 0,
-                    data.developments_last_30_days ?? 0,
-                    data.new_alerts ?? 0,
-                    data.threats_open ?? 0,
-                    data.opportunities_open ?? 0,
-                ],
-            }],
-        },
-        options: {
-            responsive: true,
-            plugins: { legend: { display: false } },
-            scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
-        },
+    document.querySelectorAll(".period-label").forEach(function (el) {
+      el.textContent = String(days);
     });
-}
+    const chartLabel = $("chart-period-label");
+    if (chartLabel) chartLabel.textContent = "Last " + days + " days";
 
-async function loadRecentObservations() {
-    const tbody = document.getElementById("recent-observations");
-    if (!tbody) return;
+    if (data.note) {
+      const noteEl = $("dashboard-note");
+      if (noteEl) noteEl.textContent = data.note;
+    }
+
+    const takeaway = $("exec-takeaway");
+    if (takeaway) takeaway.textContent = buildTakeaway(data, days);
+
+    drawActivityChart(cache.observations || [], days);
+  }
+
+  async function loadAllData() {
+    await loadCompetitorsMap();
+
+    // Prefer aggregate dashboard, always also load lists for trend + period filter
+    let dashboardPayload = null;
     try {
-        await loadCompetitorsMap();
+      const response = await fetch("/api/competitive/dashboard");
+      if (response.ok) {
+        dashboardPayload = await response.json();
+        cache.dashboard = dashboardPayload;
+      }
+    } catch (e) {
+      console.warn("Dashboard endpoint failed:", e);
+    }
+
+    try {
+      const [oRes, prRes, tRes] = await Promise.all([
+        fetch("/api/competitive/observations?limit=500"),
+        fetch("/api/competitive/pricing?limit=500"),
+        fetch("/api/competitive/threats-opportunities?limit=500")
+      ]);
+      cache.observations = oRes.ok ? normList(await oRes.json()) : [];
+      cache.pricing = prRes.ok ? normList(await prRes.json()) : [];
+      cache.threats = tRes.ok ? normList(await tRes.json()) : [];
+    } catch (e) {
+      console.error("Failed loading detail lists:", e);
+    }
+
+    const computed = computeFromLists(selectedDays);
+
+    // Merge: prefer live list-derived period metrics; keep server totals when useful
+    const merged = Object.assign({}, computed);
+    if (dashboardPayload) {
+      // Stock counts from server if present
+      if (dashboardPayload.competitors_tracked != null) {
+        merged.competitors_tracked = dashboardPayload.competitors_tracked;
+      }
+      if (dashboardPayload.competitors_with_evidence != null) {
+        merged.competitors_with_evidence = dashboardPayload.competitors_with_evidence;
+      }
+      if (dashboardPayload.threats_open != null) merged.threats_open = dashboardPayload.threats_open;
+      if (dashboardPayload.opportunities_open != null) {
+        merged.opportunities_open = dashboardPayload.opportunities_open;
+      }
+      if (dashboardPayload.pricing_observations != null) {
+        merged.pricing_observations = dashboardPayload.pricing_observations;
+      }
+      if (dashboardPayload.note) merged.note = dashboardPayload.note;
+    } else {
+      merged.note = "Counts reflect records stored in EvidLens. They are not estimates of the external market. (Computed from individual records.)";
+    }
+
+    // Period-sensitive fields always from client filter of real records
+    merged.developments_last_30_days = computed.developments_last_30_days;
+    merged.new_alerts = computed.new_alerts;
+
+    renderDashboard(merged, selectedDays);
+  }
+
+  async function loadRecentObservations() {
+    const tbody = $("recent-observations");
+    if (!tbody) return;
+
+    try {
+      if (!cache.competitors.length) await loadCompetitorsMap();
+
+      let rows = cache.observations;
+      if (!rows.length) {
         const response = await fetch("/api/competitive/observations?limit=10");
         if (!response.ok) throw new Error("Observations request failed");
-        const rows = normList(await response.json());
+        rows = normList(await response.json());
+        cache.observations = rows;
+      }
 
-        if (!rows || rows.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted">No intelligence recorded yet. Add an observation to a competitor to see it here.</td></tr>';
-            return;
-        }
+      const top = rows.slice(0, 10);
 
-        tbody.innerHTML = rows.map(function (o) {
-            const date = (o.detected_at || o.created_at) ? new Date(o.detected_at || o.created_at).toLocaleDateString() : "—";
-            // FIX: competitor NAME + evidence link, not competitor_id / source_id.
-            const ev = o.source_url || o.evidence_url || o.source;
-            const sourceHtml = ev && String(ev).startsWith("http")
-                ? '<a href="' + ev + '" target="_blank" rel="noopener">View evidence</a>'
-                : (ev || "No evidence recorded");
-            const comp = competitorName(o);
-            const title = (o.title || "").replace(/</g, "&lt;");
-            const cat = (o.category || "—").replace(/</g, "&lt;");
-            return '<tr>'
-                + '<td>' + comp + '</td>'
-                + '<td>' + title + '</td>'
-                + '<td>' + cat + '</td>'
-                + '<td>' + date + '</td>'
-                + '<td>' + sourceHtml + '</td>'
-                + '</tr>';
-        }).join("");
+      if (!top.length) {
+        tbody.innerHTML =
+          '<tr><td colspan="5"><div class="el-empty">' +
+          '<i class="bi bi-inbox d-block mb-2"></i>' +
+          '<div>No intelligence recorded yet.</div>' +
+          '<small>Add an observation to a competitor to see it here.</small>' +
+          '</div></td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = top.map(function (o) {
+        const dt = itemDate(o);
+        const date = dt ? dt.toLocaleDateString() : "—";
+        const ev = o.source_url || o.evidence_url || o.source;
+        const sourceHtml = ev && String(ev).startsWith("http")
+          ? '<a href="' + escapeHtml(ev) + '" target="_blank" rel="noopener">View evidence</a>'
+          : escapeHtml(ev || "No evidence recorded");
+        const comp = escapeHtml(competitorName(o));
+        const title = escapeHtml(o.title || "—");
+        const cat = escapeHtml(o.category || "—");
+        return (
+          "<tr>" +
+          "<td class=\"fw-semibold\">" + comp + "</td>" +
+          "<td>" + title + "</td>" +
+          "<td><span class=\"el-badge-cat\">" + cat + "</span></td>" +
+          "<td class=\"text-muted\">" + date + "</td>" +
+          "<td>" + sourceHtml + "</td>" +
+          "</tr>"
+        );
+      }).join("");
     } catch (error) {
-        console.error("Observations error:", error);
-        tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted">Could not load intelligence.</td></tr>';
+      console.error("Observations error:", error);
+      tbody.innerHTML =
+        '<tr><td colspan="5" class="text-center text-muted py-4">Could not load intelligence.</td></tr>';
     }
-}
+  }
 
-loadDashboard();
-loadRecentObservations();
+  function setPeriod(days) {
+    selectedDays = days;
+    document.querySelectorAll(".el-period .btn").forEach(function (btn) {
+      btn.classList.toggle("active", Number(btn.getAttribute("data-days")) === days);
+    });
+    const computed = computeFromLists(days);
+    const merged = Object.assign({}, computed);
+    if (cache.dashboard) {
+      const d = cache.dashboard;
+      if (d.competitors_tracked != null) merged.competitors_tracked = d.competitors_tracked;
+      if (d.competitors_with_evidence != null) merged.competitors_with_evidence = d.competitors_with_evidence;
+      if (d.threats_open != null) merged.threats_open = d.threats_open;
+      if (d.opportunities_open != null) merged.opportunities_open = d.opportunities_open;
+      if (d.pricing_observations != null) merged.pricing_observations = d.pricing_observations;
+      if (d.note) merged.note = d.note;
+    }
+    merged.developments_last_30_days = computed.developments_last_30_days;
+    merged.new_alerts = computed.new_alerts;
+    renderDashboard(merged, days);
+  }
+
+  // Events
+  document.querySelectorAll(".el-period .btn").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      setPeriod(Number(btn.getAttribute("data-days")) || 30);
+    });
+  });
+
+  const refreshBtn = $("btn-refresh");
+  if (refreshBtn) {
+    refreshBtn.addEventListener("click", function () {
+      loadAllData().then(loadRecentObservations);
+    });
+  }
+
+  // Init
+  loadAllData().then(loadRecentObservations);
+})();
 </script>
 {% endblock %}
