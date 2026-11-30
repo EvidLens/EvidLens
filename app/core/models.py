@@ -11,6 +11,7 @@ UTC = timezone.utc
 def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
+# Canonical — must match app/core/plans.py + app/core/billing.py
 ALL_MODULES = [
     "Competitive Engine",
     "Price Oracle",
@@ -21,15 +22,16 @@ ALL_MODULES = [
     "Policy Watch",
     "Funding Radar",
     "Export Navigator",
+    "Local Sales",
     "Knowledge Base",
     "Report Builder",
     "AI Insights",
 ]
 
 PLAN_MODULES = {
-    "FREE": ["Demand Radar", "Consumer Pulse", "Risk Sentinel", "Export Navigator", "Knowledge Base", "AI Insights"],
-    "BASIC": ["Demand Radar", "Consumer Pulse", "Risk Sentinel", "Export Navigator", "Knowledge Base", "AI Insights", "Policy Watch", "Report Builder"],
-    "PROFESSIONAL": ["Demand Radar", "Consumer Pulse", "Risk Sentinel", "Export Navigator", "Knowledge Base", "AI Insights", "Policy Watch", "Report Builder", "Competitive Engine", "Price Oracle", "County Mapper"],
+    "FREE": ["Competitive Engine", "Demand Radar", "Price Oracle"],
+    "BASIC": ["Competitive Engine", "Demand Radar", "Price Oracle", "County Mapper", "Consumer Pulse", "Risk Sentinel"],
+    "PROFESSIONAL": ["Competitive Engine", "Demand Radar", "Price Oracle", "County Mapper", "Consumer Pulse", "Risk Sentinel", "Policy Watch", "Knowledge Base", "Report Builder", "AI Insights"],
     "ENTERPRISE": ALL_MODULES,
 }
 
@@ -122,6 +124,7 @@ class KenyaLensBusiness(SQLModel, table=True):
     lat: float = 0
     lng: float = 0
 
+# ---------- WORKSPACE MODELS ----------
 class Workspace(SQLModel, table=True):
     __tablename__ = "workspaces"
     __table_args__ = {"extend_existing": True}
@@ -130,7 +133,15 @@ class Workspace(SQLModel, table=True):
     owner_id: int = Field(foreign_key="user.id", index=True)
     plan: str = Field(default="Free", max_length=20)
     credits: int = Field(default=0)
+    # NEW: identity + settings — used by workspaces.html detail + create modal
+    logo_url: Optional[str] = Field(default=None, max_length=500)
+    sector: Optional[str] = Field(default=None, max_length=100)
+    county: Optional[str] = Field(default=None, max_length=100)
+    currency: str = Field(default="KES", max_length=10)
+    timezone: str = Field(default="Africa/Nairobi", max_length=50)
+    status: str = Field(default="active", max_length=20)
     created_at: datetime = Field(default_factory=utc_now, sa_column_kwargs={"server_default": func.now()})
+    updated_at: datetime = Field(default_factory=utc_now, sa_column_kwargs={"server_default": func.now(), "onupdate": func.now()})
 
 class WorkspaceMember(SQLModel, table=True):
     __tablename__ = "workspace_members"
@@ -138,9 +149,38 @@ class WorkspaceMember(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     workspace_id: int = Field(foreign_key="workspaces.id", index=True)
     user_id: int = Field(foreign_key="user.id", index=True)
-    role: str = Field(default="member", max_length=20)
+    role: str = Field(default="member", max_length=20)  # owner | admin | member | viewer
     full_name: Optional[str] = Field(default=None, max_length=150)
     email: Optional[str] = Field(default=None, max_length=255)
+    created_at: datetime = Field(default_factory=utc_now, sa_column_kwargs={"server_default": func.now()})
+
+class WorkspaceInvite(SQLModel, table=True):
+    __tablename__ = "workspace_invites"
+    __table_args__ = {"extend_existing": True}
+    id: Optional[int] = Field(default=None, primary_key=True)
+    workspace_id: int = Field(foreign_key="workspaces.id", index=True)
+    email: str = Field(index=True, max_length=255)
+    role: str = Field(default="member", max_length=20)
+    token: str = Field(unique=True, index=True, max_length=255)
+    invited_by: Optional[int] = Field(default=None)
+    expires_at: Optional[datetime] = Field(default=None)
+    accepted_at: Optional[datetime] = Field(default=None)
+    created_at: datetime = Field(default_factory=utc_now, sa_column_kwargs={"server_default": func.now()})
+
+class AuditLog(SQLModel, table=True):
+    __tablename__ = "audit_logs"
+    __table_args__ = {"extend_existing": True}
+    id: Optional[int] = Field(default=None, primary_key=True)
+    workspace_id: Optional[str] = Field(default=None, index=True, max_length=50)
+    user_id: Optional[int] = Field(default=None, index=True)
+    action: Optional[str] = Field(default=None, max_length=100)
+    report_id: Optional[int] = Field(default=None, index=True)
+    entity_type: Optional[str] = Field(default=None, max_length=100)
+    entity_id: Optional[str] = Field(default=None, max_length=100)
+    old_value: Optional[str] = Field(default=None, max_length=1000)
+    new_value: Optional[str] = Field(default=None, max_length=1000)
+    ip: Optional[str] = Field(default=None, max_length=50)
+    user_agent: Optional[str] = Field(default=None)
     created_at: datetime = Field(default_factory=utc_now, sa_column_kwargs={"server_default": func.now()})
 
 class User(SQLModel, table=True):
@@ -204,6 +244,7 @@ class Report(SQLModel, table=True):
     expires_at: Optional[datetime] = None
     error_message: Optional[str] = Field(default=None, max_length=1000)
     data: Dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
+    workspace_id: Optional[str] = Field(default="default", index=True, max_length=50)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC), sa_column_kwargs={"server_default": func.now()})
 
 class AddOn(SQLModel, table=True):
@@ -314,6 +355,7 @@ class MarketMetric(SQLModel, table=True):
     demand_score: Optional[float] = None
     source: Optional[str] = None
     source_url: Optional[str] = None
+    workspace_id: Optional[str] = Field(default="default", index=True, max_length=50)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
@@ -327,6 +369,7 @@ class NewsArticle(SQLModel, table=True):
     category: Optional[str] = Field(default=None, index=True)
     url: Optional[str] = None
     county: Optional[str] = None
+    workspace_id: Optional[str] = Field(default="default", index=True, max_length=50)
     published_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 class SectorReport(SQLModel, table=True):
@@ -435,7 +478,7 @@ class KenyaLensApiUsage(SQLModel, table=True):
     __tablename__ = "kenya_lens_api_usage"
     __table_args__ = {"extend_existing": True}
     id: Optional[int] = Field(default=None, primary_key=True)
-    user_id: Optional[int] = Field(index=True, default=None)
+    user_id: Optional[int] = Field(index=True, default="")
     api_key: str = Field(index=True, default="")
     endpoint: str = ""
     tenant_id: Optional[str] = Field(default=None)
@@ -463,6 +506,7 @@ class PriceData(SQLModel, table=True):
     price: Optional[float] = None
     source_url: Optional[str] = None
     source_name: Optional[str] = None
+    workspace_id: Optional[str] = Field(default="default", index=True, max_length=50)
     timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 class ExportOpportunity(SQLModel, table=True):
@@ -479,6 +523,7 @@ class ExportOpportunity(SQLModel, table=True):
     source_url: Optional[str] = None
     source_name: Optional[str] = None
     last_verified_at: Optional[datetime] = None
+    workspace_id: Optional[str] = Field(default="default", index=True, max_length=50)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 class MarketSearch(SQLModel, table=True):
@@ -504,6 +549,7 @@ class KnowledgeChunk(SQLModel, table=True):
     source: str = Field(default="", max_length=100)
     embedding: Optional[Dict] = Field(default=None, sa_column=Column(JSON))
     chunk_metadata: Dict = Field(default={}, sa_column=Column(JSON))
+    workspace_id: Optional[str] = Field(default="default", index=True, max_length=50)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 class ConsumerFeedback(SQLModel, table=True):
@@ -558,6 +604,7 @@ class SocialMention(SQLModel, table=True):
     sentiment: Optional[str] = Field(default=None, max_length=50)
     county: Optional[str] = Field(default=None, index=True, max_length=50)
     sector: Optional[str] = Field(default=None, index=True, max_length=100)
+    workspace_id: Optional[str] = Field(default="default", index=True, max_length=50)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 class Funding(SQLModel, table=True):
@@ -581,6 +628,7 @@ class Competitor(SQLModel, table=True):
     county: str = ""
     lat: float = 0
     lng: float = 0
+    workspace_id: Optional[str] = Field(default="default", index=True, max_length=50)
 
 class DetailedAnalysisRequest(BaseModel):
     product: str
@@ -604,10 +652,10 @@ class Buyer(SQLModel, table=True):
     country: str = ""
     product: str = ""
     hs: str = Field(default="", index=True, max_length=20)
-    source: str = Field(default="Volza", max_length=50)  # Volza | LinkedIn | Alibaba | KEPROBA | Manual
+    source: str = Field(default="Volza", max_length=50)
     shipments: Optional[int] = None
     last_shipment: Optional[str] = None
-    contact_locked: bool = Field(default=True)  # True until Premium / Volza license unlocks
+    contact_locked: bool = Field(default=True)
     contact_name: Optional[str] = None
     contact_email: Optional[str] = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
@@ -620,7 +668,7 @@ class BuyerSearchCache(SQLModel, table=True):
     product: str = ""
     hs: str = Field(default="", index=True, max_length=20)
     country: str = Field(default="", index=True)
-    result_json: str = ""  # JSON string of find_buyers() output - cached 7 days to control Volza cost
+    result_json: str = ""
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 class KeprobaRequest(SQLModel, table=True):
@@ -635,7 +683,7 @@ class KeprobaRequest(SQLModel, table=True):
     country: str = ""
     volume: str = ""
     message: str = ""
-    status: str = Field(default="pending", index=True)  # pending | sent | replied
+    status: str = Field(default="pending", index=True)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 class SavedFair(SQLModel, table=True):
@@ -648,15 +696,3 @@ class SavedFair(SQLModel, table=True):
     city: str = ""
     remind: bool = Field(default=True)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
-
-class WorkspaceInvite(SQLModel, table=True):
-    __tablename__ = "workspace_invites"
-    id: Optional[int] = Field(default=None, primary_key=True)
-    workspace_id: int = Field(foreign_key="workspaces.id", index=True)
-    email: str = Field(index=True)
-    role: str = Field(default="member")
-    token: str = Field(unique=True, index=True)
-    invited_by: Optional[int] = Field(default=None)
-    expires_at: Optional[datetime] = Field(default=None)
-    accepted_at: Optional[datetime] = Field(default=None)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
