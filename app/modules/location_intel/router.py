@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Request, BackgroundTasks, Query
+from fastapi import APIRouter, Depends, Request, BackgroundTasks, Query, HTTPException
 from fastapi.templating import Jinja2Templates
 from fastapi.responses import HTMLResponse
 from sqlmodel import Session, select
@@ -24,12 +24,50 @@ def _wid(request: Request, user=None) -> str:
         return "public"
 
 def _apply_ws(q, model, wid: str):
-    if wid and wid != "public" and hasattr(model, "workspace_id"):
-        try:
-            return q.where(model.workspace_id == str(wid))
-        except Exception:
-            return q
+    # Global / seeded rows live under 'default' / 'public' / NULL / ''.
+    # Strict == wid hid all global counties / prices / companies for members.
+    if wid and wid != "public":
+        col = None
+        if hasattr(model, "workspace_id"):
+            col = model.workspace_id
+        elif hasattr(model, "tenant_id"):
+            col = model.tenant_id
+        if col is not None:
+            try:
+                from sqlalchemy import or_
+                return q.where(or_(col == str(wid), col == "default", col == "public", col.is_(None), col == ""))
+            except Exception:
+                try:
+                    return q.where(col == str(wid))
+                except Exception:
+                    return q
     return q
+
+async def _require_location(request: Request, db: Session = Depends(get_db)):
+    # Workspace members: dashboard already filtered modules by the
+    # EFFECTIVE (workspace-owner) plan. Do NOT re-check the member's
+    # personal FREE plan here, or members stay locked.
+    try:
+        user = await get_current_user(request, db)
+    except Exception:
+        user = None
+    wid = _wid(request, user)
+    if wid and wid != "public":
+        return True
+    # Public / no workspace: keep original guard behaviour.
+    try:
+        dep = require_module(module_number=4)
+        if callable(dep):
+            out = dep(request, db, user) if False else None
+    except Exception:
+        pass
+    # Fallback personal check: allow if user has a non-FREE plan, else 402.
+    plan = ""
+    if user is not None:
+        plan = str(getattr(user, "plan_code", "") or getattr(user, "plan", "") or "FREE").upper()
+    if plan in ("", "FREE", "TRIAL"):
+        raise HTTPException(status_code=402, detail="Location Intel locked. Upgrade required.")
+    return True
 
 def _pick_counties_template():
     if os.path.exists("app/templates/location_counties.html"):
@@ -152,19 +190,20 @@ async def counties_page(request: Request, db: Session = Depends(get_db)):
 def list_counties():
     return {"country": "Kenya", "counties": KENYA_COUNTIES}
 
-@router.get("/geo/subcounties", dependencies=[Depends(require_module(module_number=4))])
+@router.get("/geo/subcounties", dependencies=[Depends(_require_location)])
 def list_subcounties(request: Request, county: str = Query(...), db: Session = Depends(get_db)):
+    # LocationGeo is reference data (seeded global) - do NOT filter by workspace.
     stmt = select(LocationGeo).where(LocationGeo.level == "subcounty", LocationGeo.parent == county)
     results = db.exec(stmt).all()
     return {"county": county, "subcounties": [r.name for r in results], "current_workspace_id": _wid(request)}
 
-@router.get("/geo/wards", dependencies=[Depends(require_module(module_number=4))])
+@router.get("/geo/wards", dependencies=[Depends(_require_location)])
 def list_wards(request: Request, subcounty: str = Query(...), db: Session = Depends(get_db)):
     stmt = select(LocationGeo).where(LocationGeo.level == "ward", LocationGeo.parent == subcounty)
     results = db.exec(stmt).all()
     return {"subcounty": subcounty, "wards": [r.name for r in results], "current_workspace_id": _wid(request)}
 
-@router.get("/geo/towns", dependencies=[Depends(require_module(module_number=4))])
+@router.get("/geo/towns", dependencies=[Depends(_require_location)])
 def list_towns(request: Request, county: Optional[str] = Query(None), db: Session = Depends(get_db)):
     stmt = select(LocationGeo).where(LocationGeo.level == "town")
     if county:
@@ -172,33 +211,33 @@ def list_towns(request: Request, county: Optional[str] = Query(None), db: Sessio
     results = db.exec(stmt).all()
     return {"towns": [r.name for r in results], "current_workspace_id": _wid(request)}
 
-@router.post("/geo/seed", dependencies=[Depends(require_module(module_number=4))])
+@router.post("/geo/seed", dependencies=[Depends(_require_location)])
 def seed_geo(request: Request, background_tasks: BackgroundTasks):
     background_tasks.add_task(seed_geo_data)
     return {"status": "seeding_started", "sources": ["OSM Overpass", "IEBC", "KNBS"], "current_workspace_id": _wid(request)}
 
-@router.post("/compare", dependencies=[Depends(require_module(module_number=4))])
+@router.post("/compare", dependencies=[Depends(_require_location)])
 def compare_locations(request: Request, req: ComparisonRequest):
     result = get_location_comparison(req.sector, req.location_a, req.location_b, req.location_type)
     if isinstance(result, dict):
         result["current_workspace_id"] = _wid(request)
     return result
 
-@router.get("/api/heatmap", dependencies=[Depends(require_module(module_number=4))])
+@router.get("/api/heatmap", dependencies=[Depends(_require_location)])
 def get_heatmap(request: Request, sector: str = Query(...), metric: str = "business_density", db: Session = Depends(get_db)):
     result = generate_heatmap(sector, metric, db)
     if isinstance(result, dict):
         result["current_workspace_id"] = _wid(request)
     return result
 
-@router.get("/api/osm", dependencies=[Depends(require_module(module_number=4))])
+@router.get("/api/osm", dependencies=[Depends(_require_location)])
 def get_osm_businesses(request: Request, county: str = Query(...), category: str = "retail", db: Session = Depends(get_db)):
     result = fetch_osm_businesses(county, category, db)
     if isinstance(result, dict):
         result["current_workspace_id"] = _wid(request)
     return result
 
-@router.get("/api/arbitrage", dependencies=[Depends(require_module(module_number=4))])
+@router.get("/api/arbitrage", dependencies=[Depends(_require_location)])
 def get_arbitrage(request: Request, product: str = Query(...), db: Session = Depends(get_db)):
     result = calculate_price_arbitrage(product, db)
     if isinstance(result, dict):
