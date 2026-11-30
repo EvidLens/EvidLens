@@ -1,0 +1,264 @@
+{% extends "competitive_engine/base.html" %}
+
+{% block title %}Strategic Analysis | EvidLens{% endblock %}
+
+{% block content %}
+
+<div class="container-fluid">
+
+    <h2>Strategic Analysis</h2>
+    <p class="text-muted">
+        Apply established strategic frameworks to competitive intelligence.
+    </p>
+
+    <div class="row g-3 mb-4">
+
+        {% set frameworks = [
+            ('SWOT Analysis', 'Strengths, weaknesses, opportunities and threats.'),
+            ('PESTLE Analysis', 'Political, economic, social, technological, legal and environmental factors.'),
+            ('Porter’s Five Forces', 'Industry structure and competitive pressure.'),
+            ('BCG Matrix', 'Portfolio positioning and growth assessment.'),
+            ('Ansoff Matrix', 'Market and product growth strategies.'),
+            ('VRIO Analysis', 'Value, rarity, imitability and organisation.'),
+            ('Value Chain', 'Activities and sources of competitive advantage.'),
+            ('Scenario Analysis', 'Alternative future market conditions.'),
+            ('Strategic Group Mapping', 'Competitive clusters and strategic positioning.')
+        ] %}
+
+        {% for title, description in frameworks %}
+        <div class="col-md-4">
+            <div class="card shadow-sm border-0 h-100">
+                <div class="card-body">
+                    <h5>{{ title }}</h5>
+                    <p class="text-muted">{{ description }}</p>
+                    <button class="btn btn-sm btn-outline-primary"
+                            onclick="selectFramework('{{ title }}')">
+                        Open Framework
+                    </button>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+
+    </div>
+
+    <div class="card shadow-sm border-0 mb-4">
+        <div class="card-header bg-white">
+            <h5 id="frameworkTitle">Analysis Workspace</h5>
+        </div>
+
+        <div class="card-body">
+            <form id="analysisForm">
+
+                <input type="hidden" id="framework">
+
+                <div class="mb-3">
+                    <label class="form-label">Framework *</label>
+                    <input type="text" id="frameworkDisplay" class="form-control" readonly placeholder="Select a framework above">
+                    <small class="text-muted">Click Open Framework on a card above.</small>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Competitor *</label>
+                    <select class="form-select" id="analysisCompetitor" required>
+                        <option value="">Select competitor...</option>
+                    </select>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Analysis Title *</label>
+                    <input type="text" id="analysisTitle" class="form-control" required>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Analysis Findings *</label>
+                    <textarea id="analysisContent" class="form-control"
+                              rows="7" required placeholder="Write only what the evidence supports. If a claim has no evidence, do not write it as a finding."></textarea>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Strategic Implications</label>
+                    <textarea id="implications" class="form-control"
+                              rows="4"></textarea>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Evidence — Source URL / Reference *</label>
+                    <input type="text" id="analysisEvidence" class="form-control"
+                           placeholder="e.g. Observation #12, Pricing record, Annual Report 2025" required>
+                    <small class="text-muted">No evidence = not saved. An analysis without evidence is opinion.</small>
+                </div>
+
+                <button type="submit" class="btn btn-primary">
+                    Save Strategic Analysis
+                </button>
+
+            </form>
+
+            <div id="analysisMessage" class="mt-3"></div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-header bg-white">
+            <h5>Saved Analyses (<span id="analysisCount">0</span>)</h5>
+        </div>
+        <div class="card-body">
+            <div class="table-responsive">
+                <table class="table table-hover">
+                    <thead>
+                        <tr>
+                            <th>Framework</th>
+                            <th>Competitor</th>
+                            <th>Title</th>
+                            <th>Evidence</th>
+                            <th>Date</th>
+                        </tr>
+                    </thead>
+                    <tbody id="analysisTable">
+                        <tr><td colspan="5" class="text-center">Loading saved analyses...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let competitorNames = {};
+
+async function loadCompetitorsForSelect() {
+    try {
+        const res = await fetch("/api/competitive/competitors?limit=200");
+        if (!res.ok) return;
+        const data = await res.json();
+        const list = Array.isArray(data) ? data : data.items || [];
+        const sel = document.getElementById("analysisCompetitor");
+        list.forEach(function (c) {
+            competitorNames[c.id] = c.name;
+            const opt = document.createElement("option");
+            opt.value = c.id;
+            opt.textContent = c.name;
+            sel.appendChild(opt);
+        });
+    } catch (e) { console.error(e); }
+}
+
+function selectFramework(name) {
+    document.getElementById("framework").value = name;
+    document.getElementById("frameworkDisplay").value = name;
+    document.getElementById("frameworkTitle").textContent = name + " Workspace";
+    if (!document.getElementById("analysisTitle").value) {
+        document.getElementById("analysisTitle").value = name;
+    }
+    document.getElementById("frameworkTitle").scrollIntoView({ behavior: "smooth" });
+}
+
+async function loadAnalyses() {
+    try {
+        const res = await fetch("/api/competitive/analyses?limit=200");
+        if (!res.ok) throw new Error("Could not load analyses");
+        const data = await res.json();
+        const records = Array.isArray(data) ? data : data.items || [];
+
+        document.getElementById("analysisCount").textContent = records.length;
+
+        const tbody = document.getElementById("analysisTable");
+        tbody.innerHTML = "";
+        if (!records.length) {
+            tbody.innerHTML = '<tr><td colspan="5" class="text-center">No strategic analyses saved yet.</td></tr>';
+            return;
+        }
+
+        records.forEach(function (item) {
+            const row = document.createElement("tr");
+            const fw = document.createElement("td");
+            fw.textContent = item.framework || "—";
+            const comp = document.createElement("td");
+            comp.textContent = item.competitor_name || competitorNames[item.competitor_id] || ("#" + (item.competitor_id || "—"));
+            const title = document.createElement("td");
+            title.textContent = item.title || "—";
+            if (item.content || item.implications) {
+                title.title = [item.content, item.implications].filter(Boolean).join("\n\nImplications: ");
+            }
+            const ev = document.createElement("td");
+            const evVal = item.source_url || item.evidence || item.source;
+            if (evVal && String(evVal).startsWith("http")) {
+                const a = document.createElement("a");
+                a.href = evVal; a.target = "_blank"; a.rel = "noopener"; a.textContent = "View evidence";
+                ev.appendChild(a);
+            } else {
+                ev.textContent = evVal || "No evidence recorded";
+            }
+            const date = document.createElement("td");
+            date.textContent = item.created_at ? new Date(item.created_at).toLocaleDateString() : "—";
+            [fw, comp, title, ev, date].forEach(function (c) { row.appendChild(c); });
+            tbody.appendChild(row);
+        });
+    } catch (e) { console.error(e); }
+}
+
+document.getElementById("analysisForm").addEventListener("submit", async function(e) {
+    e.preventDefault();
+
+    const msg = document.getElementById("analysisMessage");
+    const framework = document.getElementById("framework").value.trim();
+    const evidence = document.getElementById("analysisEvidence").value.trim();
+
+    // ONLY REAL THINGS: no framework selected, or no evidence = not saved.
+    if (!framework) {
+        msg.className = "alert alert-danger";
+        msg.textContent = "Select a framework first - click Open Framework on a card above.";
+        return;
+    }
+    if (!evidence) {
+        msg.className = "alert alert-danger";
+        msg.textContent = "Evidence is required. An analysis without evidence is opinion, not intelligence.";
+        return;
+    }
+
+    const payload = {
+        framework: framework,
+        competitor_id: Number(document.getElementById("analysisCompetitor").value),
+        title: document.getElementById("analysisTitle").value.trim(),
+        content: document.getElementById("analysisContent").value.trim(),
+        implications: document.getElementById("implications").value.trim() || null,
+        source_url: evidence,
+        source: evidence,
+        evidence: evidence,
+    };
+
+    try {
+        const response = await fetch("/api/competitive/analyses", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(payload)
+        });
+
+        if (!response.ok) {
+            const err = await response.json().catch(function () { return {}; });
+            throw new Error(err.detail || "Unable to save analysis");
+        }
+
+        msg.className = "alert alert-success";
+        msg.textContent = "Strategic analysis saved successfully.";
+        this.reset();
+        document.getElementById("framework").value = "";
+        document.getElementById("frameworkDisplay").value = "";
+        document.getElementById("frameworkTitle").textContent = "Analysis Workspace";
+        loadAnalyses();
+
+    } catch (error) {
+        msg.className = "alert alert-danger";
+        msg.textContent = error.message;
+    }
+});
+
+loadCompetitorsForSelect();
+loadAnalyses();
+</script>
+{% endblock %}
