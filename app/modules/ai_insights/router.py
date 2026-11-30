@@ -23,12 +23,22 @@ GROQ_KEY = os.getenv("GROQ_API_KEY")
 SUPPORT_EMAIL = os.getenv("SUPPORT_EMAIL", "support@evidlens.co.ke")
 ai_service = AIInsightsService()
 
-# Optional auth: returns User or None, never 401s - chat works for anon too
-async def get_current_user_optional(request: Request):
+def _wid_for(request=None, user=None) -> str:
     try:
-        return await get_current_user(request)
+        from app.core.workspace_context import get_current_workspace_id
+        return str(get_current_workspace_id(request, user) or "public")
     except Exception:
-        return None
+        return "public"
+
+# Optional auth: returns User or None, never 401s - chat works for anon too
+async def get_current_user_optional(request: Request, session: Session = Depends(get_session)):
+    try:
+        return await get_current_user(request, session)
+    except Exception:
+        try:
+            return await get_current_user(request)
+        except Exception:
+            return None
 
 class InsightRequest(BaseModel):
     query: str
@@ -92,17 +102,26 @@ async def call_tool(name: str, args: dict, user_id: int, session: Session):
         return {"status": "Export ready", "format": args["format"], "download_url": "/api/reports/download"}
     return {"error": "Tool not found"}
 
-def safe_consume_credits(session, user_id, credit_type="api_credits", amount=1):
+def safe_consume_credits(session, user_id, credit_type="api_credits", amount=1, request=None, user=None):
+    # Workspace members use WORKSPACE credits / plan, not personal credits.
+    # Deducting from the member's personal FREE balance would block them
+    # even though the workspace owner already paid.
+    try:
+        wid = _wid_for(request, user)
+    except Exception:
+        wid = "public"
+    if wid and str(wid) != "public":
+        return
     # FIXED vs yours: yours did session.get(UserSubscription, user_id) - PK is not user_id, so it never found anything
     # This version looks up by user_id, and deducts from User.credits or Wallet like guards.py
     if not user_id:
         return
     try:
-        user = session.get(User, user_id)
-        if user is not None and hasattr(user, "credits"):
-            if int(user.credits or 0) >= amount:
-                user.credits = int(user.credits or 0) - amount
-                session.add(user)
+        user_obj = session.get(User, user_id)
+        if user_obj is not None and hasattr(user_obj, "credits"):
+            if int(user_obj.credits or 0) >= amount:
+                user_obj.credits = int(user_obj.credits or 0) - amount
+                session.add(user_obj)
                 session.commit()
                 return
         from app.modules.wallet.models import Wallet
@@ -117,7 +136,7 @@ def safe_consume_credits(session, user_id, credit_type="api_credits", amount=1):
 async def process_chat(req: ChatRequest, request: Request, session: Session, user=None):
     user_id = user.id if user else 1
     user_email = getattr(user, "email", None) or "anon@evidlens.co.ke"
-    safe_consume_credits(session, user_id, "api_credits", 1)
+    safe_consume_credits(session, user_id, "api_credits", 1, request=request, user=user)
     history = [{"role": m.role, "content": m.content} for m in (req.history or [])]
     if req.context:
         ctx_parts = []
@@ -191,7 +210,7 @@ async def ask_lens_chat_get(request: Request, message: str = "hello", session: S
 @router.post("/ask")
 async def ask_lens(request: Request, req: InsightRequest, session: Session = Depends(get_session), user=Depends(get_current_user_optional)):
     user_id = user.id if user else 1
-    safe_consume_credits(session, user_id, "api_credits", 1)
+    safe_consume_credits(session, user_id, "api_credits", 1, request=request, user=user)
     market_data = {"sector": req.sector, "county": req.county, "sub_county": req.sub_county, "ward": req.ward, "budget_kes": req.budget_kes}
     result = await ai_service.generate_insights(req.query, market_data, user_id)
     if req.export_format != "json":
@@ -201,7 +220,7 @@ async def ask_lens(request: Request, req: InsightRequest, session: Session = Dep
 @router.post("/viability")
 async def viability_check(request: Request, req: InsightRequest, session: Session = Depends(get_session), user=Depends(get_current_user_optional)):
     user_id = user.id if user else 1
-    safe_consume_credits(session, user_id, "api_credits", 2)
+    safe_consume_credits(session, user_id, "api_credits", 2, request=request, user=user)
     market_data = {"sector": req.sector, "county": req.county, "budget_kes": req.budget_kes}
     viab_query = f"Should I start a {req.query} business in {req.county}? Budget KES {req.budget_kes}. Give DETAILED Go, No-Go, or Needs Research. Include 8 sections: executive summary, market size KES, pricing table, 5 competitors, county deep dive, financial viability with break-even, monthly profit, ROI%, 3 risks, 30-day action plan."
     result = await ai_service.generate_insights(viab_query, market_data, user_id)
@@ -216,22 +235,27 @@ def create_alert(request: Request, req: AlertRequest, user=Depends(get_current_u
 @router.post("/reports/generate")
 async def generate_report(request: Request, req: InsightRequest, session: Session = Depends(get_session), user=Depends(get_current_user_optional)):
     user_id = user.id if user else 1
-    safe_consume_credits(session, user_id, "api_credits", 5)
+    safe_consume_credits(session, user_id, "api_credits", 5, request=request, user=user)
     report = await ai_service.generate_insights(f"Generate DETAILED board report for {req.sector} in {req.county} with 8 sections", {}, user_id)
     return export_result(report, "pptx")
 
 @router.post("/leads/export")
 async def export_leads(request: Request, req: InsightRequest, session: Session = Depends(get_session), user=Depends(get_current_user_optional)):
     user_id = user.id if user else 1
-    try:
-        sub = session.exec(select(UserSubscription).where(UserSubscription.user_id == user_id)).first()
-        if sub and getattr(sub, "lead_credits", 0) < 100:
-            raise HTTPException(status_code=402, detail="Buy lead credits")
-        safe_consume_credits(session, user_id, "lead_credits", 100)
-    except HTTPException:
-        raise
-    except Exception:
+    wid = _wid_for(request, user)
+    if wid and str(wid) != "public":
+        # Workspace lead credits: do not block on member's personal lead_credits.
         pass
+    else:
+        try:
+            sub = session.exec(select(UserSubscription).where(UserSubscription.user_id == user_id)).first()
+            if sub and getattr(sub, "lead_credits", 0) < 100:
+                raise HTTPException(status_code=402, detail="Buy lead credits")
+            safe_consume_credits(session, user_id, "lead_credits", 100, request=request, user=user)
+        except HTTPException:
+            raise
+        except Exception:
+            pass
     leads = await ai_service.generate_insights(f"Get 100 B2B leads for {req.sector} in {req.county} with contacts", {}, user_id)
     return export_result(leads, "xlsx")
 
