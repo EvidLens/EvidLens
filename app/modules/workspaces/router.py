@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from app.core.db import get_session as get_db
 from app.core.guards import get_current_user
 from app.core.models import User
-from app.core.plans import PLANS, get_plan
+from app.core.plans import PLANS, get_plan, check_workspace_limit, check_member_limit
 from app.core.workspace import get_active_workspace_id, get_member_role, can_admin, can_access, log_audit
 
 router = APIRouter(prefix="/workspaces", tags=["Workspaces"])
@@ -84,12 +84,18 @@ async def _form_or_json(request, fields):
         return {k: f.get(k) for k in fields}
     except Exception: return {}
 
-def _count_owned(db, uid): 
+def _count_owned(db, uid):
     try: return db.execute(text("SELECT COUNT(*) FROM workspaces WHERE owner_id=:u"), {"u": uid}).fetchone()[0]
     except Exception: return 0
 def _count_members(db, wid):
     try: return db.execute(text("SELECT COUNT(*) FROM workspace_members WHERE workspace_id=:w"), {"w": wid}).fetchone()[0]
     except Exception: return 0
+
+def _members_for(db, wid):
+    try:
+        rows = db.exec(select(WorkspaceMember).where(WorkspaceMember.workspace_id == wid)).all()
+        return [{"user_id": m.user_id, "full_name": getattr(m, "full_name", None) or getattr(m, "email", "User"), "email": getattr(m, "email", ""), "role": getattr(m, "role", "member") or "member"} for m in rows]
+    except Exception: return []
 
 @router.get("", response_class=HTMLResponse)
 @router.get("/", response_class=HTMLResponse)
@@ -100,12 +106,11 @@ async def list_workspaces(request: Request, current_user: User = Depends(get_cur
         cur_id = getattr(real, "current_workspace_id", None)
         try:
             rows = db.execute(text("SELECT DISTINCT w.id, w.name, w.plan, w.credits, w.sector, w.county FROM workspaces w LEFT JOIN workspace_members m ON m.workspace_id=w.id WHERE w.owner_id=:u OR m.user_id=:u ORDER BY w.id DESC"), {"u": real.id}).fetchall()
-            for r in rows: workspaces.append({"id": r[0], "name": r[1], "plan": r[2] or "Free", "credits": r[3] or 0, "sector": r[4], "county": r[5], "members": [], "member_count": 0})
+            for r in rows: workspaces.append({"id": r[0], "name": r[1], "plan": r[2] or "Free", "credits": r[3] or 0, "sector": r[4], "county": r[5], "members": _members_for(db, r[0]), "member_count": _count_members(db, r[0])})
         except Exception as e:
-            logger.exception(e); 
+            logger.exception(e)
             try: db.rollback()
             except Exception: pass
-    # Pending invites for this user
     invites = []
     if real and HAS_MODEL:
         try:
@@ -125,16 +130,15 @@ async def create_workspace(request: Request, name: Optional[str] = Form(None), c
     name = (name or body.get("name") or "").strip()
     if not name: return JSONResponse({"ok": False, "error": "Workspace name is required"}, status_code=400)
     if len(name) > 80: name = name[:80]
-    # Plan limit: count owned, plan = current workspace plan or Free
-    cur_plan = PLANS["FREE"]
+    # Plan limit: use plans.py helper, not duplicated logic
+    cur_plan_code = "Free"
     try:
         if getattr(real, "current_workspace_id", None):
             cur = db.get(Workspace, real.current_workspace_id)
-            if cur: cur_plan = get_plan(cur)
+            if cur: cur_plan_code = cur.plan
     except Exception: pass
-    max_ws = cur_plan["max_workspaces"]
-    if max_ws is not None and _count_owned(db, real.id) >= max_ws:
-        return JSONResponse({"ok": False, "error": f"Plan limit: {cur_plan['name']} allows {max_ws} workspace(s). Upgrade to create more."}, status_code=403)
+    allowed, err = check_workspace_limit(cur_plan_code, _count_owned(db, real.id))
+    if not allowed: return JSONResponse({"ok": False, "error": err}, status_code=403)
     try:
         ws = Workspace(name=name, owner_id=real.id, plan="Free", credits=PLANS["FREE"]["credits_per_month"], sector=body.get("sector"), county=body.get("county"), currency=body.get("currency") or "KES")
         db.add(ws); db.commit(); db.refresh(ws)
@@ -143,7 +147,6 @@ async def create_workspace(request: Request, name: Optional[str] = Form(None), c
         except Exception:
             try: db.rollback()
             except Exception: pass
-        # Template: seed competitive settings categories if template chosen
         tpl = TEMPLATES.get((body.get("template") or "").lower())
         if tpl:
             try:
@@ -195,11 +198,9 @@ async def invite_member(request: Request, workspace_id: int, current_user: User 
     email = str(body.get("email") or "").strip().lower(); role = str(body.get("role") or "member").lower()
     if not email or "@" not in email: return JSONResponse({"ok": False, "error": "Valid email required"}, status_code=400)
     if role not in ["admin", "member", "viewer"]: return JSONResponse({"ok": False, "error": "Role must be admin, member or viewer"}, status_code=400)
-    max_m = get_plan(ws)["max_members"]
-    if max_m is not None and _count_members(db, workspace_id) >= max_m:
-        return JSONResponse({"ok": False, "error": f"Plan limit: {get_plan(ws)['name']} allows {max_m} members."}, status_code=403)
+    allowed, err = check_member_limit(ws, _count_members(db, workspace_id))
+    if not allowed: return JSONResponse({"ok": False, "error": err}, status_code=403)
     try:
-        # If user exists, add directly. If not, create invite token — auto-joins on signup.
         target = None
         if HAS_AUTH_USER and AuthUser is not None: target = db.exec(select(AuthUser).where(AuthUser.email == email)).first()
         if not target: target = db.exec(select(User).where(User.email == email)).first()
@@ -210,7 +211,6 @@ async def invite_member(request: Request, workspace_id: int, current_user: User 
             db.add(WorkspaceMember(workspace_id=workspace_id, user_id=target.id, role=role, full_name=getattr(target, "full_name", None), email=email)); db.commit()
             log_audit(db, ws.id, real.id, "member_invited", "member", target.id, None, email)
             return JSONResponse({"ok": True, "member": {"email": email, "role": role}, "joined": True})
-        # Non-user: invite token
         token = secrets.token_urlsafe(24)
         inv = WorkspaceInvite(workspace_id=workspace_id, email=email, role=role, token=token, invited_by=real.id, expires_at=datetime.utcnow() + timedelta(days=7))
         db.add(inv); db.commit()
@@ -300,7 +300,6 @@ async def delete_workspace(request: Request, workspace_id: int, current_user: Us
     if not ws: return JSONResponse({"ok": False, "error": "Workspace not found"}, status_code=404)
     if ws.owner_id != real.id: return JSONResponse({"ok": False, "error": "Only owner can delete"}, status_code=403)
     try:
-        # Delete all workspace-scoped data — GDPR: no orphan rows
         for tbl in ["competitors", "price_data", "market_metrics", "risks", "social_mentions", "knowledge_chunks", "export_opportunities", "competitive_settings", "competitive_integrations", "audit_logs"]:
             try: db.execute(text(f"DELETE FROM {tbl} WHERE workspace_id = :w"), {"w": str(workspace_id)})
             except Exception:
@@ -322,18 +321,16 @@ async def delete_workspace(request: Request, workspace_id: int, current_user: Us
 @router.get("/{workspace_id}", response_class=HTMLResponse)
 async def workspace_detail(request: Request, workspace_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     real = _get_real_user(db, request, current_user)
-    ws = None; members = []; my_role = None
+    ws = None; members = []; my_role = None; audit_list = []
     if real:
         ws = db.get(Workspace, workspace_id)
         my_role = get_member_role(db, workspace_id, real.id) if ws else None
         if not my_role: ws = None
         if ws:
-            mrows = db.exec(select(WorkspaceMember).where(WorkspaceMember.workspace_id == workspace_id)).all()
-            members = [{"user_id": m.user_id, "full_name": getattr(m, "full_name", None) or getattr(m, "email", "User"), "email": getattr(m, "email", ""), "role": getattr(m, "role", "member") or "member"} for m in mrows]
-            # Audit trail for this workspace
+            members = _members_for(db, workspace_id)
             try:
                 audit = db.execute(text("SELECT user_id, action, entity_type, created_at FROM audit_logs WHERE workspace_id=:w ORDER BY id DESC LIMIT 30"), {"w": str(workspace_id)}).fetchall()
-            except Exception: audit = []
-            audit_list = [{"user_id": a[0], "action": a[1], "entity": a[2], "at": str(a[3])} for a in audit]
+                audit_list = [{"user_id": a[0], "action": a[1], "entity": a[2], "at": str(a[3])} for a in audit]
+            except Exception: audit_list = []
     if not ws: return RedirectResponse("/workspaces?error=Not+found", status_code=303)
     return templates.TemplateResponse("workspaces.html", {"request": request, "current_user": current_user, "user": current_user, "workspaces": [{"id": ws.id, "name": ws.name, "plan": ws.plan, "credits": ws.credits, "sector": getattr(ws, "sector", None), "county": getattr(ws, "county", None), "members": members, "member_count": len(members), "owner_id": ws.owner_id}], "current_workspace_id": workspace_id, "detail_mode": True, "my_role": my_role, "audit": audit_list})
