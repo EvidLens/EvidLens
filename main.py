@@ -69,6 +69,37 @@ from app.modules.risk_sentinel.router import router as risk_router
 from app.modules.risk_sentinel.models import Risk, RiskAudit  # noqa: F401
 from app.modules.competitive_engine.settings_router import router as competitive_settings_router
 from app.core.plans import is_admin, get_plan as get_plan_for_user
+# HARDCODED ADMIN FALLBACK — do NOT rely on Render env alone.
+# If ADMIN_EMAIL is missing / has a space / not redeployed, this still works.
+HARDCODED_ADMINS = {"kijjoo98@gmail.com"}
+def _is_admin(user) -> bool:
+    try:
+        if is_admin(user):
+            return True
+    except Exception:
+        pass
+    try:
+        email = (getattr(user, "email", "") or "").strip().lower()
+        if email in HARDCODED_ADMINS:
+            return True
+    except Exception:
+        pass
+    return False
+def _effective_plan(workspace, user):
+    # Admin: ENTERPRISE in code, even if DB says Free / workspace is None.
+    if _is_admin(user):
+        try:
+            from app.core.plans import PLANS
+            return PLANS["ENTERPRISE"]
+        except Exception:
+            return {"code": "ENTERPRISE", "engines": ["competitive", "demand", "pricing", "location", "consumer", "risk", "policy", "knowledge", "reports", "ai", "export", "funding", "local_sales"]}
+    try:
+        return get_plan_for_user(workspace, user=user)
+    except Exception:
+        try:
+            return get_plan_for_user(workspace)
+        except Exception:
+            return {"code": "FREE", "engines": ["competitive", "demand", "pricing"]}
 UTC = timezone.utc
 scheduler = AsyncIOScheduler(timezone=getattr(settings, "SCHEDULER_TIMEZONE", "Africa/Nairobi"))
 APP_VERSION = "2.6.4"
@@ -76,10 +107,7 @@ app = FastAPI(title="EvidLens API", version=APP_VERSION, docs_url="/docs", redoc
 app.add_middleware(SessionMiddleware, secret_key=os.getenv("SECRET_KEY", "evidlens-secret-key-change-2026-strong-random"), same_site="lax", https_only=True)
 app.add_middleware(CORSMiddleware, allow_origins=["https://app.evidlens.co.ke", "https://evidlens.co.ke", "https://www.evidlens.co.ke", "http://localhost:3000", "http://localhost:5173", "http://localhost:8000"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 app.add_middleware(AuthMiddleware)
-
-# ---------- WORKSPACE HELPERS (for base.html switcher + home gating) ----------
 def _get_workspaces_for_user(db: Session, user_id: int):
-    """List of {id, name, plan, credits} this user owns or is member of. Safe: returns [] on any error."""
     try:
         rows = db.execute(text("SELECT DISTINCT w.id, w.name, w.plan, w.credits FROM workspaces w LEFT JOIN workspace_members m ON m.workspace_id=w.id WHERE w.owner_id=:u OR m.user_id=:u ORDER BY w.id DESC"), {"u": user_id}).fetchall()
         return [{"id": r[0], "name": r[1], "plan": r[2] or "Free", "credits": r[3] or 0, "members": [], "member_count": 0} for r in rows]
@@ -87,7 +115,6 @@ def _get_workspaces_for_user(db: Session, user_id: int):
         try: db.rollback()
         except Exception: pass
         return []
-
 def _get_active_workspace(db: Session, current_user):
     wid = getattr(current_user, "current_workspace_id", None) if current_user else None
     if not wid: return None
@@ -96,7 +123,6 @@ def _get_active_workspace(db: Session, current_user):
         return db.get(_WS, int(wid))
     except Exception:
         return None
-
 async def get_current_user_optional(request: Request, db: Session = Depends(get_db)) -> Optional[AuthUser]:
     user_id = request.cookies.get("user_id")
     if not user_id:
@@ -111,12 +137,9 @@ async def get_current_user_optional(request: Request, db: Session = Depends(get_
             return None
         return user
     except Exception:
-        try:
-            db.rollback()
-        except Exception:
-            pass
+        try: db.rollback()
+        except Exception: pass
         return None
-
 def safe_job(job_func, job_name: str):
     try:
         print(f"[{job_name}] Running...")
@@ -125,7 +148,6 @@ def safe_job(job_func, job_name: str):
     except Exception as e:
         print(f"[{job_name}] FAILED: {e}")
         traceback.print_exc()
-
 def fix_auth_user_table():
     cols = []
     cols.append("ADD COLUMN IF NOT EXISTS phone VARCHAR")
@@ -158,7 +180,6 @@ def fix_auth_user_table():
         print("✓ AUTH_USER MIGRATED")
     except Exception as e:
         print(f"AUTH_USER error: {e}")
-
 def fix_reports_table():
     enum_sqls = []
     enum_sqls.append("ALTER TABLE reports ALTER COLUMN format TYPE VARCHAR(20) USING format::text")
@@ -204,7 +225,6 @@ def fix_reports_table():
         print("✓ REPORTS MIGRATED")
     except Exception as e:
         print(f"REPORTS error: {e}")
-
 def fix_company_table():
     cols = []
     cols.append("ADD COLUMN IF NOT EXISTS rating FLOAT DEFAULT 0")
@@ -223,7 +243,6 @@ def fix_company_table():
         print("✓ COMPANY MIGRATED - rating + reviews added")
     except Exception as e:
         print(f"COMPANY error: {e}")
-
 def fix_export_opportunities_table():
     sqls = []
     sqls.append("ALTER TABLE export_opportunities ADD COLUMN IF NOT EXISTS county VARCHAR(100)")
@@ -246,7 +265,6 @@ def fix_export_opportunities_table():
         print("✓ EXPORT_OPPORTUNITIES MIGRATED - country default Kenya")
     except Exception as e:
         print(f"EXPORT_OPPORTUNITIES error: {e}")
-
 def fix_audit_table():
     try:
         with engine.connect() as conn:
@@ -261,7 +279,6 @@ def fix_audit_table():
         print("✓ AUDIT_LOGS READY")
     except Exception as e:
         print(f"AUDIT error: {e}")
-
 def fix_reports_tenant():
     try:
         with engine.connect() as conn:
@@ -273,7 +290,6 @@ def fix_reports_tenant():
         print("✓ REPORTS tenant_id READY")
     except Exception as e:
         print(f"REPORTS tenant error: {e}")
-
 def fix_usersubscription_table():
     cols = []
     cols.append("ADD COLUMN IF NOT EXISTS plan_name VARCHAR DEFAULT 'FREE'")
@@ -306,7 +322,6 @@ def fix_usersubscription_table():
         print("✓ USERSUBSCRIPTION MIGRATED")
     except Exception as e:
         print(f"USERSUBSCRIPTION error: {e}")
-
 def fix_live_tables():
     sqls = []
     sqls.append("ALTER TABLE price_data ADD COLUMN IF NOT EXISTS source_url TEXT")
@@ -332,7 +347,6 @@ def fix_live_tables():
         print("✓ LIVE TABLES MIGRATED")
     except Exception as e:
         print(f"LIVE TABLES error: {e}")
-
 def fix_risk_tables():
     try:
         with engine.connect() as conn:
@@ -350,7 +364,6 @@ def fix_risk_tables():
         print("✓ RISK TABLES READY")
     except Exception as e:
         print(f"RISK TABLES error: {e}")
-
 def fix_workspace_fks():
     try:
         with engine.connect() as conn:
@@ -379,7 +392,6 @@ def fix_workspace_fks():
                 print("✓ WORKSPACE FKs: no workspace FKs found at all - table may not exist yet")
     except Exception as e:
         print(f"WORKSPACE FK error: {e}")
-
 def fix_competitive_settings_tables():
     try:
         with engine.connect() as conn:
@@ -437,8 +449,6 @@ def fix_competitive_settings_tables():
         print("✓ COMPETITIVE SETTINGS MIGRATED")
     except Exception as e:
         print(f"COMPETITIVE SETTINGS error: {e}")
-
-# ---------- NEW: WORKSPACE TABLES + ISOLATION + CREDITS ----------
 def fix_workspace_tables():
     try:
         with engine.connect() as conn:
@@ -484,25 +494,19 @@ def fix_workspace_tables():
         print("✓ WORKSPACE TABLES MIGRATED")
     except Exception as e:
         print(f"WORKSPACE TABLES error: {e}")
-
 def reset_workspace_credits():
     try:
-        # ADMIN BYPASS — never reset admin workspaces to Free credits.
-        # Admin workspaces are owned by ADMIN_EMAIL, keep 999999 + ENTERPRISE.
         with engine.connect() as conn:
-            # First: ensure any workspace owned by admin stays ENTERPRISE / 999999
             try:
-                admin_email = os.getenv("ADMIN_EMAIL", "kijjoo98@gmail.com")
-                conn.execute(text("UPDATE workspaces SET plan='ENTERPRISE', credits=999999 WHERE owner_id IN (SELECT id FROM auth_user WHERE lower(email)=lower(:e))"), {"e": admin_email})
+                conn.execute(text("UPDATE workspaces SET plan='ENTERPRISE', credits=999999 WHERE owner_id IN (SELECT id FROM auth_user WHERE lower(email)=lower('kijjoo98@gmail.com'))"))
                 conn.commit()
             except Exception:
                 conn.rollback()
             rows = conn.execute(text("SELECT id, plan, owner_id FROM workspaces")).fetchall()
             for wid, plan_name, owner_id in rows:
-                # Skip admin-owned workspaces
                 try:
                     owner = conn.execute(text("SELECT lower(email) FROM auth_user WHERE id=:id"), {"id": owner_id}).scalar() if owner_id else None
-                    if owner and owner.strip().lower() == os.getenv("ADMIN_EMAIL", "kijjoo98@gmail.com").strip().lower():
+                    if owner and owner.strip().lower() in HARDCODED_ADMINS:
                         continue
                 except Exception:
                     pass
@@ -515,7 +519,6 @@ def reset_workspace_credits():
         print("✓ WORKSPACE CREDITS RESET")
     except Exception as e:
         print(f"CREDITS RESET error: {e}")
-
 def force_create_tables():
     tables = []
     tables.append("""CREATE TABLE IF NOT EXISTS company (id SERIAL PRIMARY KEY, name VARCHAR, sector VARCHAR, county VARCHAR, description TEXT, rating FLOAT DEFAULT 0, reviews INTEGER DEFAULT 0, lat FLOAT DEFAULT 0, lng FLOAT DEFAULT 0, created_at TIMESTAMP DEFAULT NOW())""")
@@ -540,7 +543,6 @@ def force_create_tables():
         print("✓ TABLES ENSURED")
     except Exception as e:
         print(f"Force create failed: {e}")
-
 @app.on_event("startup")
 def on_startup():
     try:
@@ -622,7 +624,6 @@ def on_startup():
         print("✓ Scheduler ON - PRODUCTION ONLY, NO SEED")
     except Exception as e:
         print(f"Scheduler skip: {e}")
-
 @app.on_event("shutdown")
 def shutdown_event():
     try:
@@ -634,7 +635,6 @@ def shutdown_event():
         shutdown_scheduler()
     except Exception:
         pass
-
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 templates = Jinja2Templates(directory="app/templates", auto_reload=True)
 app.include_router(risk_router)
@@ -664,182 +664,143 @@ app.include_router(data.router)
 app.include_router(meta.router)
 app.include_router(pulse_enterprise_router)
 app.include_router(competitive_settings_router)
-
 def _competitive_page(request: Request, template_name: str, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     if current_user is None:
         return RedirectResponse(url="/login", status_code=302)
-    ctx = {"request": request, "current_user": current_user, "workspaces": _get_workspaces_for_user(db, current_user.id), "current_workspace_id": getattr(current_user, "current_workspace_id", None)}
+    ctx = {"request": request, "current_user": current_user, "workspaces": _get_workspaces_for_user(db, current_user.id), "current_workspace_id": getattr(current_user, "current_workspace_id", None), "is_admin": _is_admin(current_user), "plan_code": "ENTERPRISE" if _is_admin(current_user) else None}
     try:
         return templates.TemplateResponse(template_name, ctx)
     except Exception as e:
         print(f"TemplateNotFound: {template_name} - falling back to dashboard.html - {e}")
         return templates.TemplateResponse("dashboard.html", {**ctx, "missing_template": template_name})
-
 @app.get("/competitive", response_class=HTMLResponse)
 def competitive_home(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     return _competitive_page(request, "competitive_engine/competitive_dashboard.html", current_user, db)
-
 @app.get("/competitive/dashboard", response_class=HTMLResponse)
 def competitive_dashboard(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     return _competitive_page(request, "competitive_engine/competitive_dashboard.html", current_user, db)
-
 @app.get("/competitive/competitors", response_class=HTMLResponse)
 def competitive_competitors(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     return _competitive_page(request, "competitive_engine/competitors.html", current_user, db)
-
 @app.get("/competitive/competitors/{competitor_id}", response_class=HTMLResponse)
 def competitive_profile(request: Request, competitor_id: int, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     if current_user is None:
         return RedirectResponse(url="/login", status_code=302)
-    ctx = {"request": request, "current_user": current_user, "competitor_id": competitor_id, "workspaces": _get_workspaces_for_user(db, current_user.id), "current_workspace_id": getattr(current_user, "current_workspace_id", None)}
+    ctx = {"request": request, "current_user": current_user, "competitor_id": competitor_id, "workspaces": _get_workspaces_for_user(db, current_user.id), "current_workspace_id": getattr(current_user, "current_workspace_id", None), "is_admin": _is_admin(current_user), "plan_code": "ENTERPRISE" if _is_admin(current_user) else None}
     try:
         return templates.TemplateResponse("competitive_engine/competitor_profile.html", ctx)
     except Exception as e:
         print(f"TemplateNotFound: competitor_profile.html - falling back to dashboard.html - {e}")
         return templates.TemplateResponse("dashboard.html", {**ctx, "missing_template": "competitive_engine/competitor_profile.html"})
-
 @app.get("/competitive/discover", response_class=HTMLResponse)
 def competitive_discover(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     return _competitive_page(request, "competitive_engine/competitor_discovery.html", current_user, db)
-
 @app.get("/competitive/monitoring", response_class=HTMLResponse)
 def competitive_monitoring(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     return _competitive_page(request, "competitive_engine/competitive_monitoring.html", current_user, db)
-
 @app.get("/competitive/alerts", response_class=HTMLResponse)
 def competitive_alerts(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     return _competitive_page(request, "competitive_engine/competitive_alerts.html", current_user, db)
-
 @app.get("/competitive/market-position", response_class=HTMLResponse)
 def competitive_market_position(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     return _competitive_page(request, "competitive_engine/market_position.html", current_user, db)
-
 @app.get("/competitive/pricing", response_class=HTMLResponse)
 def competitive_pricing(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     return _competitive_page(request, "competitive_engine/pricing_intelligence.html", current_user, db)
-
 @app.get("/competitive/products", response_class=HTMLResponse)
 def competitive_products(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     return _competitive_page(request, "competitive_engine/product_intelligence.html", current_user, db)
-
 @app.get("/competitive/customer", response_class=HTMLResponse)
 def competitive_customer(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     return _competitive_page(request, "competitive_engine/customer_intelligence.html", current_user, db)
-
 @app.get("/competitive/strategy", response_class=HTMLResponse)
 def competitive_strategy(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     return _competitive_page(request, "competitive_engine/strategic_analysis.html", current_user, db)
-
 @app.get("/competitive/threats", response_class=HTMLResponse)
 def competitive_threats(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     return _competitive_page(request, "competitive_engine/threats_opportunities.html", current_user, db)
-
 @app.get("/competitive/battlecards", response_class=HTMLResponse)
 def competitive_battlecards(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     return _competitive_page(request, "competitive_engine/battlecards.html", current_user, db)
-
 @app.get("/competitive/reports", response_class=HTMLResponse)
 def competitive_reports(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     return _competitive_page(request, "competitive_engine/competitive_reports.html", current_user, db)
-
 @app.get("/competitive/library", response_class=HTMLResponse)
 def competitive_library(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     return _competitive_page(request, "competitive_engine/intelligence_library.html", current_user, db)
-
 @app.get("/competitive/settings", response_class=HTMLResponse)
 def competitive_settings(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     return _competitive_page(request, "competitive_engine/competitive_settings.html", current_user, db)
-
 app.include_router(pages_router)
-
 @app.get("/privacy", response_class=HTMLResponse)
 def privacy_page(request: Request):
     return templates.TemplateResponse("privacy.html", {"request": request})
-
 @app.get("/terms", response_class=HTMLResponse)
 def terms_page(request: Request):
     return templates.TemplateResponse("terms.html", {"request": request})
-
 @app.get("/dpa", response_class=HTMLResponse)
 def dpa_page(request: Request):
     return templates.TemplateResponse("dpa.html", {"request": request})
-
 @app.get("/about", response_class=HTMLResponse)
 def about_page(request: Request):
     return templates.TemplateResponse("about.html", {"request": request})
-
 @app.get("/signup", response_class=HTMLResponse)
 def signup_page(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
     if current_user is not None:
         return RedirectResponse(url="/", status_code=302)
     return templates.TemplateResponse("signup.html", {"request": request})
-
 @app.get("/register", response_class=HTMLResponse)
 def register_page(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
     if current_user is not None:
         return RedirectResponse(url="/", status_code=302)
     return templates.TemplateResponse("signup.html", {"request": request})
-
 @app.get("/login", response_class=HTMLResponse)
 def login_page(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
     if current_user is not None:
         return RedirectResponse(url="/", status_code=302)
     return templates.TemplateResponse("login.html", {"request": request})
-
 @app.get("/signin", response_class=HTMLResponse)
 def signin_page(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
     if current_user is not None:
         return RedirectResponse(url="/", status_code=302)
     return templates.TemplateResponse("login.html", {"request": request})
-
 @app.get("/forgot-password", response_class=HTMLResponse)
 def forgot_password_page(request: Request):
     return templates.TemplateResponse("forgot.html", {"request": request})
-
 @app.get("/forgot", response_class=HTMLResponse)
 def forgot_alias_page(request: Request):
     return templates.TemplateResponse("forgot.html", {"request": request})
-
 @app.get("/auth/login", response_class=HTMLResponse)
 def auth_login_alias(request: Request):
     return RedirectResponse(url="/login", status_code=302)
-
 @app.get("/auth/signin", response_class=HTMLResponse)
 def auth_signin_alias(request: Request):
     return RedirectResponse(url="/login", status_code=302)
-
 @app.get("/auth/register", response_class=HTMLResponse)
 def auth_register_alias(request: Request):
     return RedirectResponse(url="/signup", status_code=302)
-
 @app.get("/auth/signup", response_class=HTMLResponse)
 def auth_signup_alias(request: Request):
     return RedirectResponse(url="/signup", status_code=302)
-
 @app.get("/auth/create-account", response_class=HTMLResponse)
 def auth_create_account_alias(request: Request):
     return RedirectResponse(url="/signup", status_code=302)
-
 @app.get("/auth/forgot-password", response_class=HTMLResponse)
 def auth_forgot_alias(request: Request):
     return RedirectResponse(url="/forgot-password", status_code=302)
-
 @app.get("/auth/forgot", response_class=HTMLResponse)
 def auth_forgot_short_alias(request: Request):
     return RedirectResponse(url="/forgot-password", status_code=302)
-
 @app.get("/auth/reset-password", response_class=HTMLResponse)
 def auth_reset_alias(request: Request):
     return RedirectResponse(url="/forgot-password", status_code=302)
-
 @app.get("/pricing", response_class=HTMLResponse)
 def pricing_page(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
-    ctx = {"request": request, "current_user": current_user}
+    ctx = {"request": request, "current_user": current_user, "is_admin": _is_admin(current_user), "plan_code": "ENTERPRISE" if _is_admin(current_user) else None}
     if current_user:
         ctx["workspaces"] = _get_workspaces_for_user(db, current_user.id)
         ctx["current_workspace_id"] = getattr(current_user, "current_workspace_id", None)
     return templates.TemplateResponse("pricing.html", ctx)
-
 @app.get("/pricing-data")
 def pricing_data_alias():
     return {"plans": [
@@ -848,19 +809,16 @@ def pricing_data_alias():
         {"code": "PROFESSIONAL", "name": "Pro", "monthly": 1500, "annual": 15000, "workspaces": 5, "members": 15, "credits_per_month": 2000, "engines": 10, "engine_keys": ["competitive", "demand", "pricing", "location", "consumer", "risk", "policy", "knowledge", "reports", "ai"]},
         {"code": "ENTERPRISE", "name": "Enterprise", "monthly": 5000, "annual": 50000, "workspaces": None, "members": None, "credits_per_month": None, "engines": 13, "engine_keys": ["competitive", "demand", "pricing", "location", "consumer", "risk", "policy", "knowledge", "reports", "ai", "export", "funding", "local_sales"]},
     ]}
-
 @app.get("/welcome", response_class=HTMLResponse)
 def welcome_page(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
     if current_user is not None:
         return RedirectResponse(url="/", status_code=302)
     return templates.TemplateResponse("landing.html", {"request": request})
-
 @app.get("/dashboard", response_class=HTMLResponse)
 def dashboard_alias(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
     if current_user is None:
         return RedirectResponse(url="/login", status_code=302)
     return RedirectResponse(url="/", status_code=302)
-
 @app.get("/", response_class=HTMLResponse)
 def root(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     if current_user is None:
@@ -876,11 +834,9 @@ def root(request: Request, current_user: Optional[AuthUser] = Depends(get_curren
     if not workspaces_list:
         return RedirectResponse(url="/workspaces?onboarding=1", status_code=302)
     active_ws = _get_active_workspace(db, current_user)
-    # ADMIN BYPASS — admin is ENTERPRISE in code, even if DB says Free.
-    # This must use get_plan(ws, user=...) not get_plan(ws) alone.
     try:
         from app.core.plans import ROUTE_TO_ENGINE
-        plan_dict = get_plan_for_user(active_ws, user=current_user)
+        plan_dict = _effective_plan(active_ws, current_user)
         allowed = plan_dict["engines"]
         plan_code = plan_dict["code"]
     except Exception:
@@ -976,8 +932,7 @@ def root(request: Request, current_user: Optional[AuthUser] = Depends(get_curren
     modules.append({"key": "Core OS", "name": "Knowledge Base", "route": "/kb", "icon": "📚", "count": knowledge_count})
     modules.append({"key": "Report Builder", "name": "Report Builder", "route": "/reports", "icon": "📑", "count": report_count})
     modules.append({"key": "AI Insights", "name": "AI Insights", "route": "/ai", "icon": "🧠", "count": knowledge_count})
-    # ADMIN BYPASS — do NOT filter modules for admin. Normal users: filter to their plan.
-    if not is_admin(current_user):
+    if not _is_admin(current_user):
         modules = [m for m in modules if ROUTE_TO_ENGINE.get(m["route"], "competitive") in allowed]
     data_payload = {}
     data_payload["last_updated"] = datetime.now(UTC).strftime("%Y-%m-%d %H:%M")
@@ -985,8 +940,7 @@ def root(request: Request, current_user: Optional[AuthUser] = Depends(get_curren
     data_payload["modules"] = modules
     data_payload["has_real_data"] = real_count > 0
     data_payload["real_count"] = real_count
-    return templates.TemplateResponse("dashboard.html", {"request": request, "API": API, "data": data_payload, "current_user": current_user, "workspaces": workspaces_list, "current_workspace_id": cur_wid, "active_workspace": active_ws, "is_admin": is_admin(current_user), "plan_code": plan_code, "allowed_engines": allowed})
-
+    return templates.TemplateResponse("dashboard.html", {"request": request, "API": API, "data": data_payload, "current_user": current_user, "workspaces": workspaces_list, "current_workspace_id": cur_wid, "active_workspace": active_ws, "is_admin": _is_admin(current_user), "plan_code": plan_code, "allowed_engines": allowed})
 @app.post("/api/run-scraper")
 def run_scraper():
     from app.modules.cron.jobs import scrape_kpin_prices
@@ -997,11 +951,15 @@ def run_scraper():
         import traceback
         traceback.print_exc()
         return {"status": "error", "source": "KPIN", "error": str(e)}
-
 @app.get("/health")
 def health():
     return {"status": "ok", "version": "2.6.4"}
-
+@app.get("/api/debug/whoami")
+def debug_whoami(current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
+    from app.core.plans import ADMIN_EMAILS
+    ws = _get_active_workspace(db, current_user)
+    plan = _effective_plan(ws, current_user)
+    return {"email_in_db": getattr(current_user, "email", None), "is_admin_plans_py": is_admin(current_user), "is_admin_main_py_hardcoded": _is_admin(current_user), "admin_emails_loaded": sorted(list(ADMIN_EMAILS)), "admin_email_env_raw": os.getenv("ADMIN_EMAIL"), "active_workspace_id": getattr(current_user, "current_workspace_id", None), "active_workspace_found": ws is not None, "active_workspace_plan_in_db": getattr(ws, "plan", None) if ws else None, "effective_plan": plan["code"], "effective_engines": plan["engines"], "module_count_should_be": len(plan["engines"])}
 if __name__ == "__main__":
     import uvicorn
     port = int(os.getenv("PORT", 8000))
