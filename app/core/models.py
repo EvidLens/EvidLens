@@ -112,6 +112,7 @@ class Funder(SQLModel, table=True):
     apply_link: str = ""
     source_url: Optional[str] = None
     last_verified_at: Optional[datetime] = None
+    workspace_id: Optional[str] = Field(default="default", index=True, max_length=50)
 
 class KenyaLensBusiness(SQLModel, table=True):
     __tablename__ = "kenyalens_business"
@@ -133,7 +134,6 @@ class Workspace(SQLModel, table=True):
     owner_id: int = Field(foreign_key="user.id", index=True)
     plan: str = Field(default="Free", max_length=20)
     credits: int = Field(default=0)
-    # NEW: identity + settings — used by workspaces.html detail + create modal
     logo_url: Optional[str] = Field(default=None, max_length=500)
     sector: Optional[str] = Field(default=None, max_length=100)
     county: Optional[str] = Field(default=None, max_length=100)
@@ -143,13 +143,23 @@ class Workspace(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utc_now, sa_column_kwargs={"server_default": func.now()})
     updated_at: datetime = Field(default_factory=utc_now, sa_column_kwargs={"server_default": func.now(), "onupdate": func.now()})
 
+    @property
+    def plan_code(self) -> str:
+        # Alias so guards / templates can use ws.plan_code or ws.plan interchangeably.
+        # Property, not a column, so no migration needed.
+        return self.plan or "Free"
+
+    @property
+    def workspace_id(self):
+        return self.id
+
 class WorkspaceMember(SQLModel, table=True):
     __tablename__ = "workspace_members"
     __table_args__ = {"extend_existing": True}
     id: Optional[int] = Field(default=None, primary_key=True)
     workspace_id: int = Field(foreign_key="workspaces.id", index=True)
     user_id: int = Field(foreign_key="user.id", index=True)
-    role: str = Field(default="member", max_length=20)  # owner | admin | member | viewer
+    role: str = Field(default="member", max_length=20)
     full_name: Optional[str] = Field(default=None, max_length=150)
     email: Optional[str] = Field(default=None, max_length=255)
     created_at: datetime = Field(default_factory=utc_now, sa_column_kwargs={"server_default": func.now()})
@@ -200,6 +210,15 @@ class User(SQLModel, table=True):
     reset_token_expires: Optional[datetime] = None
     consent_at: Optional[datetime] = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+    @property
+    def workspace_id(self):
+        # Alias: workspace_id == current_workspace_id. Property, not a column.
+        return self.current_workspace_id
+
+    @property
+    def full_name(self):
+        return self.name or ""
 
 class Payment(SQLModel, table=True):
     __tablename__ = "payment"
