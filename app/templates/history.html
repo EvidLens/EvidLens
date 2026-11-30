@@ -13,12 +13,15 @@
     <p class="text-[12px] text-gray-400 mt-4">Free account = your analyses are saved. No account = nothing is saved.</p>
   </div>
   {% else %}
-  <!-- LOGGED IN -->
+  <!-- LOGGED IN — ONLY this user + active workspace -->
   <div class="bg-white rounded-2xl shadow-sm border p-6">
     <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
       <div>
         <h1 class="text-2xl font-bold text-[#0A1F44]">Activity &amp; History</h1>
-        <p class="text-[13px] text-gray-500 mt-1">{{ analyses|length if analyses is defined else 0 }} analyses • {{ current_user.email }}</p>
+        <p class="text-[13px] text-gray-500 mt-1">
+          {{ analyses|length if analyses is defined else 0 }} items &bull; {{ current_user.email }}
+          {% if active_workspace is defined and active_workspace %} &bull; Workspace: {{ active_workspace.name }}{% elif current_workspace_id is defined and current_workspace_id %} &bull; Workspace #{{ current_workspace_id }}{% endif %}
+        </p>
       </div>
       <div class="flex gap-2">
         <a href="/ai" class="bg-[#14B8A6] text-white px-4 py-2 rounded-lg text-[13px] font-bold">+ New Analysis</a>
@@ -26,9 +29,9 @@
       </div>
     </div>
 
-    <!-- Filters - works with backend ?q= & ?county= -->
+    <!-- Filters — backend must filter by user + workspace FIRST, then q/county -->
     <form method="get" action="/history" class="flex flex-wrap gap-2 mb-4">
-      <input name="q" value="{{ request.query_params.get('q','') if request is defined else '' }}" placeholder="Search product..." class="border rounded-lg px-3 py-2 text-[13px] flex-1 min-w-[160px]">
+      <input name="q" value="{{ request.query_params.get('q','') if request is defined else '' }}" placeholder="Search your history..." class="border rounded-lg px-3 py-2 text-[13px] flex-1 min-w-[160px]">
       <input name="county" value="{{ request.query_params.get('county','') if request is defined else '' }}" placeholder="County..." class="border rounded-lg px-3 py-2 text-[13px] w-[140px]">
       <button class="bg-[#0A1F44] text-white px-4 py-2 rounded-lg text-[13px] font-bold">Filter</button>
       <a href="/history" class="bg-white border px-4 py-2 rounded-lg text-[13px] font-bold">Clear</a>
@@ -36,22 +39,38 @@
 
     <div class="overflow-x-auto">
       <table class="w-full text-[14px]">
-        <thead><tr class="text-left border-b text-gray-500"><th class="p-2">Product</th><th class="p-2">County</th><th class="p-2">Sector</th><th class="p-2">Demand</th><th class="p-2">Verdict</th><th class="p-2">Date</th><th class="p-2"></th></tr></thead>
+        <thead><tr class="text-left border-b text-gray-500"><th class="p-2">What you did</th><th class="p-2">Details</th><th class="p-2">Result</th><th class="p-2">Date</th><th class="p-2"></th></tr></thead>
         <tbody>
           {% if analyses is defined and analyses %}
           {% for a in analyses %}
+          {% set _title = a.title or a.query or a.product or a.business or 'Analysis' %}
+          {% set _detail = a.county or a.sector or a.report_type or '' %}
+          {% set _verdict = a.verdict or a.status or '' %}
+          {% set _score = a.demand_score if a.demand_score is defined and a.demand_score is not none else (a.score if a.score is defined else None) %}
           <tr class="border-b hover:bg-gray-50">
-            <td class="p-2 font-semibold">{{ a.product or a.query or a.business or 'Analysis' }}</td>
-            <td class="p-2">{{ a.county or 'Kenya' }}</td>
-            <td class="p-2">{{ a.sector or 'General' }}</td>
-            <td class="p-2"><span class="bg-teal-100 text-teal-700 px-2 py-1 rounded text-[12px] font-bold">{{ a.demand_score if a.demand_score is defined else a.score if a.score is defined else '—' }}{% if a.demand_score is defined or a.score is defined %}/10{% endif %}</span></td>
-            <td class="p-2"><span class="px-2 py-1 rounded text-[12px] font-bold {% if (a.verdict or '')|lower == 'go' %}bg-green-100 text-green-700{% elif (a.verdict or '')|lower == 'no-go' %}bg-red-100 text-red-700{% else %}bg-amber-100 text-amber-700{% endif %}">{{ a.verdict or '—' }}</span></td>
+            <td class="p-2">
+              <p class="font-semibold">{{ _title }}</p>
+              <p class="text-[12px] text-gray-400">{{ a.report_type or a.type or 'Analysis' }}{% if _detail %} &bull; {{ _detail }}{% endif %}</p>
+            </td>
+            <td class="p-2 text-gray-500 text-[13px]">
+              {% if a.query and a.query != _title %}{{ a.query[:80] }}{% elif a.sector %}{{ a.sector }}{% else %}—{% endif %}
+            </td>
+            <td class="p-2">
+              {% if _verdict %}
+              <span class="px-2 py-1 rounded text-[12px] font-bold {% if _verdict|lower in ['go','completed','done','paid','success'] %}bg-green-100 text-green-700{% elif _verdict|lower in ['no-go','failed','error'] %}bg-red-100 text-red-700{% else %}bg-amber-100 text-amber-700{% endif %}">{{ _verdict }}</span>
+              {% elif _score is not none %}
+              <span class="bg-teal-100 text-teal-700 px-2 py-1 rounded text-[12px] font-bold">{{ _score }}/10</span>
+              {% else %}—{% endif %}
+            </td>
             <td class="p-2 text-gray-500 text-[13px]">{% if a.timestamp %}{{ a.timestamp.strftime('%Y-%m-%d %H:%M') if a.timestamp.strftime is defined else a.timestamp }}{% elif a.created_at %}{{ a.created_at.strftime('%Y-%m-%d %H:%M') if a.created_at.strftime is defined else a.created_at }}{% else %}—{% endif %}</td>
-            <td class="p-2 text-right"><a href="/ai?rerun={{ a.id if a.id is defined else '' }}&q={{ (a.product or a.query or '')|urlencode }}" class="text-[#0d9488] font-bold text-[13px]">Re-run →</a></td>
+            <td class="p-2 text-right whitespace-nowrap">
+              {% if a.file_path %}<a href="/reports/{{ a.id }}" class="text-[#0d9488] font-bold text-[13px]">View →</a>
+              {% elif a.id is defined %}<a href="/ai?rerun={{ a.id }}&q={{ (_title)|urlencode }}" class="text-[#0d9488] font-bold text-[13px]">Re-run →</a>{% endif %}
+            </td>
           </tr>
           {% endfor %}
           {% else %}
-          <tr><td colspan="7" class="text-center p-10 text-gray-500">No activity yet.<br><a href="/ai" class="text-[#0d9488] font-bold underline">Run your first analysis on Ask Lens →</a></td></tr>
+          <tr><td colspan="5" class="text-center p-10 text-gray-500">No activity yet in this workspace.<br><span class="text-[13px]">Switch workspace above to see that workspace's history, or</span><br><a href="/ai" class="text-[#0d9488] font-bold underline">Run your first analysis on Ask Lens →</a></td></tr>
           {% endif %}
         </tbody>
       </table>
@@ -66,7 +85,7 @@
     {% endif %}
   </div>
 
-  <div class="bg-amber-50 border border-amber-200 rounded-2xl p-5 mt-6 text-[13px]"><b>Missing an analysis?</b> Analyses are only saved when you are logged in. If you ran it as a guest, it was not saved - <a href="/ai" class="font-bold text-[#0d9488]">re-run it while logged in</a>.</div>
+  <div class="bg-amber-50 border border-amber-200 rounded-2xl p-5 mt-6 text-[13px]"><b>Missing an analysis?</b> Analyses are only saved when you are logged in, in this workspace. If you ran it as a guest, or in another workspace, it won't show here - <a href="/ai" class="font-bold text-[#0d9488]">re-run it while logged in</a>.</div>
   {% endif %}
 </div>
 {% endblock %}
