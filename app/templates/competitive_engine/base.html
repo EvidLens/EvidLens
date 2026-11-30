@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Competitive Engine | EvidLens{% endblock %}</title>
+<link rel="stylesheet" href="/static/css/style.css?v=2.0.1">
+{% block extra_css %}{% endblock %}
+{% block extra_head %}{% endblock %}
+<style>
+.comp-wrap{max-width:1200px;margin:0 auto;padding:20px}
+.comp-nav{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 20px}
+.comp-nav a{padding:8px 12px;border:1px solid #ddd;border-radius:999px;text-decoration:none;color:#111;background:#fff;font-size:14px}
+.comp-nav a.active,.comp-nav a:hover{background:#111;color:#fff}
+.comp-alert{background:#fff3cd;border:1px solid #f5c518;padding:12px;border-radius:8px;margin:12px 0}
+.comp-card{border:1px solid #e5e5e5;border-radius:12px;padding:16px;margin:12px 0;background:#fff}
+.comp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+.comp-input,.comp-select,.comp-textarea{width:100%;padding:10px;border:1px solid #ddd;border-radius:8px;margin:6px 0;box-sizing:border-box}
+.comp-btn{padding:10px 16px;border:0;border-radius:8px;background:#111;color:#fff;cursor:pointer}
+.comp-btn-secondary{background:#fff;color:#111;border:1px solid #ddd}
+.comp-btn-danger{background:#dc2626}
+</style>
+</head>
+<body>
+<div class="comp-wrap">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+    <div>
+      <h1 style="margin:0;font-size:24px">🎯 Competitive Engine</h1>
+      <p style="margin:4px 0 0;color:#666;font-size:14px">Track competitors, pricing, threats and battlecards.</p>
+    </div>
+    <a href="/">← Back to Dashboard</a>
+  </div>
+
+  {% if missing_template %}
+  <div class="comp-alert">⚠️ Template <code>{{ missing_template }}</code> is not created yet — showing dashboard instead.</div>
+  {% endif %}
+
+  <nav class="comp-nav">
+    <a href="/competitive">Dashboard</a>
+    <a href="/competitive/competitors">Competitors</a>
+    <a href="/competitive/discover">Discover</a>
+    <a href="/competitive/monitoring">Monitoring</a>
+    <a href="/competitive/alerts">Alerts</a>
+    <a href="/competitive/pricing">Pricing</a>
+    <a href="/competitive/products">Products</a>
+    <a href="/competitive/customer">Customer</a>
+    <a href="/competitive/strategy">Strategy</a>
+    <a href="/competitive/threats">Threats</a>
+    <a href="/competitive/battlecards">Battlecards</a>
+    <a href="/competitive/reports">Reports</a>
+    <a href="/competitive/library">Library</a>
+    <a href="/competitive/settings">Settings</a>
+  </nav>
+
+  {% block content %}{% endblock %}
+  {% block main %}{% endblock %}
+  {% block body %}{% endblock %}
+</div>
+<script src="/static/js/app.js?v=2.0.1"></script>
+{% block extra_js %}{% endblock %}
+{% block scripts %}{% endblock %}
+</body>
+</html>
