@@ -459,7 +459,11 @@ app.include_router(risk_router)
 app.include_router(workspaces_router)
 app.include_router(analysis_router)
 app.include_router(analysis_api_router)
-app.include_router(pages_router)
+# FIX: pages_router REMOVED from here. It was registered BEFORE the
+# Competitive routes below, so its old /competitive handler
+# (trying competitive.html / market_competitive.html / location_competitive.html)
+# stole /competitive and the correct Competitive routes never ran.
+# pages_router is now included AFTER the Competitive block below.
 app.include_router(data_router)
 app.include_router(billing_page_router)
 app.include_router(competitive_router)
@@ -491,13 +495,20 @@ app.include_router(pulse_enterprise_router)
 #   app/templates/competitive_engine/competitive_dashboard.html
 # All names below are lowercase snake_case + competitive_engine/ prefix,
 # matching your final listing.
-# Must be AFTER pages_router include, so pages_router does not steal them.
+# Registered BEFORE pages_router, so these win for /competitive*.
 # ============================================================
 
 def _competitive_page(request: Request, template_name: str, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
     if current_user is None:
         return RedirectResponse(url="/login", status_code=302)
-    return templates.TemplateResponse(template_name, {"request": request, "current_user": current_user})
+    try:
+        return templates.TemplateResponse(template_name, {"request": request, "current_user": current_user})
+    except Exception as e:
+        # FIX: if one Competitive template is missing (e.g. battlecards.html
+        # not created yet), fall back to dashboard instead of 500ing.
+        # Log it once so you know which file to create.
+        print(f"TemplateNotFound: {template_name} - falling back to competitive_dashboard.html - {e}")
+        return templates.TemplateResponse("competitive_engine/competitive_dashboard.html", {"request": request, "current_user": current_user, "missing_template": template_name})
 
 @app.get("/competitive", response_class=HTMLResponse)
 def competitive_home(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
@@ -569,6 +580,10 @@ def competitive_library(request: Request, current_user: Optional[AuthUser] = Dep
 @app.get("/competitive/settings", response_class=HTMLResponse)
 def competitive_settings(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional)):
     return _competitive_page(request, "competitive_engine/competitive_settings.html", current_user)
+
+# FIX: pages_router AFTER Competitive routes, so it can no longer steal /competitive.
+# Its other routes (/, /login, etc. defined in pages_router) still work as fallback.
+app.include_router(pages_router)
 
 @app.get("/privacy", response_class=HTMLResponse)
 def privacy_page(request: Request):
