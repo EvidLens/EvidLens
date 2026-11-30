@@ -7,10 +7,11 @@ import traceback
 import markdown, bleach
 from datetime import datetime, timedelta
 from app.core.db import get_session as get_db
-from app.core.models import MarketMetric, Company, NewsArticle, SocialMention, ExportOpportunity
+from app.core.models import MarketMetric, Company, NewsArticle, SocialMention, ExportOpportunity, Workspace
 from app.modules.auth.models import AuthUser
 from app.modules.auth.dependencies import get_current_user_optional
 from app.modules.changelog_service import get_changelog
+from app.modules.risk_sentinel.models import Risk
 
 router = APIRouter()
 templates = Jinja2Templates(directory="app/templates")
@@ -118,23 +119,43 @@ def safe_template(request: Request, name: str, context: dict, fallback_title: st
     return HTMLResponse(f"""<html><head><title>{title}</title><style>body{{font-family:Inter,sans-serif;padding:30px;background:#f8fafc}}.card{{background:white;padding:20px;border-radius:8px;border:1px solid #e2e8f0}}</style></head><body><a href="/">← Dashboard</a><h1>{title}</h1><div class="card"><p>Template <b>{name}</b> not found (tried {try_names}).</p><p>Data keys: {list(context.keys())}</p><p class="text-xs text-red-500">{last_err}</p></div></body></html>""", status_code=200)
 
 def _risk_data(request: Request, db: Session, user):
+    """FIXED: was select(NewsArticle) — global news, irrelevant.
+    Now: select(Risk) filtered to this user's workspace + sector + county."""
     q = (request.query_params.get("q") or "").strip()
     severity = (request.query_params.get("severity") or "").strip()
+    status = (request.query_params.get("status") or "").strip()
     try:
-        stmt = select(NewsArticle).order_by(desc(NewsArticle.published_at)).limit(100)
+        cur_wid = getattr(user, "current_workspace_id", None) if user else None
+        stmt = select(Risk)
+        # Workspace isolation
+        if hasattr(Risk, "workspace_id") and cur_wid is not None:
+            stmt = stmt.where(or_(Risk.workspace_id == str(cur_wid), Risk.workspace_id.is_(None), Risk.workspace_id == "", Risk.workspace_id == "default"))
+        # Sector / county — user's, plus generic risks with no sector/county
+        if user and getattr(user, "sector", None):
+            stmt = stmt.where(or_(Risk.affected_sector == user.sector, Risk.affected_sector.is_(None), Risk.affected_sector == ""))
+        if user and getattr(user, "county", None):
+            stmt = stmt.where(or_(Risk.county == user.county, Risk.county.is_(None), Risk.county == ""))
         if severity:
-            stmt = select(NewsArticle).where(func.lower(NewsArticle.severity) == severity.lower()).order_by(desc(NewsArticle.published_at)).limit(100)
-        news = list(db.exec(stmt))
+            stmt = stmt.where(func.lower(Risk.severity) == severity.lower())
+        if status:
+            stmt = stmt.where(Risk.status == status)
+        stmt = stmt.order_by(desc(Risk.risk_score)).limit(100)
+        rows = list(db.exec(stmt))
         data = []
-        for n in news:
+        for n in rows:
             if hasattr(n, "model_dump"):
                 row = n.model_dump()
             else:
-                row = {"title": getattr(n, "title", "-"), "summary": getattr(n, "summary", ""), "description": getattr(n, "description", ""), "source": getattr(n, "source", ""), "url": getattr(n, "url", ""), "sector": getattr(n, "sector", ""), "county": getattr(n, "county", ""), "severity": getattr(n, "severity", "Low"), "published_at": getattr(n, "published_at", None)}
+                row = {"title": getattr(n, "title", "-"), "description": getattr(n, "description", ""), "severity": getattr(n, "severity", "Low"), "risk_score": getattr(n, "risk_score", 0), "likelihood": getattr(n, "likelihood", None), "impact": getattr(n, "impact", None), "affected_sector": getattr(n, "affected_sector", ""), "county": getattr(n, "county", ""), "status": getattr(n, "status", ""), "potential_consequences": getattr(n, "potential_consequences", ""), "recommended_action": getattr(n, "recommended_action", ""), "mitigation_plan": getattr(n, "mitigation_plan", ""), "owner": getattr(n, "owner", ""), "source_name": getattr(n, "source_name", ""), "source_url": getattr(n, "source_url", ""), "created_at": getattr(n, "created_at", None)}
+            # Keep old keys the template used, so nothing breaks
+            row.setdefault("summary", row.get("description", ""))
+            row.setdefault("source", row.get("source_name", "EvidLens Risk Sentinel"))
+            row.setdefault("url", row.get("source_url", ""))
+            row.setdefault("sector", row.get("affected_sector", ""))
             data.append(row)
         if q:
             ql = q.lower()
-            data = [r for r in data if ql in str(r.get("title") or "").lower() or ql in str(r.get("summary") or "").lower() or ql in str(r.get("description") or "").lower() or ql in str(r.get("sector") or "").lower() or ql in str(r.get("county") or "").lower()]
+            data = [r for r in data if ql in str(r.get("title") or "").lower() or ql in str(r.get("description") or "").lower() or ql in str(r.get("summary") or "").lower() or ql in str(r.get("affected_sector") or "").lower() or ql in str(r.get("county") or "").lower()]
     except Exception as e:
         print(f"risk query error: {e}")
         try:
@@ -149,6 +170,8 @@ def _risk_data(request: Request, db: Session, user):
 # /market/risk is now ONLY in app/modules/risk_sentinel/router.py
 # Do NOT re-add it here - it passed news dicts as risks and
 # crashed market_risk.html with 'total' is undefined.
+# NOTE: /security below is DIFFERENT — it renders security.html,
+# not market_risk.html, so it stays here.
 # ---------------------------------------------------------
 
 @router.get("/market/export", response_class=HTMLResponse)
@@ -317,7 +340,15 @@ def history(request: Request, db: Session = Depends(get_db), user: AuthUser = De
         except Exception:
             pass
         analyses = []
-    return safe_template(request, "history.html", {"request": request, "current_user": user, "analyses": analyses}, "History")
+    # FIXED: pass workspace context so history.html can show which workspace this is for
+    cur_wid = getattr(user, "current_workspace_id", None) if user else None
+    active_ws = None
+    try:
+        if cur_wid:
+            active_ws = db.get(Workspace, int(cur_wid))
+    except Exception:
+        active_ws = None
+    return safe_template(request, "history.html", {"request": request, "current_user": user, "analyses": analyses, "active_workspace": active_ws, "current_workspace_id": cur_wid}, "History")
 
 @router.get("/login", response_class=HTMLResponse)
 def login_page(request: Request, user: AuthUser = Depends(get_current_user_optional)):
@@ -382,8 +413,16 @@ def security(request: Request, db: Session = Depends(get_db), user: AuthUser = D
     redir = _needs_login(request, user)
     if redir is not None:
         return redir
+    # FIXED: _risk_data now returns Risk dicts, not NewsArticle dicts
     data = _risk_data(request, db, user)
-    return safe_template(request, "security.html", {"request": request, "current_user": user, "news": data, "risk_alerts": data, "risks": data, "risk": data}, "Security")
+    cur_wid = getattr(user, "current_workspace_id", None) if user else None
+    active_ws = None
+    try:
+        if cur_wid:
+            active_ws = db.get(Workspace, int(cur_wid))
+    except Exception:
+        active_ws = None
+    return safe_template(request, "security.html", {"request": request, "current_user": user, "risks": data, "active_workspace": active_ws, "current_workspace_id": cur_wid}, "Security")
 
 @router.get("/settings", response_class=HTMLResponse)
 def settings(request: Request, user: AuthUser = Depends(get_current_user_optional)):
