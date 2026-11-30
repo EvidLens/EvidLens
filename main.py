@@ -67,6 +67,7 @@ from app.modules.consumer_voice.enterprise import router as pulse_enterprise_rou
 from app.modules.consumer_voice.scheduled_reports import send_weekly_pulse
 from app.modules.risk_sentinel.router import router as risk_router
 from app.modules.risk_sentinel.models import Risk, RiskAudit  # noqa: F401
+from app.modules.competitive_engine.settings_router import router as competitive_settings_router
 UTC = timezone.utc
 scheduler = AsyncIOScheduler(timezone=getattr(settings, "SCHEDULER_TIMEZONE", "Africa/Nairobi"))
 APP_VERSION = "2.6.4"
@@ -486,6 +487,7 @@ app.include_router(billing.router)
 app.include_router(data.router)
 app.include_router(meta.router)
 app.include_router(pulse_enterprise_router)
+app.include_router(competitive_settings_router)
 
 # ============================================================
 # COMPETITIVE ENGINE PAGES
