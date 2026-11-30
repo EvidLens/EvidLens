@@ -1,0 +1,294 @@
+{% extends "competitive_engine/base.html" %}
+
+{% block title %}Threats and Opportunities | EvidLens{% endblock %}
+
+{% block content %}
+
+<div class="container-fluid">
+
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h2>Threats & Opportunities</h2>
+            <p class="text-muted">
+                Identify, assess and manage developments that could affect business performance.
+            </p>
+        </div>
+
+        <button class="btn btn-primary" data-bs-toggle="modal"
+                data-bs-target="#threatModal">
+            + Record Intelligence
+        </button>
+    </div>
+
+    <div class="row g-3 mb-4">
+
+        <div class="col-md-6">
+            <div class="card shadow-sm border-0">
+                <div class="card-body">
+                    <small class="text-muted">Open Threats</small>
+                    <h2 id="threatCount">0</h2>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-6">
+            <div class="card shadow-sm border-0">
+                <div class="card-body">
+                    <small class="text-muted">Open Opportunities</small>
+                    <h2 id="opportunityCount">0</h2>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-header bg-white">
+            <h5>Threat and Opportunity Register</h5>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead>
+                    <tr>
+                        <th>Type</th>
+                        <th>Title</th>
+                        <th>Competitor</th>
+                        <th>Priority</th>
+                        <th>Status</th>
+                        <th>Evidence</th>
+                    </tr>
+                </thead>
+                <tbody id="threatTable">
+                    <tr>
+                        <td colspan="6" class="text-center">Loading records...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+</div>
+
+<div class="modal fade" id="threatModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+
+            <form id="threatForm">
+
+                <div class="modal-header">
+                    <h5 class="modal-title">Record Threat or Opportunity</h5>
+                    <button type="button" class="btn-close"
+                            data-bs-dismiss="modal"></button>
+                </div>
+
+                <div class="modal-body">
+
+                    <div class="mb-3">
+                        <label class="form-label">Type *</label>
+                        <select id="itemType" class="form-select" required>
+                            <option value="threat">Threat</option>
+                            <option value="opportunity">Opportunity</option>
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Competitor *</label>
+                        <select id="threatCompetitor" class="form-select" required>
+                            <option value="">Select competitor...</option>
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Title *</label>
+                        <input type="text" id="threatTitle"
+                               class="form-control" required>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Description</label>
+                        <textarea id="threatDescription"
+                                  class="form-control" rows="4"></textarea>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Priority</label>
+                            <select id="priority" class="form-select">
+                                <option value="low">Low</option>
+                                <option value="medium">Medium</option>
+                                <option value="high">High</option>
+                                <option value="critical">Critical</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Status</label>
+                            <select id="threatStatus" class="form-select">
+                                <option value="open">Open</option>
+                                <option value="monitoring">Monitoring</option>
+                                <option value="closed">Closed</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Evidence — Source URL / Reference *</label>
+                        <input type="text" id="threatEvidence" class="form-control"
+                               placeholder="e.g. Observation #8, Pricing record, News article URL" required>
+                        <small class="text-muted">No evidence = not saved. A threat without evidence is speculation.</small>
+                    </div>
+
+                    <div id="threatMessage"></div>
+
+                </div>
+
+                <div class="modal-footer">
+                    <button type="submit" class="btn btn-primary">
+                        Save Record
+                    </button>
+                </div>
+
+            </form>
+
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let competitorNames = {};
+
+async function loadCompetitorsForSelect() {
+    try {
+        const res = await fetch("/api/competitive/competitors?limit=200");
+        if (!res.ok) return;
+        const data = await res.json();
+        const list = Array.isArray(data) ? data : data.items || [];
+        const sel = document.getElementById("threatCompetitor");
+        list.forEach(function (c) {
+            competitorNames[c.id] = c.name;
+            const opt = document.createElement("option");
+            opt.value = c.id;
+            opt.textContent = c.name;
+            sel.appendChild(opt);
+        });
+    } catch (e) { console.error(e); }
+}
+
+async function loadThreats() {
+    try {
+        // FIX: correct endpoint is /threats-opportunities, not /threats.
+        // Profile page already uses this - this page must match, or the two views diverge.
+        const response = await fetch("/api/competitive/threats-opportunities?limit=500");
+        if (!response.ok) throw new Error("Unable to retrieve records");
+
+        const data = await response.json();
+        const records = Array.isArray(data) ? data : data.items || [];
+
+        document.getElementById("threatCount").textContent =
+            records.filter(function (x) { return x.item_type === "threat" && x.status !== "closed"; }).length;
+
+        document.getElementById("opportunityCount").textContent =
+            records.filter(function (x) { return x.item_type === "opportunity" && x.status !== "closed"; }).length;
+
+        const tbody = document.getElementById("threatTable");
+        tbody.innerHTML = "";
+
+        if (!records.length) {
+            tbody.innerHTML = '<tr><td colspan="6" class="text-center">No threats or opportunities recorded.</td></tr>';
+            return;
+        }
+
+        records.forEach(function (item) {
+            const row = document.createElement("tr");
+
+            const typeCell = document.createElement("td");
+            typeCell.innerHTML = '<span class="badge bg-' + (item.item_type === "threat" ? "danger" : "success") + '">' + (item.item_type || "—") + '</span>';
+
+            const titleCell = document.createElement("td");
+            titleCell.textContent = item.title || "—";
+            if (item.description) titleCell.title = item.description;
+
+            const compCell = document.createElement("td");
+            compCell.textContent = item.competitor_name || competitorNames[item.competitor_id] || ("#" + (item.competitor_id || "—"));
+
+            const priCell = document.createElement("td");
+            priCell.textContent = item.priority || "—";
+
+            const statusCell = document.createElement("td");
+            statusCell.textContent = item.status || "Open";
+
+            const evCell = document.createElement("td");
+            const ev = item.source_url || item.evidence_url || item.source || item.evidence;
+            if (ev && String(ev).startsWith("http")) {
+                const a = document.createElement("a");
+                a.href = ev; a.target = "_blank"; a.rel = "noopener"; a.textContent = "View evidence";
+                evCell.appendChild(a);
+            } else {
+                evCell.textContent = ev || "No evidence recorded";
+            }
+
+            [typeCell, titleCell, compCell, priCell, statusCell, evCell]
+                .forEach(function (c) { row.appendChild(c); });
+            tbody.appendChild(row);
+        });
+
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+document.getElementById("threatForm").addEventListener("submit", async function(e) {
+    e.preventDefault();
+
+    const msg = document.getElementById("threatMessage");
+    const evidence = document.getElementById("threatEvidence").value.trim();
+
+    // ONLY REAL THINGS: no competitor, or no evidence = not saved.
+    if (!evidence) {
+        msg.className = "alert alert-danger";
+        msg.textContent = "Evidence is required. A threat / opportunity without evidence is speculation.";
+        return;
+    }
+
+    const payload = {
+        item_type: document.getElementById("itemType").value,
+        competitor_id: Number(document.getElementById("threatCompetitor").value),
+        title: document.getElementById("threatTitle").value.trim(),
+        description: document.getElementById("threatDescription").value.trim() || null,
+        priority: document.getElementById("priority").value,
+        status: document.getElementById("threatStatus").value,
+        source_url: evidence,
+        source: evidence,
+        evidence: evidence,
+    };
+
+    try {
+        const response = await fetch("/api/competitive/threats-opportunities", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(payload)
+        });
+
+        if (!response.ok) {
+            const err = await response.json().catch(function () { return {}; });
+            throw new Error(err.detail || "Unable to save record");
+        }
+
+        msg.className = ""; msg.textContent = "";
+        this.reset();
+        bootstrap.Modal.getInstance(document.getElementById("threatModal")).hide();
+        loadThreats();
+
+    } catch (error) {
+        msg.className = "alert alert-danger";
+        msg.textContent = error.message;
+    }
+});
+
+loadCompetitorsForSelect();
+loadThreats();
+</script>
+{% endblock %}
