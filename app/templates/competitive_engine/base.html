@@ -19,13 +19,16 @@
 .comp-btn{padding:10px 16px;border:0;border-radius:8px;background:#111;color:#fff;cursor:pointer}
 .comp-btn-secondary{background:#fff;color:#111;border:1px solid #ddd}
 .comp-btn-danger{background:#dc2626}
+.admin-badge{background:#111;color:#fff;font-size:12px;padding:4px 10px;border-radius:999px;font-weight:700}
 </style>
 </head>
 <body>
 <div class="comp-wrap">
   <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
     <div>
-      <h1 style="margin:0;font-size:24px">🎯 Competitive Engine</h1>
+      <h1 style="margin:0;font-size:24px">🎯 Competitive Engine
+        {% if is_admin %}<span class="admin-badge">ADMIN • ENTERPRISE • ALL 13</span>{% endif %}
+      </h1>
       <p style="margin:4px 0 0;color:#666;font-size:14px">Track competitors, pricing, threats and battlecards.</p>
     </div>
     <a href="/">← Back to Dashboard</a>
@@ -35,7 +38,6 @@
   <div class="comp-alert">⚠️ Template <code>{{ missing_template }}</code> is not created yet — showing dashboard instead.</div>
   {% endif %}
 
-  {# FIX: highlight current page. request.url.path is the current URL, e.g. /competitive/settings #}
   {% set p = request.url.path if request is defined and request.url is defined else "" %}
   <nav class="comp-nav">
     <a href="/competitive" class="{% if p == '/competitive' or p == '/competitive/dashboard' %}active{% endif %}">Dashboard</a>
@@ -51,13 +53,24 @@
     <a href="/competitive/battlecards" class="{% if p == '/competitive/battlecards' %}active{% endif %}">Battlecards</a>
     <a href="/competitive/reports" class="{% if p == '/competitive/reports' %}active{% endif %}">Reports</a>
     <a href="/competitive/library" class="{% if p == '/competitive/library' %}active{% endif %}">Library</a>
-    <a href="/competitive/settings" class="{% if p == '/competitive/settings' %}active{% endif %}">Settings</a>
+    <a href="/competitive/settings" class="{% if p == '/competitive/settings' %}active{% endif %}">Engine Settings</a>
+    <a href="/workspaces">Workspace Settings</a>
   </nav>
 
   {% block content %}{% endblock %}
   {% block main %}{% endblock %}
   {% block body %}{% endblock %}
 </div>
+<script>
+  window.isAdmin = {{ 'true' if is_admin else 'false' }};
+  if (window.isAdmin) {
+    document.querySelectorAll("[data-locked], .upgrade-badge, .lock-overlay, .locked").forEach(el => {
+      el.classList.remove("locked");
+      el.removeAttribute("data-locked");
+      if (el.classList.contains("lock-overlay") || el.classList.contains("upgrade-badge")) el.remove();
+    });
+  }
+</script>
 <script src="/static/js/app.js?v=2.0.1"></script>
 {% block extra_js %}{% endblock %}
 {% block scripts %}{% endblock %}
