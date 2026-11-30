@@ -40,9 +40,8 @@ def _normalize_plan(raw) -> str:
         return str(raw or "FREE").strip().upper() or "FREE"
 
 def _owner_effective_plan(db, owner_id) -> str | None:
-    # OWNER'S OWN plan only. Never current workspace, never member's plan.
-    # Returns None if owner has NO paid subscription -> caller falls back to FREE / ws.plan.
-    # FIX: removed plans_is_admin(owner) -> ENTERPRISE. Staff/admin ROLE is not a subscription.
+    # FIX: OWNER's plan = platform admin OR active + not-expired UserSubscription ONLY.
+    # NEVER auth_user.plan. NEVER ws.plan. No subscription -> None -> caller -> FREE.
     if not owner_id:
         return None
     try:
@@ -58,24 +57,16 @@ def _owner_effective_plan(db, owner_id) -> str | None:
             email = (getattr(owner, "email", "") or "").strip().lower()
             if email in HARDCODED_ADMINS:
                 return "ENTERPRISE"
-            # Owner's own AuthUser.plan counts ONLY if it is a real paid plan
-            # stored at signup/upgrade. FREE/BASIC are real too - return them.
-            # Do NOT return ENTERPRISE here unless it came from subscription below.
-            own = _normalize_plan(getattr(owner, "plan", None))
-            if own in ("FREE", "BASIC", "PROFESSIONAL"):
-                # Keep it as fallback, but subscription below overrides it
-                pass
-            else:
-                own = None
-        else:
-            own = None
     except Exception:
-        own = None
+        pass
     try:
         from app.core.models import UserSubscription
-        sub = db.exec(select(UserSubscription).where(UserSubscription.user_id == int(owner_id), UserSubscription.status == "active", UserSubscription.expires_at > datetime.now(UTC))).first()
-        if not sub:
-            sub = db.exec(select(UserSubscription).where(UserSubscription.user_id == int(owner_id), UserSubscription.status == "active")).first()
+        # Only active AND (no expiry OR future expiry). Expired must NOT count.
+        sub = db.exec(select(UserSubscription).where(
+            UserSubscription.user_id == int(owner_id),
+            UserSubscription.status == "active",
+            (UserSubscription.expires_at.is_(None)) | (UserSubscription.expires_at > datetime.now(UTC))
+        )).first()
         if sub:
             for attr in ("plan_name", "plan_code", "plan"):
                 v = getattr(sub, attr, None)
@@ -86,20 +77,15 @@ def _owner_effective_plan(db, owner_id) -> str | None:
             db.rollback()
         except Exception:
             pass
-    # No active subscription -> return owner's own stored plan if FREE/BASIC/PROFESSIONAL, else None (caller -> FREE)
-    return own if 'own' in locals() and own else None
+    return None
 
 def _effective_plan_for_ws(db, ws) -> str:
-    # Plan for THIS workspace = its OWNER's subscription. Member's plan is ignored.
     if not ws:
         return "FREE"
     owner_plan = _owner_effective_plan(db, getattr(ws, "owner_id", None))
     if owner_plan:
         return owner_plan
-    # No subscription -> workspace's own stored plan, default FREE. NEVER ENTERPRISE by default.
-    ws_plan = _normalize_plan(getattr(ws, "plan", None))
-    if ws_plan in ("FREE", "BASIC", "PROFESSIONAL", "ENTERPRISE"):
-        return ws_plan
+    # FIX: NEVER fall back to ws.plan. Stale BASIC/ENTERPRISE in DB must not grant plan.
     return "FREE"
 
 def _sync_ws_plan_in_memory(db, ws):
@@ -206,8 +192,6 @@ def _current_wid(request, current_user, real=None):
     return None
 
 def _personal_workspace_id(db, user_id):
-    # Personal = first workspace I OWN. Created at signup / on demand.
-    # This is where a removed member falls back to.
     if not user_id:
         return None
     try:
@@ -222,8 +206,8 @@ def _get_or_create_personal_workspace(db, real):
     pid = _personal_workspace_id(db, real.id)
     if pid:
         return db.get(Workspace, pid)
-    # No personal workspace -> create with MY OWN plan only, never current workspace plan
-    my_plan = _owner_effective_plan(db, real.id) or _normalize_plan(getattr(real, "plan", None)) or "FREE"
+    # FIX: personal workspace plan = MY subscription ONLY, never stored auth_user.plan
+    my_plan = _owner_effective_plan(db, real.id) or "FREE"
     if my_plan not in ("FREE", "BASIC", "PROFESSIONAL", "ENTERPRISE"):
         my_plan = "FREE"
     try:
@@ -240,7 +224,6 @@ def _get_or_create_personal_workspace(db, real):
     return ws
 
 def _revert_to_personal(request, response, db, real):
-    # Removed member -> personal workspace + personal plan, instantly
     ws = _get_or_create_personal_workspace(db, real)
     if ws:
         return _set_current_workspace(request, response, ws.id)
@@ -253,7 +236,6 @@ async def list_workspaces(request: Request, current_user: User = Depends(get_cur
     workspaces, cur_id = [], None
     if real:
         cur_id = _current_wid(request, current_user, real)
-        # If cookie points to a workspace I'm no longer a member of, ignore it -> personal
         if cur_id:
             try:
                 if not can_access(db, int(cur_id), real.id):
@@ -286,7 +268,11 @@ async def list_workspaces(request: Request, current_user: User = Depends(get_cur
                 plan_code = w["plan"]
                 break
     elif workspaces:
-        plan_code = workspaces[0]["plan"]
+        # FIX: no current -> PERSONAL workspace plan, NEVER workspaces[0] (newest = often someone else's ENTERPRISE)
+        for w in workspaces:
+            if w["owner_id"] == real.id:
+                plan_code = w["plan"]
+                break
     return templates.TemplateResponse("workspaces.html", {"request": request, "current_user": current_user, "user": current_user, "workspaces": workspaces, "current_workspace_id": cur_id, "invites": invites, "plan_code": plan_code, "effective_plan": plan_code})
 
 @router.post("/create")
@@ -298,9 +284,8 @@ async def create_workspace(request: Request, name: Optional[str] = Form(None), c
     name = (name or body.get("name") or "").strip()
     if not name: return JSONResponse({"ok": False, "error": "Workspace name is required"}, status_code=400)
     if len(name) > 80: name = name[:80]
-    # FIX: new workspace inherits ONLY MY OWN subscription / stored plan.
-    # NEVER the plan of the workspace I am currently sitting in.
-    cur_plan_code = _owner_effective_plan(db, real.id) or _normalize_plan(getattr(real, "plan", None)) or "FREE"
+    # FIX: new workspace = MY subscription ONLY. NEVER stored auth_user.plan, NEVER current workspace plan.
+    cur_plan_code = _owner_effective_plan(db, real.id) or "FREE"
     if cur_plan_code not in ("FREE", "BASIC", "PROFESSIONAL", "ENTERPRISE"):
         cur_plan_code = "FREE"
     allowed, err = check_workspace_limit(cur_plan_code, _count_owned(db, real.id))
@@ -443,10 +428,6 @@ async def remove_member(request: Request, workspace_id: int, member_user_id: int
     row = db.exec(select(WorkspaceMember).where(WorkspaceMember.workspace_id == workspace_id, WorkspaceMember.user_id == member_user_id)).first()
     if not row: return JSONResponse({"ok": False, "error": "Member not found"}, status_code=404)
     db.delete(row); db.commit(); log_audit(db, ws.id, real.id, "member_removed", "member", member_user_id)
-    # FIX: removed member -> back to personal workspace + personal plan.
-    # If I removed MYSELF, revert my session/cookie now.
-    # If admin removed SOMEONE ELSE, that person is reverted on their next request
-    # by list_workspaces() membership check + main.py resolve (see next file).
     if member_user_id == real.id:
         resp = JSONResponse({"ok": True, "reverted_to_personal": True})
         return _revert_to_personal(request, resp, db, real)
@@ -496,7 +477,6 @@ async def delete_workspace(request: Request, workspace_id: int, current_user: Us
         return JSONResponse({"ok": False, "error": _clean(e)}, status_code=500)
     resp = JSONResponse({"ok": True})
     if was_current:
-        # FIX: deleted workspace -> personal, not public / empty
         return _revert_to_personal(request, resp, db, real)
     return resp
 
