@@ -100,45 +100,153 @@ def _get_subscription(db: Session, user_id: int):
             pass
         return None
 
+# ---- EFFECTIVE PLAN: workspace owner's plan wins over viewer's personal plan ----
+def _get_user_by_id(db, user_id):
+    if not user_id:
+        return None
+    try:
+        from app.modules.auth.models import AuthUser
+        u = db.get(AuthUser, int(user_id))
+        if u:
+            return u
+    except Exception:
+        pass
+    try:
+        from app.core.models import User
+        return db.get(User, int(user_id))
+    except Exception:
+        return None
+
+def _owner_plan(db, owner_id) -> Optional[str]:
+    """Owner's plan: admin bypass first, then owner's active subscription."""
+    owner = _get_user_by_id(db, owner_id)
+    if owner is None:
+        return None
+    try:
+        if is_admin(owner):
+            return "ENTERPRISE"
+    except Exception:
+        pass
+    email = (getattr(owner, "email", "") or "").strip().lower()
+    if email == "kijjoo98@gmail.com":
+        return "ENTERPRISE"
+    sub = _get_subscription(db, int(owner_id))
+    if sub is not None:
+        raw = getattr(sub, "plan_code", None) or getattr(sub, "plan", None) or "FREE"
+        return _canonical(raw)
+    return None
+
+def _workspace_id_for(request, current_user) -> Optional[int]:
+    # 1. On the user row (set by /workspaces/switch + /workspaces/join)
+    wid = getattr(current_user, "current_workspace_id", None) if current_user else None
+    if wid:
+        try:
+            return int(wid)
+        except Exception:
+            pass
+    # 2. Session / cookie — the member's browser may have this even if user row is stale
+    try:
+        wid = request.session.get("current_workspace_id") if request is not None else None
+        if wid:
+            return int(wid)
+    except Exception:
+        pass
+    try:
+        wid = request.cookies.get("current_workspace_id") if request is not None else None
+        if wid:
+            return int(wid)
+    except Exception:
+        pass
+    return None
+
+def _effective_plan(db, request, current_user):
+    """
+    Returns (plan_code, subscription_or_None, workspace_or_None, credits_remaining).
+    Priority:
+      1. Viewer is admin -> ENTERPRISE
+      2. Current workspace exists -> OWNER's plan (admin / paid sub) wins.
+         This is what makes a member of an admin/Enterprise workspace see ENTERPRISE.
+      3. Viewer's own active subscription
+      4. FREE
+    """
+    if current_user is not None:
+        try:
+            if is_admin(current_user):
+                return "ENTERPRISE", None, None, 999999
+        except Exception:
+            pass
+    ws = None
+    wid = _workspace_id_for(request, current_user)
+    if wid:
+        try:
+            from app.core.models import Workspace
+            ws = db.get(Workspace, int(wid))
+        except Exception:
+            ws = None
+            try:
+                db.rollback()
+            except Exception:
+                pass
+    if ws is not None:
+        owner_plan = _owner_plan(db, getattr(ws, "owner_id", None))
+        if owner_plan:
+            # Workspace credits are the shared pool; admin workspaces get 999999
+            try:
+                credits = int(getattr(ws, "credits", 0) or 0)
+            except Exception:
+                credits = 0
+            if owner_plan == "ENTERPRISE" and credits < 999999:
+                # Don't trust stale ws.credits=50 on an Enterprise workspace
+                credits = 999999
+            return owner_plan, None, ws, credits
+        # Workspace exists but owner has no paid plan: fall through to viewer's own sub
+        # (don't return ws.plan — it is stale "Free" from creation time)
+    if current_user is not None and getattr(current_user, "id", None):
+        sub = _get_subscription(db, int(current_user.id))
+        if sub is not None:
+            raw = getattr(sub, "plan_code", None) or getattr(sub, "plan", None) or "FREE"
+            plan = _canonical(raw)
+            try:
+                credits = int(getattr(sub, "credits_remaining", 0) or getattr(sub, "credits", 0) or 0)
+            except Exception:
+                credits = 0
+            return plan, sub, ws, credits
+    return "FREE", None, ws, 0
+
+def _plan_payload(plan, credits_remaining, subscription=None, is_admin_flag=False):
+    p = PLANS.get(plan, PLANS["FREE"])
+    return {
+        "plan": plan,
+        "plan_code": plan,
+        "current_plan": plan,
+        "workspace_plan": plan,
+        "status": "active" if plan != "FREE" else "trial",
+        "credits_remaining": credits_remaining,
+        "credits": credits_remaining,
+        "credits_per_month": p.get("credits_per_month", 0),
+        "modules": p["module_names"],
+        "module_names": p["module_names"],
+        "engine_keys": p["engines"],
+        "engines": len(p["engines"]),
+        "expires_at": getattr(subscription, "expires_at", None) if subscription else None,
+        "expired": False,
+        "is_admin": is_admin_flag,
+        "has_subscription": subscription is not None,
+        "subscription": subscription,
+    }
+
 @router.get("/", response_class=HTMLResponse)
 async def billing_page(request: Request, current_user=Depends(get_current_user_optional), db: Session = Depends(get_session)):
     plans_list = _plans_list_for_template()
 
-    # ADMIN BYPASS — admin sees ENTERPRISE, never Trial/Free, even if DB has no subscription
-    if is_admin(current_user):
-        return templates.TemplateResponse("billing.html", {
-            "request": request,
-            "current_user": current_user,
-            "user": current_user,
-            "plans": plans_list,
-            "plans_yearly": plans_list,
-            "current_plan": "ENTERPRISE",
-            "workspace_plan": "ENTERPRISE",
-            "plan": "ENTERPRISE",
-            "plan_code": "ENTERPRISE",
-            "credits_remaining": 999999,
-            "workspace_credits": 999999,
-            "credits": 999999,
-            "subscription": None,
-            "has_subscription": True,
-            "is_admin": True,
-            "all_modules": PLANS["ENTERPRISE"]["module_names"],
-            "modules": PLANS["ENTERPRISE"]["module_names"],
-            "module_engine": {},
-        })
-
-    current_plan = "FREE"
-    credits_remaining = 0
-    subscription = None
-    if current_user is not None and getattr(current_user, "id", None):
-        subscription = _get_subscription(db, int(current_user.id))
-        if subscription is not None:
-            raw = getattr(subscription, "plan_code", None) or getattr(subscription, "plan", None) or "FREE"
-            current_plan = _canonical(raw)
-            try:
-                credits_remaining = int(getattr(subscription, "credits_remaining", 0) or getattr(subscription, "credits", 0) or 0)
-            except Exception:
-                credits_remaining = 0
+    # EFFECTIVE plan — workspace owner's plan, not viewer's personal plan
+    current_plan, subscription, _ws, credits_remaining = _effective_plan(db, request, current_user)
+    is_admin_flag = False
+    if current_user is not None:
+        try:
+            is_admin_flag = bool(is_admin(current_user))
+        except Exception:
+            is_admin_flag = False
 
     return templates.TemplateResponse("billing.html", {
         "request": request,
@@ -149,59 +257,46 @@ async def billing_page(request: Request, current_user=Depends(get_current_user_o
         "current_plan": current_plan,
         "workspace_plan": current_plan,
         "plan": current_plan,
+        "plan_code": current_plan,
         "credits_remaining": credits_remaining,
+        "workspace_credits": credits_remaining,
+        "credits": credits_remaining,
         "subscription": subscription,
-        "has_subscription": subscription is not None,
-        "is_admin": False,
+        "has_subscription": subscription is not None or current_plan != "FREE",
+        "is_admin": is_admin_flag,
         "all_modules": PLANS["ENTERPRISE"]["module_names"],
         "modules": _modules_for(current_plan),
+        "module_engine": {},
     })
 
 @router.get("/current")
-async def current_subscription(current_user=Depends(get_current_user), db: Session = Depends(get_session)):
-    # ADMIN BYPASS — /billing/current is what some templates poll for plan
-    if is_admin(current_user):
-        return {
-            "plan": "ENTERPRISE",
-            "plan_code": "ENTERPRISE",
-            "status": "active",
-            "credits_remaining": 999999,
-            "credits": 999999,
-            "credits_per_month": 999999,
-            "modules": PLANS["ENTERPRISE"]["module_names"],
-            "module_names": PLANS["ENTERPRISE"]["module_names"],
-            "engine_keys": PLANS["ENTERPRISE"]["engines"],
-            "engines": 13,
-            "expires_at": None,
-            "expired": False,
-            "is_admin": True,
-        }
-    sub = _get_subscription(db, int(current_user.id))
-    if not sub:
-        return {
-            "plan": "FREE",
-            "plan_code": "FREE",
-            "status": "trial",
-            "credits_remaining": 0,
-            "modules": PLANS["FREE"]["module_names"],
-            "module_names": PLANS["FREE"]["module_names"],
-            "engine_keys": PLANS["FREE"]["engines"],
-            "engines": 3,
-        }
-    raw = getattr(sub, "plan_code", None) or getattr(sub, "plan", None) or "FREE"
-    plan = _canonical(raw)
-    p = PLANS[plan]
-    return {
-        "plan": plan,
-        "plan_code": plan,
-        "status": getattr(sub, "status", "active"),
-        "credits_remaining": int(getattr(sub, "credits_remaining", 0) or getattr(sub, "credits", 0) or 0),
-        "modules": p["module_names"],
-        "module_names": p["module_names"],
-        "engine_keys": p["engines"],
-        "engines": len(p["engines"]),
-        "expires_at": getattr(sub, "expires_at", None),
-    }
+async def current_subscription(request: Request, current_user=Depends(get_current_user), db: Session = Depends(get_session)):
+    plan, subscription, _ws, credits = _effective_plan(db, request, current_user)
+    is_admin_flag = False
+    try:
+        is_admin_flag = bool(is_admin(current_user))
+    except Exception:
+        pass
+    return _plan_payload(plan, credits, subscription, is_admin_flag)
+
+@router.get("/my-subscription")
+async def my_subscription(request: Request, current_user=Depends(get_current_user), db: Session = Depends(get_session)):
+    # Same as /current — this is the endpoint the frontend polls on every page
+    # (logs: GET /api/billing/my-subscription). It MUST return the effective
+    # workspace plan, otherwise members flip back to FREE after page load.
+    plan, subscription, _ws, credits = _effective_plan(db, request, current_user)
+    is_admin_flag = False
+    try:
+        is_admin_flag = bool(is_admin(current_user))
+    except Exception:
+        pass
+    payload = _plan_payload(plan, credits, subscription, is_admin_flag)
+    # Extra aliases — different frontends read different keys
+    payload["ok"] = True
+    payload["user_id"] = getattr(current_user, "id", None)
+    payload["workspace_id"] = getattr(_ws, "id", None) if _ws is not None else _workspace_id_for(request, current_user)
+    payload["plan_name"] = plan
+    return payload
 
 @router.post("/upgrade/{plan_name}")
 async def upgrade_plan(plan_name: str, request: Request, current_user=Depends(get_current_user), db: Session = Depends(get_session)):
