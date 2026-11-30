@@ -156,6 +156,16 @@ function selectBattlecard(type) {
     document.querySelector("#battlecardForm").scrollIntoView({ behavior: "smooth" });
 }
 
+// FIX: backend stores strengths/weaknesses as LISTS, not strings.
+// Split textarea lines -> list, drop empties.
+function toList(val) {
+    return String(val || "").split("\n").map(function (s) { return s.trim(); }).filter(Boolean);
+}
+function fromList(val) {
+    if (Array.isArray(val)) return val.join("\n");
+    return val || "";
+}
+
 async function generateFromEvidence() {
     const compId = document.getElementById("battlecardCompetitor").value;
     const msg = document.getElementById("generateMessage");
@@ -176,8 +186,6 @@ async function generateFromEvidence() {
         const obs = oRes.ok ? await oRes.json() : [];
         const threats = tRes.ok ? await tRes.json() : [];
 
-        // ONLY REAL THINGS: build from verified records, never invent a strength/weakness.
-        // Strengths = what they actually have. Weaknesses = gaps in verified coverage, labelled as such.
         const strengths = [];
         if (products.length) strengths.push(products.length + " product(s) tracked: " + products.map(function (p) { return p.name; }).join(", "));
         if (pricing.length) strengths.push(pricing.length + " pricing record(s) tracked");
@@ -220,12 +228,15 @@ async function loadBattlecards() {
         }
         records.forEach(function (item) {
             const row = document.createElement("tr");
-            const type = document.createElement("td"); type.textContent = item.type || item.battlecard_type || "—";
+            // FIX: backend fields are card_type / strengths(list) / content{advantage,response,evidence}
+            // Old code read item.type / item.strengths(string) / item.evidence -> always "—"
+            const type = document.createElement("td"); type.textContent = item.card_type || item.type || item.battlecard_type || "—";
             const comp = document.createElement("td"); comp.textContent = item.competitor_name || competitorNames[item.competitor_id] || ("#" + (item.competitor_id || "—"));
-            const st = document.createElement("td"); st.textContent = item.strengths || "—";
-            const wk = document.createElement("td"); wk.textContent = item.weaknesses || "—";
+            const st = document.createElement("td"); st.textContent = fromList(item.strengths) || "—";
+            const wk = document.createElement("td"); wk.textContent = fromList(item.weaknesses) || "—";
             const ev = document.createElement("td");
-            const evVal = item.source_url || item.evidence || item.source;
+            const content = item.content || {};
+            const evVal = content.evidence || content.source_url || item.source_url || item.evidence || item.source || "";
             if (evVal && String(evVal).startsWith("http")) {
                 const a = document.createElement("a"); a.href = evVal; a.target = "_blank"; a.rel = "noopener"; a.textContent = "View evidence"; ev.appendChild(a);
             } else { ev.textContent = evVal || "No evidence recorded"; }
@@ -253,19 +264,28 @@ document.getElementById("battlecardForm").addEventListener("submit", async funct
         return;
     }
 
+    // FIX: send ONLY fields models.Battlecard accepts.
+    // Old payload sent type / battlecard_type / advantage / response /
+    // source_url / evidence as top-level keys -> backend 500
+    // "unexpected keyword". Advantage / response / evidence now live
+    // inside content{}, differentiators = advantage lines.
+    const advantage = document.getElementById("advantage").value.trim();
+    const response = document.getElementById("response").value.trim();
     const payload = {
-        type: type,
-        battlecard_type: type,
         competitor_id: Number(document.getElementById("battlecardCompetitor").value),
-        strengths: document.getElementById("strengths").value.trim() || null,
-        weaknesses: document.getElementById("weaknesses").value.trim() || null,
-        advantage: document.getElementById("advantage").value.trim() || null,
-        competitive_advantage: document.getElementById("advantage").value.trim() || null,
-        response: document.getElementById("response").value.trim() || null,
-        recommended_response: document.getElementById("response").value.trim() || null,
-        source_url: evidence,
-        source: evidence,
-        evidence: evidence,
+        card_type: type,
+        strengths: toList(document.getElementById("strengths").value),
+        weaknesses: toList(document.getElementById("weaknesses").value),
+        differentiators: advantage ? toList(advantage) : [],
+        content: {
+            advantage: advantage || null,
+            competitive_advantage: advantage || null,
+            response: response || null,
+            recommended_response: response || null,
+            evidence: evidence,
+            source_url: evidence,
+            source: evidence
+        }
     };
 
     try {
