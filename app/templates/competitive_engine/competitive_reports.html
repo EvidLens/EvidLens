@@ -1,0 +1,286 @@
+{% extends "competitive_engine/base.html" %}
+
+{% block title %}Competitive Reports | EvidLens{% endblock %}
+
+{% block content %}
+
+<div class="container-fluid">
+
+    <h2>Competitive Intelligence Reports</h2>
+    <p class="text-muted">
+        Generate structured intelligence reports for management and decision-makers.
+    </p>
+
+    <div class="card shadow-sm border-0 mb-4">
+        <div class="card-header bg-white">
+            <h5>Report Generator</h5>
+        </div>
+
+        <div class="card-body">
+
+            <form id="reportForm">
+
+                <div class="row g-3">
+
+                    <div class="col-md-6">
+                        <label class="form-label">Report Type *</label>
+                        <select id="reportType" class="form-select" required>
+                            <option value="Competitor Profile">Competitor Profile</option>
+                            <option value="Competitive Landscape">Competitive Landscape</option>
+                            <option value="Competitive Benchmarking">Competitive Benchmarking</option>
+                            <option value="Pricing Intelligence">Pricing Intelligence</option>
+                            <option value="Product Intelligence">Product Intelligence</option>
+                            <option value="Customer Perception">Customer Perception</option>
+                            <option value="SWOT Analysis">SWOT Analysis</option>
+                            <option value="Industry Competition">Industry Competition</option>
+                            <option value="Market Entry Assessment">Market Entry Assessment</option>
+                            <option value="Threat and Opportunity Report">Threat and Opportunity Report</option>
+                            <option value="Monthly Intelligence Briefing">Monthly Intelligence Briefing</option>
+                            <option value="Executive Intelligence Briefing">Executive Intelligence Briefing</option>
+                        </select>
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label">Reporting Period *</label>
+                        <select id="period" class="form-select" required>
+                            <option value="30">Last 30 Days</option>
+                            <option value="90">Last 90 Days</option>
+                            <option value="180">Last 6 Months</option>
+                            <option value="365">Last 12 Months</option>
+                            <option value="all">All Time</option>
+                        </select>
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label">Competitor (optional — leave blank for all)</label>
+                        <select id="reportCompetitor" class="form-select">
+                            <option value="">All competitors</option>
+                        </select>
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label">Industry</label>
+                        <input type="text" id="reportIndustry" class="form-control" placeholder="e.g. Dairy">
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label">Market / Geography</label>
+                        <input type="text" id="reportMarket" class="form-control" placeholder="e.g. Nyeri">
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label">Additional Instructions</label>
+                        <textarea id="instructions" class="form-control" rows="2" placeholder="Scope notes only — instructions do not create evidence."></textarea>
+                    </div>
+
+                    <div class="col-12">
+                        <button type="submit" class="btn btn-primary">
+                            Generate Report From Verified Records
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary" onclick="window.print()">Print Report</button>
+                    </div>
+
+                </div>
+
+            </form>
+
+            <div id="reportMessage" class="mt-3"></div>
+
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0" id="reportOutput" style="display:none;">
+        <div class="card-header bg-white">
+            <h5 id="reportTitle">Generated Report</h5>
+            <small class="text-muted" id="reportMeta"></small>
+        </div>
+        <div class="card-body" id="reportBody"></div>
+    </div>
+
+    <div class="card shadow-sm border-0 mt-4">
+        <div class="card-header bg-white">
+            <h5>Report Library</h5>
+        </div>
+        <div class="card-body">
+            <p class="text-muted mb-0">Reports are generated on demand from verified records below. They are not stored as separate documents — re-generate to get the current evidence. Do not treat a generated report as containing more evidence than the records listed in it.</p>
+            <div id="reportLibrary" class="mt-3"></div>
+        </div>
+    </div>
+
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let competitorNames = {};
+let lastReport = null;
+
+async function loadCompetitorsForSelect() {
+    try {
+        const res = await fetch("/api/competitive/competitors?limit=200");
+        if (!res.ok) return;
+        const data = await res.json();
+        const list = Array.isArray(data) ? data : data.items || [];
+        const sel = document.getElementById("reportCompetitor");
+        list.forEach(function (c) {
+            competitorNames[c.id] = c.name;
+            const opt = document.createElement("option");
+            opt.value = c.id;
+            opt.textContent = c.name;
+            sel.appendChild(opt);
+        });
+    } catch (e) { console.error(e); }
+}
+
+function inPeriod(item, days) {
+    if (days === "all") return true;
+    const raw = item.created_at || item.detected_at || item.observed_at;
+    if (!raw) return false;
+    const d = new Date(raw);
+    const cutoff = new Date(Date.now() - Number(days) * 24 * 60 * 60 * 1000);
+    return d >= cutoff;
+}
+
+function compName(id, fallback) {
+    return fallback || competitorNames[id] || ("#" + (id || "—"));
+}
+
+function evidenceLink(item) {
+    const ev = item.source_url || item.evidence_url || item.source;
+    if (ev && String(ev).startsWith("http")) return '<a href="' + ev + '" target="_blank" rel="noopener">View evidence</a>';
+    return ev ? String(ev) : "No evidence recorded";
+}
+
+function section(title, rowsHtml, emptyText) {
+    return "<h6>" + title + "</h6>" + (rowsHtml || '<p class="text-muted">' + (emptyText || "No records in period.") + "</p>");
+}
+
+document.getElementById("reportForm").addEventListener("submit", async function (e) {
+    e.preventDefault();
+
+    const type = document.getElementById("reportType").value;
+    const days = document.getElementById("period").value;
+    const compId = document.getElementById("reportCompetitor").value;
+    const industry = document.getElementById("reportIndustry").value.trim();
+    const market = document.getElementById("reportMarket").value.trim();
+    const instructions = document.getElementById("instructions").value.trim();
+    const msg = document.getElementById("reportMessage");
+
+    msg.className = "alert alert-info";
+    msg.textContent = "Generating report from verified records...";
+
+    try {
+        // ONLY REAL THINGS: fetch every source, filter by period + competitor, count what exists.
+        const [cRes, pRes, prRes, oRes, tRes, aRes] = await Promise.all([
+            fetch("/api/competitive/competitors?limit=500"),
+            fetch("/api/competitive/products?limit=500"),
+            fetch("/api/competitive/pricing?limit=500"),
+            fetch("/api/competitive/observations?limit=500"),
+            fetch("/api/competitive/threats-opportunities?limit=500"),
+            fetch("/api/competitive/analyses?limit=500")
+        ]);
+
+        const norm = async function (res) { return res.ok ? await res.json() : []; };
+        const competitors = (function (d) { return Array.isArray(d) ? d : d.items || []; })(await norm(cRes));
+        const products = (function (d) { return Array.isArray(d) ? d : d.items || []; })(await norm(pRes));
+        const pricing = (function (d) { return Array.isArray(d) ? d : d.items || []; })(await norm(prRes));
+        const observations = (function (d) { return Array.isArray(d) ? d : d.items || []; })(await norm(oRes));
+        const threats = (function (d) { return Array.isArray(d) ? d : d.items || []; })(await norm(tRes));
+        const analyses = (function (d) { return Array.isArray(d) ? d : d.items || []; })(await norm(aRes));
+
+        const byComp = function (list) {
+            return compId ? list.filter(function (x) { return String(x.competitor_id) === String(compId); }) : list;
+        };
+        const byPeriod = function (list) { return list.filter(function (x) { return inPeriod(x, days); }); };
+
+        const fProducts = byPeriod(byComp(products));
+        const fPricing = byPeriod(byComp(pricing));
+        const fObs = byPeriod(byComp(observations));
+        const fThreats = byPeriod(byComp(threats));
+        const fAnalyses = byPeriod(byComp(analyses));
+        const fCompetitors = compId ? competitors.filter(function (x) { return String(x.id) === String(compId); }) : competitors;
+
+        const periodLabel = days === "all" ? "All Time" : "Last " + days + " Days";
+        const compLabel = compId ? compName(Number(compId)) : "All competitors";
+
+        let html = "";
+        html += '<div class="alert alert-warning">This report contains <strong>only</strong> records that exist in EvidLens for the selected period. Anything not listed here was <strong>not</strong> verified. Do not present absence as a trend.</div>';
+        html += "<p><strong>Report Type:</strong> " + type + "<br><strong>Period:</strong> " + periodLabel + "<br><strong>Competitor:</strong> " + compLabel + "<br><strong>Industry:</strong> " + (industry || "Not specified") + "<br><strong>Market:</strong> " + (market || "Not specified") + "<br><strong>Scope notes:</strong> " + (instructions || "None") + "<br><strong>Generated:</strong> " + new Date().toLocaleString() + "</p>";
+
+        html += section("Summary — Verified Counts",
+            "<ul>"
+            + "<li>Competitors: " + fCompetitors.length + "</li>"
+            + "<li>Products: " + fProducts.length + "</li>"
+            + "<li>Pricing records: " + fPricing.length + "</li>"
+            + "<li>Observations: " + fObs.length + "</li>"
+            + "<li>Threats / Opportunities: " + fThreats.length + " (" + fThreats.filter(function (t) { return t.item_type === "threat" && t.status !== "closed"; }).length + " open threats, " + fThreats.filter(function (t) { return t.item_type === "opportunity" && t.status !== "closed"; }).length + " open opportunities)</li>"
+            + "<li>Strategic analyses: " + fAnalyses.length + "</li>"
+            + "</ul>");
+
+        // Competitors
+        html += section("Competitors",
+            fCompetitors.length ? "<ul>" + fCompetitors.map(function (c) { return "<li>" + (c.name || "—") + " — " + (c.industry || "Industry not recorded") + "</li>"; }).join("") + "</ul>" : "");
+
+        // Products - only if report type asks for it, or for Landscape / Benchmarking / Briefing
+        if (["Product Intelligence", "Competitive Landscape", "Competitive Benchmarking", "Monthly Intelligence Briefing", "Executive Intelligence Briefing", "Industry Competition", "Market Entry Assessment"].indexOf(type) !== -1) {
+            html += section("Products",
+                fProducts.length ? "<ul>" + fProducts.map(function (p) { return "<li>" + compName(p.competitor_id, p.competitor_name) + " — " + (p.name || "—") + " (" + (p.category || "—") + ") — " + evidenceLink(p) + "</li>"; }).join("") + "</ul>" : "");
+        }
+
+        // Pricing - only for relevant reports
+        if (["Pricing Intelligence", "Competitive Landscape", "Competitive Benchmarking", "Monthly Intelligence Briefing", "Executive Intelligence Briefing", "Industry Competition", "Market Entry Assessment"].indexOf(type) !== -1) {
+            html += section("Pricing",
+                fPricing.length ? "<ul>" + fPricing.map(function (p) { return "<li>" + compName(p.competitor_id, p.competitor_name) + " — " + (p.product_name || p.product || "—") + " — " + (p.price ?? p.amount ?? "—") + " " + (p.currency || "") + " — " + evidenceLink(p) + "</li>"; }).join("") + "</ul>" : "",
+                "No pricing records in period. Pricing position cannot be assessed from EvidLens data.");
+        }
+
+        // Observations
+        html += section("Observations",
+            fObs.length ? "<ul>" + fObs.map(function (o) { return "<li>" + compName(o.competitor_id, o.competitor_name) + " — " + (o.title || "—") + " [" + (o.category || "—") + "] — " + evidenceLink(o) + "</li>"; }).join("") + "</ul>" : "");
+
+        // Threats / Opportunities
+        if (["Threat and Opportunity Report", "SWOT Analysis", "Competitive Landscape", "Monthly Intelligence Briefing", "Executive Intelligence Briefing", "Industry Competition", "Market Entry Assessment"].indexOf(type) !== -1) {
+            html += section("Threats & Opportunities",
+                fThreats.length ? "<ul>" + fThreats.map(function (t) { return "<li>" + (t.item_type || "—") + " — " + (t.title || "—") + " — " + compName(t.competitor_id, t.competitor_name) + " — Priority: " + (t.priority || "—") + " — Status: " + (t.status || "Open") + " — " + evidenceLink(t) + "</li>"; }).join("") + "</ul>" : "");
+        }
+
+        // Analyses
+        if (["SWOT Analysis", "Competitive Landscape", "Monthly Intelligence Briefing", "Executive Intelligence Briefing"].indexOf(type) !== -1) {
+            html += section("Strategic Analyses",
+                fAnalyses.length ? "<ul>" + fAnalyses.map(function (a) { return "<li>" + (a.framework || "—") + " — " + (a.title || "—") + " — " + compName(a.competitor_id, a.competitor_name) + " — " + evidenceLink(a) + "</li>"; }).join("") + "</ul>" : "");
+        }
+
+        // Customer Perception - explicitly NOT invented
+        if (type === "Customer Perception") {
+            const customerObs = fObs.filter(function (o) { return o.category === "customer"; });
+            html += section("Customer Perception",
+                customerObs.length ? "<ul>" + customerObs.map(function (o) { return "<li>" + compName(o.competitor_id, o.competitor_name) + " — " + (o.title || "—") + " — " + evidenceLink(o) + "</li>"; }).join("") + "</ul>" : "",
+                "No verified customer findings in period. No satisfaction / awareness / loyalty score is shown because none was measured.");
+        }
+
+        html += "<hr><p class=\"text-muted small\">Method: This report is a listing of verified EvidLens records for the selected period and competitor. It contains no AI-generated narrative, no estimated scores, and no claims beyond the records listed. If a section is empty, the evidence for it does not exist in EvidLens.</p>";
+
+        document.getElementById("reportTitle").textContent = type + " — " + periodLabel + " — " + compLabel;
+        document.getElementById("reportMeta").textContent = "Generated " + new Date().toLocaleString();
+        document.getElementById("reportBody").innerHTML = html;
+        document.getElementById("reportOutput").style.display = "block";
+        document.getElementById("reportOutput").scrollIntoView({ behavior: "smooth" });
+
+        msg.className = "alert alert-success";
+        msg.textContent = "Report generated from " + (fProducts.length + fPricing.length + fObs.length + fThreats.length + fAnalyses.length) + " verified record(s). Review the report below before sharing.";
+
+        lastReport = { type: type, period: periodLabel, competitor: compLabel, generated_at: new Date().toISOString() };
+        document.getElementById("reportLibrary").innerHTML =
+            "<p class=\"mb-0\"><strong>Last generated:</strong> " + type + " — " + periodLabel + " — " + compLabel + " — " + new Date().toLocaleString() + "</p>";
+
+    } catch (err) {
+        console.error(err);
+        msg.className = "alert alert-danger";
+        msg.textContent = "Unable to generate report: " + err.message;
+    }
+});
+
+loadCompetitorsForSelect();
+</script>
+{% endblock %}
