@@ -23,9 +23,24 @@ def _wid(request: Request, user=None) -> str:
         return "public"
 
 def _apply_ws(q, model, wid: str):
+    # Workspace members must still see global / seeded rows.
+    # Those were seeded under 'default' / 'public' / NULL / ''.
+    # Strict == wid hid all global prices / demand / news for members.
     if wid and wid != "public" and hasattr(model, "workspace_id"):
         try:
-            return q.where(model.workspace_id == str(wid))
+            from sqlalchemy import or_
+            col = model.workspace_id
+            return q.where(or_(col == str(wid), col == "default", col == "public", col.is_(None), col == ""))
+        except Exception:
+            try:
+                return q.where(model.workspace_id == str(wid))
+            except Exception:
+                return q
+    if wid and wid != "public" and hasattr(model, "tenant_id"):
+        try:
+            from sqlalchemy import or_
+            col = model.tenant_id
+            return q.where(or_(col == str(wid), col == "default", col == "public", col.is_(None), col == ""))
         except Exception:
             return q
     return q
