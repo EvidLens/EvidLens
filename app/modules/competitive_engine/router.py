@@ -790,8 +790,7 @@ def get_alerts(
 
 # ============================================================
 # ADDED - PATCH / DELETE endpoints the templates call
-# No existing function above was changed. These use the same
-# tenant pattern, and only update whitelisted fields.
+# CORRECTED to match models.py exactly. No function above changed.
 # ============================================================
 
 @router.patch("/threats-opportunities/{item_id}")
@@ -805,7 +804,8 @@ def patch_threat(
     obj = db.scalars(_select(models.ThreatOpportunity).where(models.ThreatOpportunity.id == item_id, models.ThreatOpportunity.tenant_id == tenant_id)).first()
     if not obj:
         raise HTTPException(404, "Threat / opportunity not found.")
-    for field in ("status", "severity", "priority", "title", "description", "recommended_action", "owner", "due_date"):
+    # Real fields on ThreatOpportunity - no severity / owner / due_date
+    for field in ("status", "priority", "confidence", "title", "description", "category", "geography", "likelihood", "impact", "recommended_action", "assigned_to", "competitor_id", "item_type"):
         if field in payload and payload[field] is not None and hasattr(obj, field):
             setattr(obj, field, payload[field])
     db.add(obj)
@@ -824,7 +824,8 @@ def patch_battlecard(
     obj = db.scalars(_select(models.Battlecard).where(models.Battlecard.id == battlecard_id, models.Battlecard.tenant_id == tenant_id)).first()
     if not obj:
         raise HTTPException(404, "Battlecard not found.")
-    for field in ("title", "card_type", "content", "strengths", "weaknesses", "talking_points", "status"):
+    # Real fields on Battlecard - no title / talking_points / status
+    for field in ("card_type", "content", "strengths", "weaknesses", "differentiators", "competitor_id"):
         if field in payload and payload[field] is not None and hasattr(obj, field):
             setattr(obj, field, payload[field])
     db.add(obj)
@@ -854,10 +855,15 @@ def patch_alert(
     tenant_id: str = Depends(_tenant_dep),
 ):
     from sqlalchemy import select as _select
-    obj = db.scalars(_select(models.Alert).where(models.Alert.id == alert_id, models.Alert.tenant_id == tenant_id)).first()
+    # FIX: model is CompetitiveAlert, NOT Alert
+    obj = db.scalars(_select(models.CompetitiveAlert).where(models.CompetitiveAlert.id == alert_id, models.CompetitiveAlert.tenant_id == tenant_id)).first()
     if not obj:
         raise HTTPException(404, "Alert not found.")
-    for field in ("status", "is_read", "title", "message"):
+    # Real fields on CompetitiveAlert - no is_read / title
+    # Templates sending is_read=True should send status="read" instead
+    if payload.get("is_read") is True and "status" not in payload:
+        payload = {**payload, "status": "read"}
+    for field in ("status", "severity", "message", "competitor_id", "observation_id"):
         if field in payload and payload[field] is not None and hasattr(obj, field):
             setattr(obj, field, payload[field])
     db.add(obj)
