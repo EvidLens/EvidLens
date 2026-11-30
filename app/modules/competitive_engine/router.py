@@ -789,6 +789,83 @@ def get_alerts(
     )
 
 # ============================================================
+# ADDED - PATCH / DELETE endpoints the templates call
+# No existing function above was changed. These use the same
+# tenant pattern, and only update whitelisted fields.
+# ============================================================
+
+@router.patch("/threats-opportunities/{item_id}")
+def patch_threat(
+    item_id: int,
+    payload: dict,
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+):
+    from sqlalchemy import select as _select
+    obj = db.scalars(_select(models.ThreatOpportunity).where(models.ThreatOpportunity.id == item_id, models.ThreatOpportunity.tenant_id == tenant_id)).first()
+    if not obj:
+        raise HTTPException(404, "Threat / opportunity not found.")
+    for field in ("status", "severity", "priority", "title", "description", "recommended_action", "owner", "due_date"):
+        if field in payload and payload[field] is not None and hasattr(obj, field):
+            setattr(obj, field, payload[field])
+    db.add(obj)
+    db.commit()
+    db.refresh(obj)
+    return obj
+
+@router.patch("/battlecards/{battlecard_id}")
+def patch_battlecard(
+    battlecard_id: int,
+    payload: dict,
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+):
+    from sqlalchemy import select as _select
+    obj = db.scalars(_select(models.Battlecard).where(models.Battlecard.id == battlecard_id, models.Battlecard.tenant_id == tenant_id)).first()
+    if not obj:
+        raise HTTPException(404, "Battlecard not found.")
+    for field in ("title", "card_type", "content", "strengths", "weaknesses", "talking_points", "status"):
+        if field in payload and payload[field] is not None and hasattr(obj, field):
+            setattr(obj, field, payload[field])
+    db.add(obj)
+    db.commit()
+    db.refresh(obj)
+    return obj
+
+@router.delete("/battlecards/{battlecard_id}")
+def delete_battlecard(
+    battlecard_id: int,
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+):
+    from sqlalchemy import select as _select
+    obj = db.scalars(_select(models.Battlecard).where(models.Battlecard.id == battlecard_id, models.Battlecard.tenant_id == tenant_id)).first()
+    if not obj:
+        raise HTTPException(404, "Battlecard not found.")
+    db.delete(obj)
+    db.commit()
+    return {"message": "Battlecard deleted.", "id": battlecard_id}
+
+@router.patch("/alerts/{alert_id}")
+def patch_alert(
+    alert_id: int,
+    payload: dict,
+    db: Session = Depends(get_db),
+    tenant_id: str = Depends(_tenant_dep),
+):
+    from sqlalchemy import select as _select
+    obj = db.scalars(_select(models.Alert).where(models.Alert.id == alert_id, models.Alert.tenant_id == tenant_id)).first()
+    if not obj:
+        raise HTTPException(404, "Alert not found.")
+    for field in ("status", "is_read", "title", "message"):
+        if field in payload and payload[field] is not None and hasattr(obj, field):
+            setattr(obj, field, payload[field])
+    db.add(obj)
+    db.commit()
+    db.refresh(obj)
+    return obj
+
+# ============================================================
 # AUDIT LOG
 # ============================================================
 
