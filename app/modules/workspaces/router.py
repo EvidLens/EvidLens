@@ -130,7 +130,6 @@ async def create_workspace(request: Request, name: Optional[str] = Form(None), c
     name = (name or body.get("name") or "").strip()
     if not name: return JSONResponse({"ok": False, "error": "Workspace name is required"}, status_code=400)
     if len(name) > 80: name = name[:80]
-    # Plan limit: use plans.py helper, not duplicated logic
     cur_plan_code = "Free"
     try:
         if getattr(real, "current_workspace_id", None):
@@ -236,6 +235,7 @@ async def join_via_token(request: Request, token: str, current_user: User = Depe
             db.add(WorkspaceMember(workspace_id=inv.workspace_id, user_id=real.id, role=inv.role, full_name=getattr(real, "full_name", None), email=real.email))
         inv.accepted_at = datetime.utcnow(); db.add(inv)
         real.current_workspace_id = inv.workspace_id; db.add(real); db.commit()
+        request.session["current_workspace_id"] = inv.workspace_id
         log_audit(db, inv.workspace_id, real.id, "invite_accepted", "workspace", inv.workspace_id)
     except Exception as e:
         try: db.rollback()
@@ -333,4 +333,5 @@ async def workspace_detail(request: Request, workspace_id: int, current_user: Us
                 audit_list = [{"user_id": a[0], "action": a[1], "entity": a[2], "at": str(a[3])} for a in audit]
             except Exception: audit_list = []
     if not ws: return RedirectResponse("/workspaces?error=Not+found", status_code=303)
+    request.session["current_workspace_id"] = workspace_id
     return templates.TemplateResponse("workspaces.html", {"request": request, "current_user": current_user, "user": current_user, "workspaces": [{"id": ws.id, "name": ws.name, "plan": ws.plan, "credits": ws.credits, "sector": getattr(ws, "sector", None), "county": getattr(ws, "county", None), "members": members, "member_count": len(members), "owner_id": ws.owner_id}], "current_workspace_id": workspace_id, "detail_mode": True, "my_role": my_role, "audit": audit_list})
