@@ -8,10 +8,10 @@
 
     <h2>Competitive Engine Settings</h2>
     <p class="text-muted">
-        Configure competitive intelligence preferences, data quality and workspace settings.
+        Configure competitive intelligence preferences, data quality and engine settings for this workspace only.
     </p>
     <div class="alert alert-success">
-        These settings are saved to your <strong>account / workspace</strong> on the server. They follow you to any device. Roles and integrations below are real — changing them changes the server.
+        These settings are saved to your <strong>workspace</strong> on the server. They follow you to any device.
     </div>
     <div id="loadError"></div>
 
@@ -35,8 +35,8 @@
                 </button>
 
                 <button class="list-group-item list-group-item-action"
-                        data-bs-toggle="list" data-bs-target="#permissions">
-                    Access & Permissions
+                        data-bs-toggle="list" data-bs-target="#workspace">
+                    Workspace & Members
                 </button>
 
                 <button class="list-group-item list-group-item-action"
@@ -152,24 +152,15 @@
                     </div>
                 </div>
 
-                <div class="tab-pane fade" id="permissions">
+                <div class="tab-pane fade" id="workspace">
                     <div class="card shadow-sm border-0">
                         <div class="card-body">
-                            <h5>Access & Permissions</h5>
+                            <h5>Workspace & Members</h5>
                             <p class="text-muted">
-                                Assigning a role here updates the user’s real EvidLens role. It takes effect on next page load / login.
+                                Members, invites, roles and credits are managed globally for this workspace — not per-engine, and never for other users.
                             </p>
-
-                            <ul>
-                                <li><strong>ADMIN</strong> — full control</li>
-                                <li><strong>RESEARCH_MANAGER</strong> — approve evidence, manage competitors</li>
-                                <li><strong>ANALYST</strong> — add / edit evidence</li>
-                                <li><strong>SALES</strong> — view battlecards, reports</li>
-                                <li><strong>VIEWER</strong> — read-only</li>
-                            </ul>
-
-                            <div id="roles-list">Loading users...</div>
-                            <div id="roles-msg" class="mt-2"></div>
+                            <a href="/workspaces" class="btn btn-primary">Manage Workspace →</a>
+                            <p class="text-muted small mt-2">You will only see members of your own workspace there.</p>
                         </div>
                     </div>
                 </div>
@@ -207,7 +198,6 @@
 
 {% block scripts %}
 <script>
-const ROLES = ["ADMIN", "RESEARCH_MANAGER", "ANALYST", "SALES", "VIEWER"];
 const DEFAULTS = {
     defaultMarket: "Kenya",
     defaultCurrency: "KES",
@@ -219,8 +209,6 @@ const DEFAULTS = {
     dqHideUnverified: false,
 };
 
-// FIX: base.html does not load Bootstrap JS, so data-bs-toggle="list"
-// does nothing on its own. Handle tab switching manually.
 document.querySelectorAll("#settings-tabs button").forEach(function (btn) {
     btn.addEventListener("click", function () {
         document.querySelectorAll("#settings-tabs button").forEach(function (b) { b.classList.remove("active"); });
@@ -257,7 +245,6 @@ function applySettings(s) {
     document.getElementById("dq-hide-unverified").checked = !!s.dqHideUnverified;
 }
 
-// FIX: was localStorage only. Now PUT to real server API.
 async function saveSettings() {
     const f = readSettingsFromForm();
     const msg = document.getElementById("settingsMessage");
@@ -336,50 +323,6 @@ async function loadSettings() {
     }
 }
 
-// ---------- ROLES: real ----------
-async function loadRoles() {
-    try {
-        const res = await fetch("/api/competitive/roles");
-        if (!res.ok) throw new Error(await res.text());
-        const d = await res.json();
-        if (!d.users || !d.users.length) {
-            document.getElementById("roles-list").innerHTML = "<p>No users found.</p>";
-            return;
-        }
-        document.getElementById("roles-list").innerHTML = d.users.map(function (u) {
-            return '<div style="display:flex;gap:8px;align-items:center;margin:8px 0;flex-wrap:wrap">' +
-                '<strong>' + (u.full_name || u.email) + '</strong>' +
-                '<span class="text-muted">' + u.email + '</span>' +
-                '<select onchange="assignRole(' + u.id + ', this.value)" class="form-select" style="max-width:220px">' +
-                ROLES.map(function (role) {
-                    return '<option value="' + role + '"' + (role === u.role ? ' selected' : '') + '>' + role + '</option>';
-                }).join('') +
-                '</select></div>';
-        }).join('');
-    } catch (e) {
-        document.getElementById("roles-list").innerHTML = "<p>Failed to load users: " + e.message + "</p>";
-    }
-}
-
-async function assignRole(user_id, role) {
-    const msg = document.getElementById("roles-msg");
-    try {
-        const res = await fetch("/api/competitive/roles/assign", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ user_id: user_id, role: role })
-        });
-        if (!res.ok) throw new Error(await res.text());
-        msg.className = "alert alert-success";
-        msg.textContent = "Role updated to " + role + ".";
-    } catch (e) {
-        msg.className = "alert alert-danger";
-        msg.textContent = "Assign failed: " + e.message;
-        loadRoles();
-    }
-}
-
-// ---------- INTEGRATIONS: real ----------
 async function loadIntegrations() {
     try {
         const res = await fetch("/api/competitive/integrations");
@@ -437,7 +380,6 @@ async function syncIntegration(key) {
 }
 
 loadSettings();
-loadRoles();
 loadIntegrations();
 </script>
 {% endblock %}
