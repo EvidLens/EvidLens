@@ -69,9 +69,9 @@ from app.modules.risk_sentinel.router import router as risk_router
 from app.modules.risk_sentinel.models import Risk, RiskAudit  # noqa: F401
 from app.modules.competitive_engine.settings_router import router as competitive_settings_router
 from app.core.plans import is_admin, get_plan as get_plan_for_user
-# HARDCODED ADMIN FALLBACK — do NOT rely on Render env alone.
-# If ADMIN_EMAIL is missing / has a space / not redeployed, this still works.
+
 HARDCODED_ADMINS = {"kijjoo98@gmail.com"}
+
 def _is_admin(user) -> bool:
     try:
         if is_admin(user):
@@ -85,14 +85,15 @@ def _is_admin(user) -> bool:
     except Exception:
         pass
     return False
+
 def _owner_effective_plan(db, workspace):
-    """Workspace OWNER's plan is the source of truth — members inherit it."""
+    """Workspace OWNER's plan is the source of truth — members inherit it.
+    FIX: NEVER fall back to stale ws.plan == ENTERPRISE."""
     if not workspace:
         return None
     owner_id = getattr(workspace, "owner_id", None)
     if not owner_id:
         return None
-    # 1. Owner is admin -> ENTERPRISE, even if ws.plan / subscription rows say Free
     try:
         owner = db.get(AuthUser, int(owner_id))
     except Exception:
@@ -103,7 +104,6 @@ def _owner_effective_plan(db, workspace):
             return PLANS["ENTERPRISE"]
         except Exception:
             return {"code": "ENTERPRISE", "engines": ["competitive", "demand", "pricing", "location", "consumer", "risk", "policy", "knowledge", "reports", "ai", "export", "funding", "local_sales"]}
-    # 2. Owner's active UserSubscription
     try:
         from app.core.models import UserSubscription
         from app.core.plans import PLANS
@@ -119,33 +119,40 @@ def _owner_effective_plan(db, workspace):
             db.rollback()
         except Exception:
             pass
-    # 3. Fall back to get_plan_for_user with the OWNER (not the viewer/member)
+    if owner is not None:
+        try:
+            from app.core.plans import PLANS, normalize_plan as _np
+            own = _np(getattr(owner, "plan", None))
+            if own in ("FREE", "BASIC", "PROFESSIONAL"):
+                return PLANS[own]
+        except Exception:
+            pass
     try:
-        if owner is not None:
-            return get_plan_for_user(workspace, user=owner)
+        from app.core.plans import PLANS
+        return PLANS["FREE"]
     except Exception:
-        pass
-    return None
+        return {"code": "FREE", "engines": ["competitive", "demand", "pricing"]}
+
 def _effective_plan(workspace, user, db=None):
-    # Admin viewer: ENTERPRISE in code, even if DB says Free / workspace is None.
     if _is_admin(user):
         try:
             from app.core.plans import PLANS
             return PLANS["ENTERPRISE"]
         except Exception:
             return {"code": "ENTERPRISE", "engines": ["competitive", "demand", "pricing", "location", "consumer", "risk", "policy", "knowledge", "reports", "ai", "export", "funding", "local_sales"]}
-    # NEW: workspace OWNER's plan wins — this is what makes members inherit ENTERPRISE
     if db is not None and workspace is not None:
         owner_plan = _owner_effective_plan(db, workspace)
         if owner_plan:
             return owner_plan
     try:
-        return get_plan_for_user(workspace, user=user)
+        from app.core.plans import PLANS, normalize_plan as _np
+        own = _np(getattr(user, "plan", None)) if user else "FREE"
+        if own in PLANS and own != "ENTERPRISE":
+            return PLANS[own]
     except Exception:
-        try:
-            return get_plan_for_user(workspace)
-        except Exception:
-            return {"code": "FREE", "engines": ["competitive", "demand", "pricing"]}
+        pass
+    return {"code": "FREE", "engines": ["competitive", "demand", "pricing"]}
+
 UTC = timezone.utc
 scheduler = AsyncIOScheduler(timezone=getattr(settings, "SCHEDULER_TIMEZONE", "Africa/Nairobi"))
 APP_VERSION = "2.6.4"
@@ -153,6 +160,7 @@ app = FastAPI(title="EvidLens API", version=APP_VERSION, docs_url="/docs", redoc
 app.add_middleware(SessionMiddleware, secret_key=os.getenv("SECRET_KEY", "evidlens-secret-key-change-2026-strong-random"), same_site="lax", https_only=True)
 app.add_middleware(CORSMiddleware, allow_origins=["https://app.evidlens.co.ke", "https://evidlens.co.ke", "https://www.evidlens.co.ke", "http://localhost:3000", "http://localhost:5173", "http://localhost:8000"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 app.add_middleware(AuthMiddleware)
+
 def _get_workspaces_for_user(db: Session, user_id: int):
     try:
         rows = db.execute(text("SELECT DISTINCT w.id, w.name, w.plan, w.credits FROM workspaces w LEFT JOIN workspace_members m ON m.workspace_id=w.id WHERE w.owner_id=:u OR m.user_id=:u ORDER BY w.id DESC"), {"u": user_id}).fetchall()
@@ -161,14 +169,58 @@ def _get_workspaces_for_user(db: Session, user_id: int):
         try: db.rollback()
         except Exception: pass
         return []
-def _get_active_workspace(db: Session, current_user):
-    wid = getattr(current_user, "current_workspace_id", None) if current_user else None
-    if not wid: return None
+
+def _personal_workspace(db: Session, user_id: int):
     try:
         from app.core.models import Workspace as _WS
-        return db.get(_WS, int(wid))
+        ws = db.exec(select(_WS).where(_WS.owner_id == int(user_id)).order_by(_WS.id)).first()
+        return ws
     except Exception:
         return None
+
+def _resolve_workspace_id(request, current_user):
+    for src in (getattr(request, "state", None),):
+        if src is not None:
+            for attr in ("workspace_id", "current_workspace_id", "tenant_id"):
+                v = getattr(src, attr, None)
+                if v and str(v) not in ("", "None", "null", "undefined", "public", "default"):
+                    return str(v)
+    try:
+        v = request.session.get("current_workspace_id") or request.session.get("workspace_id")
+        if v and str(v) not in ("", "None", "public"):
+            return str(v)
+    except Exception:
+        pass
+    try:
+        v = request.cookies.get("current_workspace_id") or request.cookies.get("workspace_id")
+        if v and str(v) not in ("", "None", "public"):
+            return str(v)
+    except Exception:
+        pass
+    return None
+
+def _get_active_workspace(db: Session, current_user, request=None):
+    # FIX: never use getattr(user, "current_workspace_id") - AuthUser has no such column.
+    if not current_user:
+        return None
+    wid = _resolve_workspace_id(request, current_user) if request is not None else None
+    try:
+        from app.core.models import Workspace as _WS, WorkspaceMember as _WM
+        if wid:
+            try:
+                ws = db.get(_WS, int(wid))
+            except Exception:
+                ws = None
+            if ws is not None:
+                if ws.owner_id == int(current_user.id):
+                    return ws
+                m = db.exec(select(_WM).where(_WM.workspace_id == ws.id, _WM.user_id == int(current_user.id))).first()
+                if m:
+                    return ws
+        return _personal_workspace(db, current_user.id)
+    except Exception:
+        return None
+
 async def get_current_user_optional(request: Request, db: Session = Depends(get_db)) -> Optional[AuthUser]:
     user_id = request.cookies.get("user_id")
     if not user_id:
@@ -186,6 +238,7 @@ async def get_current_user_optional(request: Request, db: Session = Depends(get_
         try: db.rollback()
         except Exception: pass
         return None
+
 def safe_job(job_func, job_name: str):
     try:
         print(f"[{job_name}] Running...")
@@ -194,6 +247,7 @@ def safe_job(job_func, job_name: str):
     except Exception as e:
         print(f"[{job_name}] FAILED: {e}")
         traceback.print_exc()
+
 def fix_auth_user_table():
     cols = []
     cols.append("ADD COLUMN IF NOT EXISTS phone VARCHAR")
@@ -226,6 +280,7 @@ def fix_auth_user_table():
         print("✓ AUTH_USER MIGRATED")
     except Exception as e:
         print(f"AUTH_USER error: {e}")
+
 def fix_reports_table():
     enum_sqls = []
     enum_sqls.append("ALTER TABLE reports ALTER COLUMN format TYPE VARCHAR(20) USING format::text")
@@ -271,6 +326,7 @@ def fix_reports_table():
         print("✓ REPORTS MIGRATED")
     except Exception as e:
         print(f"REPORTS error: {e}")
+
 def fix_company_table():
     cols = []
     cols.append("ADD COLUMN IF NOT EXISTS rating FLOAT DEFAULT 0")
@@ -289,6 +345,7 @@ def fix_company_table():
         print("✓ COMPANY MIGRATED - rating + reviews added")
     except Exception as e:
         print(f"COMPANY error: {e}")
+
 def fix_export_opportunities_table():
     sqls = []
     sqls.append("ALTER TABLE export_opportunities ADD COLUMN IF NOT EXISTS county VARCHAR(100)")
@@ -311,6 +368,7 @@ def fix_export_opportunities_table():
         print("✓ EXPORT_OPPORTUNITIES MIGRATED - country default Kenya")
     except Exception as e:
         print(f"EXPORT_OPPORTUNITIES error: {e}")
+
 def fix_audit_table():
     try:
         with engine.connect() as conn:
@@ -325,6 +383,7 @@ def fix_audit_table():
         print("✓ AUDIT_LOGS READY")
     except Exception as e:
         print(f"AUDIT error: {e}")
+
 def fix_reports_tenant():
     try:
         with engine.connect() as conn:
@@ -336,6 +395,7 @@ def fix_reports_tenant():
         print("✓ REPORTS tenant_id READY")
     except Exception as e:
         print(f"REPORTS tenant error: {e}")
+
 def fix_usersubscription_table():
     cols = []
     cols.append("ADD COLUMN IF NOT EXISTS plan_name VARCHAR DEFAULT 'FREE'")
@@ -368,6 +428,7 @@ def fix_usersubscription_table():
         print("✓ USERSUBSCRIPTION MIGRATED")
     except Exception as e:
         print(f"USERSUBSCRIPTION error: {e}")
+
 def fix_live_tables():
     sqls = []
     sqls.append("ALTER TABLE price_data ADD COLUMN IF NOT EXISTS source_url TEXT")
@@ -393,6 +454,7 @@ def fix_live_tables():
         print("✓ LIVE TABLES MIGRATED")
     except Exception as e:
         print(f"LIVE TABLES error: {e}")
+
 def fix_risk_tables():
     try:
         with engine.connect() as conn:
@@ -410,6 +472,7 @@ def fix_risk_tables():
         print("✓ RISK TABLES READY")
     except Exception as e:
         print(f"RISK TABLES error: {e}")
+
 def fix_workspace_fks():
     try:
         with engine.connect() as conn:
@@ -438,6 +501,7 @@ def fix_workspace_fks():
                 print("✓ WORKSPACE FKs: no workspace FKs found at all - table may not exist yet")
     except Exception as e:
         print(f"WORKSPACE FK error: {e}")
+
 def fix_competitive_settings_tables():
     try:
         with engine.connect() as conn:
@@ -495,6 +559,7 @@ def fix_competitive_settings_tables():
         print("✓ COMPETITIVE SETTINGS MIGRATED")
     except Exception as e:
         print(f"COMPETITIVE SETTINGS error: {e}")
+
 def fix_workspace_tables():
     try:
         with engine.connect() as conn:
@@ -540,31 +605,36 @@ def fix_workspace_tables():
         print("✓ WORKSPACE TABLES MIGRATED")
     except Exception as e:
         print(f"WORKSPACE TABLES error: {e}")
+
 def reset_workspace_credits():
+    # FIX: plan from OWNER subscription/admin, NEVER stale ws.plan.
     try:
+        from app.core.plans import PLANS
+        from app.core.billing import normalize_plan as _norm
         with engine.connect() as conn:
-            try:
-                conn.execute(text("UPDATE workspaces SET plan='ENTERPRISE', credits=999999 WHERE owner_id IN (SELECT id FROM auth_user WHERE lower(email)=lower('kijjoo98@gmail.com'))"))
-                conn.commit()
-            except Exception:
-                conn.rollback()
+            conn.execute(text("UPDATE workspaces SET plan='ENTERPRISE', credits=999999 WHERE owner_id IN (SELECT id FROM auth_user WHERE lower(email)=lower('kijjoo98@gmail.com'))"))
+            conn.commit()
             rows = conn.execute(text("SELECT id, plan, owner_id FROM workspaces")).fetchall()
             for wid, plan_name, owner_id in rows:
                 try:
-                    owner = conn.execute(text("SELECT lower(email) FROM auth_user WHERE id=:id"), {"id": owner_id}).scalar() if owner_id else None
-                    if owner and owner.strip().lower() in HARDCODED_ADMINS:
+                    owner_email = conn.execute(text("SELECT lower(email) FROM auth_user WHERE id=:id"), {"id": owner_id}).scalar() if owner_id else None
+                    if owner_email and owner_email.strip().lower() in HARDCODED_ADMINS:
                         continue
-                except Exception:
-                    pass
-                class _W: pass
-                w = _W(); w.plan = plan_name
-                credits = get_plan_for_user(w)["credits_per_month"]
-                if credits is not None:
-                    conn.execute(text("UPDATE workspaces SET credits=:c WHERE id=:id"), {"c": credits, "id": wid})
+                    sub_plan = None
+                    if owner_id:
+                        r = conn.execute(text("SELECT COALESCE(plan_code, plan_name, 'FREE') FROM usersubscription WHERE user_id=:u AND status='active' LIMIT 1"), {"u": owner_id}).fetchone()
+                        if r:
+                            sub_plan = _norm(r[0])
+                    code = sub_plan if (sub_plan and sub_plan in PLANS) else "FREE"
+                    credits = PLANS[code]["credits_per_month"]
+                    if credits is None:
+                        credits = 0
+                    conn.execute(text("UPDATE workspaces SET plan=:p, credits=:c WHERE id=:id"), {"p": code, "c": credits, "id": wid})
             conn.commit()
         print("✓ WORKSPACE CREDITS RESET")
     except Exception as e:
         print(f"CREDITS RESET error: {e}")
+
 def force_create_tables():
     tables = []
     tables.append("""CREATE TABLE IF NOT EXISTS company (id SERIAL PRIMARY KEY, name VARCHAR, sector VARCHAR, county VARCHAR, description TEXT, rating FLOAT DEFAULT 0, reviews INTEGER DEFAULT 0, lat FLOAT DEFAULT 0, lng FLOAT DEFAULT 0, created_at TIMESTAMP DEFAULT NOW())""")
@@ -589,6 +659,7 @@ def force_create_tables():
         print("✓ TABLES ENSURED")
     except Exception as e:
         print(f"Force create failed: {e}")
+
 @app.on_event("startup")
 def on_startup():
     try:
@@ -670,6 +741,7 @@ def on_startup():
         print("✓ Scheduler ON - PRODUCTION ONLY, NO SEED")
     except Exception as e:
         print(f"Scheduler skip: {e}")
+
 @app.on_event("shutdown")
 def shutdown_event():
     try:
@@ -681,6 +753,7 @@ def shutdown_event():
         shutdown_scheduler()
     except Exception:
         pass
+
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 templates = Jinja2Templates(directory="app/templates", auto_reload=True)
 app.include_router(risk_router)
@@ -710,15 +783,19 @@ app.include_router(data.router)
 app.include_router(meta.router)
 app.include_router(pulse_enterprise_router)
 app.include_router(competitive_settings_router)
+
 def _competitive_page(request: Request, template_name: str, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     if current_user is None:
         return RedirectResponse(url="/login", status_code=302)
-    ctx = {"request": request, "current_user": current_user, "workspaces": _get_workspaces_for_user(db, current_user.id), "current_workspace_id": getattr(current_user, "current_workspace_id", None), "is_admin": _is_admin(current_user), "plan_code": "ENTERPRISE" if _is_admin(current_user) else None}
+    _ws = _get_active_workspace(db, current_user, request=request)
+    _plan = _effective_plan(_ws, current_user, db=db)
+    ctx = {"request": request, "current_user": current_user, "workspaces": _get_workspaces_for_user(db, current_user.id), "current_workspace_id": str(_ws.id) if _ws else None, "is_admin": _is_admin(current_user), "plan_code": _plan["code"]}
     try:
         return templates.TemplateResponse(template_name, ctx)
     except Exception as e:
         print(f"TemplateNotFound: {template_name} - falling back to dashboard.html - {e}")
         return templates.TemplateResponse("dashboard.html", {**ctx, "missing_template": template_name})
+
 @app.get("/competitive", response_class=HTMLResponse)
 def competitive_home(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     return _competitive_page(request, "competitive_engine/competitive_dashboard.html", current_user, db)
@@ -732,7 +809,9 @@ def competitive_competitors(request: Request, current_user: Optional[AuthUser] =
 def competitive_profile(request: Request, competitor_id: int, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     if current_user is None:
         return RedirectResponse(url="/login", status_code=302)
-    ctx = {"request": request, "current_user": current_user, "competitor_id": competitor_id, "workspaces": _get_workspaces_for_user(db, current_user.id), "current_workspace_id": getattr(current_user, "current_workspace_id", None), "is_admin": _is_admin(current_user), "plan_code": "ENTERPRISE" if _is_admin(current_user) else None}
+    _ws = _get_active_workspace(db, current_user, request=request)
+    _plan = _effective_plan(_ws, current_user, db=db)
+    ctx = {"request": request, "current_user": current_user, "competitor_id": competitor_id, "workspaces": _get_workspaces_for_user(db, current_user.id), "current_workspace_id": str(_ws.id) if _ws else None, "is_admin": _is_admin(current_user), "plan_code": _plan["code"]}
     try:
         return templates.TemplateResponse("competitive_engine/competitor_profile.html", ctx)
     except Exception as e:
@@ -777,7 +856,9 @@ def competitive_library(request: Request, current_user: Optional[AuthUser] = Dep
 @app.get("/competitive/settings", response_class=HTMLResponse)
 def competitive_settings(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     return _competitive_page(request, "competitive_engine/competitive_settings.html", current_user, db)
+
 app.include_router(pages_router)
+
 @app.get("/privacy", response_class=HTMLResponse)
 def privacy_page(request: Request):
     return templates.TemplateResponse("privacy.html", {"request": request})
@@ -842,10 +923,12 @@ def auth_reset_alias(request: Request):
     return RedirectResponse(url="/forgot-password", status_code=302)
 @app.get("/pricing", response_class=HTMLResponse)
 def pricing_page(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
-    ctx = {"request": request, "current_user": current_user, "is_admin": _is_admin(current_user), "plan_code": "ENTERPRISE" if _is_admin(current_user) else None}
+    _ws = _get_active_workspace(db, current_user, request=request) if current_user else None
+    _plan = _effective_plan(_ws, current_user, db=db) if current_user else {"code": "FREE"}
+    ctx = {"request": request, "current_user": current_user, "is_admin": _is_admin(current_user), "plan_code": _plan["code"]}
     if current_user:
         ctx["workspaces"] = _get_workspaces_for_user(db, current_user.id)
-        ctx["current_workspace_id"] = getattr(current_user, "current_workspace_id", None)
+        ctx["current_workspace_id"] = str(_ws.id) if _ws else None
     return templates.TemplateResponse("pricing.html", ctx)
 @app.get("/pricing-data")
 def pricing_data_alias():
@@ -870,16 +953,13 @@ def root(request: Request, current_user: Optional[AuthUser] = Depends(get_curren
     if current_user is None:
         return RedirectResponse(url="/login", status_code=302)
     workspaces_list = _get_workspaces_for_user(db, current_user.id)
-    cur_wid = getattr(current_user, "current_workspace_id", None)
-    if not cur_wid and workspaces_list:
-        try:
-            current_user.current_workspace_id = workspaces_list[0]["id"]; db.add(current_user); db.commit(); cur_wid = workspaces_list[0]["id"]
-        except Exception:
-            try: db.rollback()
-            except Exception: pass
     if not workspaces_list:
         return RedirectResponse(url="/workspaces?onboarding=1", status_code=302)
-    active_ws = _get_active_workspace(db, current_user)
+    # FIX: active workspace = middleware-resolved + membership-validated, fallback personal.
+    # NEVER workspaces_list[0] (newest = often someone else's ENTERPRISE).
+    # NEVER assign current_user.current_workspace_id - AuthUser has no such column.
+    active_ws = _get_active_workspace(db, current_user, request=request)
+    cur_wid = str(active_ws.id) if active_ws else None
     try:
         from app.core.plans import ROUTE_TO_ENGINE
         plan_dict = _effective_plan(active_ws, current_user, db=db)
@@ -962,7 +1042,7 @@ def root(request: Request, current_user: Optional[AuthUser] = Depends(get_curren
     report_count = safe_count(select(func.count()).select_from(Report))
     knowledge_count = safe_count(select(func.count()).select_from(KnowledgeChunk))
     export_count = safe_count(select(func.count()).select_from(ExportOpportunity))
-    county_count = safe_count(select(func.count(func.distinct(MarketMetric.county))))
+    county_count = safe_count(select(func.count()).select_from(func.distinct(MarketMetric.county)))
     policy_count = news_count
     modules = []
     modules.append({"key": "Competitive Engine", "name": "Competitive Engine", "route": "/competitive", "icon": "🎯", "count": competitor_count})
@@ -1001,11 +1081,11 @@ def run_scraper():
 def health():
     return {"status": "ok", "version": "2.6.4"}
 @app.get("/api/debug/whoami")
-def debug_whoami(current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
+def debug_whoami(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     from app.core.plans import ADMIN_EMAILS
-    ws = _get_active_workspace(db, current_user)
+    ws = _get_active_workspace(db, current_user, request=request)
     plan = _effective_plan(ws, current_user, db=db)
-    return {"email_in_db": getattr(current_user, "email", None), "is_admin_plans_py": is_admin(current_user), "is_admin_main_py_hardcoded": _is_admin(current_user), "admin_emails_loaded": sorted(list(ADMIN_EMAILS)), "admin_email_env_raw": os.getenv("ADMIN_EMAIL"), "active_workspace_id": getattr(current_user, "current_workspace_id", None), "active_workspace_found": ws is not None, "active_workspace_plan_in_db": getattr(ws, "plan", None) if ws else None, "effective_plan": plan["code"], "effective_engines": plan["engines"], "module_count_should_be": len(plan["engines"])}
+    return {"email_in_db": getattr(current_user, "email", None), "is_admin_plans_py": is_admin(current_user), "is_admin_main_py_hardcoded": _is_admin(current_user), "admin_emails_loaded": sorted(list(ADMIN_EMAILS)), "admin_email_env_raw": os.getenv("ADMIN_EMAIL"), "active_workspace_id": str(ws.id) if ws else None, "active_workspace_found": ws is not None, "active_workspace_plan_in_db": getattr(ws, "plan", None) if ws else None, "effective_plan": plan["code"], "effective_engines": plan["engines"], "module_count_should_be": len(plan["engines"])}
 if __name__ == "__main__":
     import uvicorn
     port = int(os.getenv("PORT", 8000))
