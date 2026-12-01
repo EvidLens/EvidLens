@@ -46,6 +46,7 @@ from app.modules.auth.router import router as auth_router
 from app.modules.auth.middleware import AuthMiddleware
 from app.core.router import router as core_router
 from app.modules.competitive_engine.router import router as competitive_router
+from app.modules.pricing_engine.router import router as pricing_engine_router
 from app.modules.market_engine.router import router as market_router
 from app.modules.location_intel.router import router as location_router
 from app.modules.consumer_voice.router import router as voice_router
@@ -757,6 +758,7 @@ app.include_router(analysis_api_router)
 app.include_router(data_router)
 app.include_router(billing_page_router)
 app.include_router(competitive_router)
+app.include_router(pricing_engine_router)
 app.include_router(market_router)
 app.include_router(location_router)
 app.include_router(voice_router)
