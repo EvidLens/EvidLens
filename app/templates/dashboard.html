@@ -115,7 +115,19 @@ const KENYA_SUBCOUNTIES_FALLBACK = {"Mombasa":["Changamwe","Jomvu","Kisauni","Ny
       <div id="trending-container" class="grid grid-cols-2 md:grid-cols-3 gap-4" style="display:none"></div>
       {% endif %}
     </div>
-    <div class="mb-8"><h2 class="font-bold text-xl mb-4" style="color:#0A1F44">WAVE 2 Intelligence Modules</h2><div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-3 gap-4">
+    <div class="mb-8">
+      <div class="flex flex-col md:flex-row md:items-end md:justify-between gap-4 mb-6 pb-5" style="border-bottom:1px solid #E2E8F0">
+        <div>
+          <p class="text-[11px] font-bold tracking-[0.22em] uppercase mb-2" style="color:#14B8A6">EvidLens &nbsp;•&nbsp; Decision Intelligence</p>
+          <h2 class="font-bold text-[28px] leading-tight tracking-tight"><span style="color:#0A1F44">EviD</span><span style="color:#14B8A6">Lens</span> <span style="color:#0A1F44">Intelligence</span></h2>
+          <p class="text-[14px] mt-1" style="color:#64748B">Thirteen engines. One workspace. Evidence for every decision in Kenya.</p>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <span class="text-[11px] font-bold px-3 py-1.5 rounded-full bg-[#F0FDF9] border border-[#CCFBF1]" style="color:#0F766E">● &nbsp;13 MODULES</span>
+          <span class="text-[11px] font-bold px-3 py-1.5 rounded-full bg-[#F8FAFC] border border-[#E2E8F0]" style="color:#475569">KENYA &nbsp;•&nbsp; LIVE DATA</span>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-3 gap-4">
       {% for module in data.modules | default([]) %}
       <a href="{{ module.route }}" data-module-key="{{ module.key }}" class="card cursor-pointer block">
         <div class="lane-icon w-12 h-12 rounded-xl flex items-center justify-center text-white font-bold mb-3 text-2xl" aria-hidden="true">{{ module.icon }}</div>
