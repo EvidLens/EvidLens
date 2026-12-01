@@ -56,7 +56,7 @@ GOLD = _hex_color("#E8A838")
 GREEN = _hex_color("#16A34A")
 YELLOW = _hex_color("#E8A838")
 RED = _hex_color("#DC2626")
-PRICING = {"Starter": {"monthly": 500, "annual": 5000}, "Pro": {"monthly": 1500, "annual": 15000}, "Enterprise": {"monthly": 5000, "annual": 50000}}
+# NOTE: PRICING + M-Pesa removed from analysis. Put M-Pesa in payments/billing module.
 PRODUCT_ALIASES = {"coffee": "coffee", "kahawa": "coffee", "arabica": "coffee", "robusta": "coffee", "tea": "tea", "chai": "tea", "maize": "maize", "corn": "maize", "avocado": "avocado", "ovacado": "avocado", "dairy": "dairy", "milk": "dairy", "poultry": "poultry", "chicken": "poultry", "eggs": "poultry", "potato": "potato", "potatoes": "potato", "banana": "banana", "bananas": "banana", "tomato": "tomato", "tomatoes": "tomato", "onion": "onion", "onions": "onion", "cabbage": "cabbage", "beans": "beans", "rice": "rice", "wheat": "wheat", "sugarcane": "sugarcane", "macadamia": "macadamia", "mango": "mango", "passion": "passion fruit"}
 def lock_product(raw: Optional[str]) -> str:
     clean = (raw or "").strip().lower()
@@ -167,7 +167,6 @@ def bar_chart(data, labels, title):
 
 # ============================================================
 # ANALYSIS -> REPORT BUILDER BRIDGE
-# Analysis owns DATA. Report Builder owns DESIGN.
 # ============================================================
 def _build_via_report_builder(analysis_data: dict, req: DetailedAnalysisRequest):
     try:
@@ -359,28 +358,59 @@ def download_pdf(req: DetailedAnalysisRequest, session: Session = Depends(get_se
     raise HTTPException(status_code=503, detail="Report Builder module not found - check _build_via_report_builder import paths")
 
 # ============================================================
-# TRENDING - CORPORATE ONLY
-# From NewsArticle, never from MarketMetric prices.
+# TRENDING - CORPORATE ONLY, ALLOWLIST ONLY, NO BLOCK LIST
 # ============================================================
 @router.get("/analysis/trending")
 def get_trending(session: Session = Depends(get_session)):
     try:
         _rollback(session)
         two_weeks_ago = datetime.utcnow() - timedelta(days=14)
-        articles = session.exec(select(NewsArticle).where(NewsArticle.published_at >= two_weeks_ago).order_by(desc(NewsArticle.published_at)).limit(100)).all()
+        articles = session.exec(select(NewsArticle).where(NewsArticle.published_at >= two_weeks_ago).order_by(desc(NewsArticle.published_at)).limit(200)).all()
+
+        TRUSTED_SOURCES = [
+            "business daily", "standard", "capital fm", "capital business",
+            "nation", "citizen digital", "kbc", "kenyans.co.ke",
+            "central bank of kenya", "cbk", "capital markets authority",
+            "nairobi securities exchange", "nse", "kenya revenue authority",
+            "competition authority", "tenders.go.ke", "mygov",
+        ]
+        KENYA_ENTITIES = [
+            "kenya", "nairobi", "safaricom", "equity", "kcb", "co-operative bank",
+            "absa kenya", "ncba", "kenya airways", "kenya power", "kengen", "eabl",
+            "britam", "jubilee", "centum", "nse", "cbk", "kra", "cma",
+        ]
+        CORPORATE_ACTIONS = [
+            "tender", "procurement", "rfp", "contract award",
+            "regulation", "regulatory", "gazette", "bill", "act", "directive", "compliance", "licence", "license",
+            "policy", "tax", "finance bill", "interest rate", "inflation",
+            "launches", "expands", "acquires", "merger", "partnership", "earnings", "profit", "results",
+            "breach", "fraud", "strike", "shortage",
+        ]
+
+        def is_kenya_corp(n, text: str) -> bool:
+            t = (text or "").lower()
+            source = (getattr(n, "source", "") or getattr(n, "publisher", "") or "").lower()
+            url = (getattr(n, "url", "") or getattr(n, "source_url", "") or getattr(n, "link", "") or "").lower()
+            if any(s in source or s in url for s in TRUSTED_SOURCES):
+                return any(a in t for a in CORPORATE_ACTIONS)
+            has_entity = any(e in t for e in KENYA_ENTITIES)
+            has_action = any(a in t for a in CORPORATE_ACTIONS)
+            return has_entity and has_action
+
         def classify(text: str) -> str:
             t = (text or "").lower()
-            if any(k in t for k in ["tender", "procurement", "rfp", "bid", "contract award"]):
+            if any(k in t for k in ["tender", "procurement", "rfp", "contract award"]):
                 return "TENDER"
-            if any(k in t for k in ["cbk", "central bank", "regulation", "regulatory", "gazette", "bill", "act", "compliance", "licence", "license", "ban", "directive"]):
+            if any(k in t for k in ["cbk", "central bank", "capital markets", "gazette", "bill", "act", "compliance", "licence", "license", "directive", "kra", "competition authority"]):
                 return "REGULATORY"
-            if any(k in t for k in ["policy", "tax", "budget", "interest rate", "inflation", "parliament", "cabinet", "county government"]):
+            if any(k in t for k in ["policy", "tax", "finance bill", "interest rate", "inflation", "parliament", "treasury"]):
                 return "POLICY"
-            if any(k in t for k in ["launches", "launch", "expands", "expansion", "acquires", "acquisition", "merger", "partnership", "new branch", "competitor"]):
+            if any(k in t for k in ["launches", "expands", "acquires", "merger", "partnership", "earnings", "profit", "results"]):
                 return "COMPETITOR"
-            if any(k in t for k in ["shortage", "strike", "drought", "flood", "protest", "outage", "breach", "fraud", "scam", "risk"]):
+            if any(k in t for k in ["shortage", "strike", "breach", "fraud", "scam"]):
                 return "RISK"
-            return "SIGNAL"
+            return ""
+
         def impact_for(signal_type: str, text: str) -> str:
             t = (text or "").lower()
             if signal_type in ("REGULATORY", "TENDER"):
@@ -390,20 +420,22 @@ def get_trending(session: Session = Depends(get_session)):
             if signal_type in ("POLICY", "COMPETITOR"):
                 return "MEDIUM"
             return "LOW"
+
         trending_list = []
         seen = set()
         for n in articles:
             title = (getattr(n, "title", "") or "").strip()
-            if not title:
+            if not title or title.lower() in seen:
                 continue
-            key = title.lower()
-            if key in seen:
-                continue
-            seen.add(key)
             summary = getattr(n, "summary", "") or getattr(n, "content", "") or ""
-            full_text = f"{title} {summary}"
-            signal_type = classify(full_text)
-            trending_list.append({"title": title, "signal_type": signal_type, "category": signal_type, "sector": getattr(n, "sector", "") or "", "county": getattr(n, "county", "") or "Kenya", "impact": impact_for(signal_type, full_text), "summary": summary[:280] if summary else "", "source": getattr(n, "source", "") or getattr(n, "publisher", "") or "Market Index", "url": getattr(n, "url", "") or getattr(n, "source_url", "") or getattr(n, "link", "") or "", "published_at": str(getattr(n, "published_at", "") or ""), "fetched_at": str(getattr(n, "published_at", "") or ""), "updated_at": str(getattr(n, "published_at", "") or ""), "source_count": 1, "confidence": "High" if getattr(n, "source", "") else "Medium"})
+            full = f"{title} {summary}"
+            if not is_kenya_corp(n, full):
+                continue
+            signal_type = classify(full)
+            if not signal_type:
+                continue
+            seen.add(title.lower())
+            trending_list.append({"title": title, "signal_type": signal_type, "category": signal_type, "sector": getattr(n, "sector", "") or "", "county": getattr(n, "county", "") or "Kenya", "impact": impact_for(signal_type, full), "summary": summary[:280] if summary else "", "source": getattr(n, "source", "") or getattr(n, "publisher", "") or "Market Index", "url": getattr(n, "url", "") or getattr(n, "source_url", "") or getattr(n, "link", "") or "", "published_at": str(getattr(n, "published_at", "") or ""), "fetched_at": str(getattr(n, "published_at", "") or ""), "updated_at": str(getattr(n, "published_at", "") or ""), "source_count": 1, "confidence": "High" if getattr(n, "source", "") else "Medium"})
             if len(trending_list) >= 20:
                 break
         return {"trending": trending_list}
@@ -451,40 +483,3 @@ def search_insights(q: str = Query("", min_length=0), county: str = Query(None),
         print(f"search failed {e}")
         _rollback(session)
         return {"results": [], "total": 0}
-@router.post("/api/mpesa/callback")
-async def mpesa_callback(payload: dict, db: Session = Depends(get_db)):
-    body = payload.get("Body", {}).get("stkCallback", {})
-    result_code = body.get("ResultCode")
-    if result_code != 0:
-        return {"ResultCode": 0, "ResultDesc": "Failed"}
-    items = {item["Name"]: item["Value"] for item in body.get("CallbackMetadata", {}).get("Item", [])}
-    mpesa_receipt = items.get("MpesaReceiptNumber")
-    amount = items.get("Amount")
-    account_ref = items.get("AccountReference")
-    try:
-        user_id_str, plan_name = account_ref.split("_")
-        user_id = int(user_id_str)
-    except Exception:
-        return {"ResultCode": 0, "ResultDesc": "Bad AccountReference"}
-    plan_data = PRICING.get(plan_name)
-    if not plan_data:
-        return {"ResultCode": 0, "ResultDesc": "Plan not found"}
-    is_annual = amount == plan_data["annual"]
-    days = 365 if is_annual else 30
-    expires_at = datetime.utcnow() + timedelta(days=days)
-    try:
-        _rollback(db)
-        sub = db.exec(select(UserSubscription).where(UserSubscription.user_id == user_id)).first()
-        if sub:
-            sub.plan_name = plan_name
-            sub.status = "active"
-            sub.mpesa_receipt = mpesa_receipt
-            sub.expires_at = expires_at
-        else:
-            sub = UserSubscription(user_id=user_id, plan_name=plan_name, status="active", mpesa_receipt=mpesa_receipt, expires_at=expires_at)
-            db.add(sub)
-        db.commit()
-    except Exception as e:
-        print(f"mpesa callback db failed: {e}")
-        _rollback(db)
-    return {"ResultCode": 0, "ResultDesc": "Success"}
