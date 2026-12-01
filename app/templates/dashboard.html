@@ -44,6 +44,22 @@ function esc(v){ if(v===null||v===undefined) return ''; return String(v).replace
 const KENYA_COUNTIES_FALLBACK = ["Baringo","Bomet","Bungoma","Busia","Elgeyo-Marakwet","Embu","Garissa","Homa Bay","Isiolo","Kajiado","Kakamega","Kericho","Kiambu","Kilifi","Kirinyaga","Kisii","Kisumu","Kitui","Kwale","Laikipia","Lamu","Machakos","Makueni","Mandera","Marsabit","Meru","Migori","Mombasa","Murang'a","Nairobi","Nakuru","Nandi","Narok","Nyamira","Nyandarua","Nyeri","Samburu","Siaya","Taita-Taveta","Tana River","Tharaka-Nithi","Trans Nzoia","Turkana","Uasin Gishu","Vihiga","Wajir","West Pokot"];
 const KENYA_SECTORS_FALLBACK = ["Banks","Microfinance Institutions","Insurance & HMOs","Fintechs & Mobile Money","Capital Markets & Investment Banks","SACCOs","Retail - Supermarkets & Chains","Retail - Wholesale & Distributors","FMCG - Food & Beverage","FMCG - Personal Care & Household","Manufacturing - Food Processing","Manufacturing - Textiles & Apparel","Manufacturing - Construction Materials","Manufacturing - Automotive & Assembly","Manufacturing - Pharmaceuticals","Manufacturing - Chemicals & Plastics","Agribusiness - Crops & Farming","Agribusiness - Livestock & Dairy","Agribusiness - Horticulture & Flowers","Agribusiness - Fisheries & Aquaculture","Agribusiness - Agro-processing","Telcos & ISPs","Media & Broadcasting","Advertising & Marketing Agencies","PR & Communications","Real Estate - Developers","Real Estate - Agents & Brokers","Real Estate - Property Management","Construction & Infrastructure","Architecture & Engineering","Healthcare - Hospitals & Clinics","Healthcare - Pharmacies","Healthcare - Medical Devices & Pharma","Education - Universities & Colleges","Education - Primary & Secondary Schools","Education - EdTech & Training","Logistics & Transport","E-Commerce & Marketplaces","Hospitality - Hotels & Resorts","Hospitality - Restaurants & QSR","Tourism & Tour Operators","Aviation & Airlines","Maritime & Shipping","Energy - Electricity Generation","Energy - Oil & Gas","Energy - Renewable & Solar","Energy - Utilities & Water","Mining & Minerals","Government - National Ministries","Government - County Governments","Government - State Corporations","Government - Regulatory Authorities","Public Safety & Security","Defense","NGOs","INGOs & UN Agencies","Donors & Development Partners","Foundations & Philanthropy","Investors - PE & VC","Investors - Angel & Family Offices","Professional Services - Law","Professional Services - Consulting","Professional Services - Accounting & Audit","Professional Services - HR & Recruitment","ICT & Software Companies","Data Centers & Cloud Services","Digital Marketing & Creative","Automotive - Dealerships","Automotive - Parts & Aftermarket","Automotive - Ride-hailing & Boda","Gaming & Sports","Entertainment & Events","Beauty & Wellness","Waste Management & Recycling","Environmental & Climate Services"];
 const KENYA_SUBCOUNTIES_FALLBACK = {"Mombasa":["Changamwe","Jomvu","Kisauni","Nyali","Likoni","Mvita"],"Kwale":["Msambweni","Lunga Lunga","Matuga","Kinango"],"Kilifi":["Kilifi North","Kilifi South","Kaloleni","Rabai","Ganze","Malindi","Magarini"],"Tana River":["Garsen","Galole","Bura"],"Lamu":["Lamu East","Lamu West"],"Taita-Taveta":["Taveta","Wundanyi","Mwatate","Voi"],"Garissa":["Garissa Township","Balambala","Lagdera","Dadaab","Fafi","Ijara"],"Wajir":["Wajir North","Wajir East","Tarbaj","Wajir West","Eldas","Wajir South"],"Mandera":["Mandera West","Banisa","Mandera North","Mandera East","Lafey","Kutulo"],"Marsabit":["Moyale","North Horr","Saku","Laisamis"],"Isiolo":["Isiolo North","Isiolo South","Garba Tulla"],"Meru":["Imenti North","Imenti South","Central Imenti","Buuri","Tigania East","Tigania West","Igembe North","Igembe South","Igembe Central"],"Tharaka-Nithi":["Nithi (Chuka/Igambang'ombe)","Maara","Tharaka"],"Embu":["Manyatta","Runyenjes","Mbeere South (Gachoka)","Mbeere North (Siakago)"],"Kitui":["Kitui Central","Kitui West","Kitui Rural","Kitui South","Mutomo","Mwingi North","Mwingi Central","Mwingi West"],"Machakos":["Machakos Town","Mavoko","Kathiani","Matungulu","Kangundo","Mwala","Yatta","Masinga"],"Makueni":["Makueni","Mbooni","Kibwezi West","Kibwezi East","Kaiti","Kilome"],"Nyandarua":["Kinangop","Kipipiri","Ol Kalou","Ol Jorok","Ndaragwa"],"Nyeri":["Nyeri Town","Tetu","Kieni","Mathira","Othaya","Mukurweini"],"Kirinyaga":["Kirinyaga Central","Kirinyaga East (Gichugu)","Kirinyaga West (Ndia)","Mwea East","Mwea West"],"Murang'a":["Kiharu","Kangema","Mathioya","Kigumo","Maragwa","Kandara","Gatanga"],"Kiambu":["Thika Town","Ruiru","Githunguri","Kiambu","Kiambaa","Kabete","Kikuyu","Limuru","Lari","Gatundu South","Gatundu North","Juja"],"Turkana":["Turkana Central","Turkana North","Turkana West","Turkana South","Turkana East","Loima"],"West Pokot":["Kapenguria","Sigor","Kacheliba","Pokot South"],"Samburu":["Samburu Central","Samburu North","Samburu East"],"Trans Nzoia":["Saboti","Kiminini","Cherangany","Kwanza","Endebess"],"Uasin Gishu":["Eldoret East","Eldoret West","Kesses","Moiben","Soy","Turbo"],"Elgeyo-Marakwet":["Keiyo North","Keiyo South","Marakwet East","Marakwet West"],"Nandi":["Nandi Hills","Emgwen","Chesumei","Aldai","Mosop","Nandi Central"],"Baringo":["Baringo Central","Baringo North","Baringo South","Mogotio","Tiaty","Eldama Ravine"],"Laikipia":["Laikipia East","Laikipia West","Laikipia North","Nyahururu","Ol Moran"],"Nakuru":["Nakuru Town East","Nakuru Town West","Naivasha","Gilgil","Molo","Njoro","Kuresoi North","Kuresoi South","Rongai","Subukia"],"Narok":["Narok North","Narok South","Narok East","Narok West","Transmara West","Transmara East"],"Kajiado":["Kajiado Central","Kajiado North","Kajiado East","Kajiado West","Kajiado South"],"Kericho":["Ainamoi","Belgut","Bureti","Kipkelion East","Kipkelion West","Soin/Sigowet"],"Bomet":["Bomet Central","Bomet East","Chepalungu","Konoin","Sotik"],"Kakamega":["Lurambi","Mumias East","Mumias West","Matungu","Navakholo","Khwisero","Butere","Shinyalu","Ikolomani","Lugari","Likuyani"],"Vihiga":["Vihiga","Sabatia","Hamisi","Emuhaya","Luanda"],"Bungoma":["Kanduyi","Bumula","Kabuchai","Kimilili","Mt. Elgon","Sirisia","Tongaren","Webuye East","Webuye West"],"Busia":["Teso North","Teso South","Nambale","Matayos","Butula","Funyula","Budalangi"],"Siaya":["Alego Usonga","Gem","Ugenya","Ugunja","Bondo","Rarieda"],"Kisumu":["Kisumu Central","Kisumu East","Kisumu West","Seme","Nyando","Muhoroni","Nyakach"],"Homa Bay":["Homa Bay Town","Kasipul","Kabondo Kasipul","Karachuonyo","Rangwe","Ndhiwa","Mbita","Suba"],"Migori":["Migori East","Migori West","Rongo","Awendo","Uriri","Nyatike","Kuria East","Kuria West"],"Kisii":["Kitutu Chache North","Kitutu Chache South","South Mugirango","Bomachoge Borabu","Bomachoge Chache","Bobasi","Nyaribari Chache","Nyaribari Masaba","Bonchari"],"Nyamira":["West Mugirango","North Mugirango","Kitutu Masaba","Borabu"],"Nairobi":["Westlands","Dagoretti North","Dagoretti South","Lang'ata","Kibra","Roysambu","Kasarani","Ruaraka","Embakasi North","Embakasi South","Embakasi East","Embakasi West","Embakasi Central","Makadara","Kamukunji","Starehe","Mathare"]};
+// SUGGESTIONS ONLY - NO prices, NO demand, NO change. These are search shortcuts, NOT data.
+// Real numbers come ONLY from /analysis/trending and /analysis/search APIs.
+const POPULAR_SUGGESTIONS = [
+  {product:"Maize Flour", county:"Nairobi", sector:"FMCG - Food & Beverage"},
+  {product:"Milk", county:"Nakuru", sector:"Agribusiness - Livestock & Dairy"},
+  {product:"Cooking Oil", county:"Mombasa", sector:"FMCG - Food & Beverage"},
+  {product:"Soap", county:"Kisumu", sector:"FMCG - Personal Care & Household"},
+  {product:"Eggs", county:"Kiambu", sector:"Agribusiness - Livestock & Dairy"},
+  {product:"Rice", county:"Nairobi", sector:"FMCG - Food & Beverage"},
+  {product:"Bread", county:"Nairobi", sector:"FMCG - Food & Beverage"},
+  {product:"Sugar", county:"Kakamega", sector:"FMCG - Food & Beverage"},
+  {product:"Chicken Feed", county:"Uasin Gishu", sector:"Agribusiness - Livestock & Dairy"},
+  {product:"Cement", county:"Machakos", sector:"Manufacturing - Construction Materials"},
+  {product:"Avocado", county:"Murang'a", sector:"Agribusiness - Horticulture & Flowers"},
+  {product:"Coffee", county:"Nyeri", sector:"Agribusiness - Crops & Farming"}
+];
 </script>
 <header class="text-white px-6 py-4 sticky top-0 shadow-md z-40" style="background:#0A1F44">
   <div class="flex items-center justify-between max-w-[1400px] mx-auto">
@@ -89,43 +105,24 @@ const KENYA_SUBCOUNTIES_FALLBACK = {"Mombasa":["Changamwe","Jomvu","Kisauni","Ny
       <div class="flex items-center gap-3 text-gray-400">
         <span aria-hidden="true">🔍</span>
         <label class="sr-only" for="search-input">Search insights, lanes, or questions</label>
-        <input id="search-input" placeholder="Search insights, lanes, or questions..." class="w-full outline-none text-base bg-transparent" autocomplete="off">
+        <input id="search-input" placeholder="Try: maize flour, milk, soap, Nairobi..." class="w-full outline-none text-base bg-transparent" autocomplete="off">
       </div>
       <div id="search-results" class="absolute bg-white shadow-lg rounded-xl mt-2 w-full hidden max-h-96 overflow-y-auto z-50 left-0"></div>
     </div>
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-      <div class="card teal-card"><p class="text-sm text-gray-500">Total Insights</p><p class="text-4xl font-bold mt-1" style="color:#0A1F44">{{ data.stats.insights_generated | default(0) }}</p></div>
-      <div class="card teal-card"><p class="text-sm text-gray-500">Active Lanes</p><p class="text-4xl font-bold mt-1" style="color:#0A1F44">{{ data.modules | default([]) | length }}</p></div>
-      <div class="card teal-card"><p class="text-sm text-gray-500">Reports Generated</p><p class="text-4xl font-bold mt-1" style="color:#0A1F44">{{ data.stats.reports_exported | default(0) }}</p></div>
-      <div class="card teal-card"><p class="text-sm text-gray-500">AI Queries</p><p class="text-4xl font-bold mt-1" style="color:#0A1F44">{{ data.stats.insights_generated | default(0) }}</p></div>
-    </div>
     <div class="mb-8">
-      <h2 class="font-bold text-xl mb-4 flex items-center gap-2" style="color:#0A1F44">Trending Now</h2>
-      <p class="text-[12px] text-gray-400 mb-4">Indicative prices. Demand and change show — where no real history exists yet.</p>
-      {% if data.has_real_data | default(false) %}
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="font-bold text-xl" style="color:#0A1F44">Trending Now</h2>
+        <span id="trending-badge" class="text-[11px] font-bold px-3 py-1 rounded-full bg-[#F8FAFC] border border-[#E2E8F0]" style="color:#475569">CHECKING LIVE DATA...</span>
+      </div>
+      <p id="trending-sub" class="text-[12px] text-gray-400 mb-4">Click any card to run a full analysis.</p>
       <div id="trending-container" class="grid grid-cols-2 md:grid-cols-3 gap-4">
-        <p class="text-gray-400 text-sm col-span-3">Loading trending LIVE...</p>
+        <p class="text-gray-400 text-sm col-span-3">Loading trending...</p>
       </div>
-      {% else %}
-      <div class="card" style="padding:24px;text-align:center">
-        <h3 style="font-weight:700;color:#0A1F44">No live market data yet</h3>
-        <p style="color:#64748b;font-size:14px;margin-top:8px">Real KPIN prices are collected at 03:00 EAT daily. Check back after the next collection.</p>
-        <p style="font-size:12px;color:#94A3B8;margin-top:8px">Last updated: {{ data.last_updated | default('') }} • Real records in last 48h: {{ data.real_count | default(0) }}</p>
-      </div>
-      <div id="trending-container" class="grid grid-cols-2 md:grid-cols-3 gap-4" style="display:none"></div>
-      {% endif %}
     </div>
     <div class="mb-8">
-      <div class="flex flex-col md:flex-row md:items-end md:justify-between gap-4 mb-6 pb-5" style="border-bottom:1px solid #E2E8F0">
-        <div>
-          <p class="text-[11px] font-bold tracking-[0.22em] uppercase mb-2" style="color:#14B8A6">EvidLens &nbsp;•&nbsp; Decision Intelligence</p>
-          <h2 class="font-bold text-[28px] leading-tight tracking-tight"><span style="color:#0A1F44">EviD</span><span style="color:#14B8A6">Lens</span> <span style="color:#0A1F44">Intelligence</span></h2>
-          <p class="text-[14px] mt-1" style="color:#64748B">Thirteen engines. One workspace. Evidence for every decision in Kenya.</p>
-        </div>
-        <div class="flex items-center gap-2 shrink-0">
-          <span class="text-[11px] font-bold px-3 py-1.5 rounded-full bg-[#F0FDF9] border border-[#CCFBF1]" style="color:#0F766E">● &nbsp;13 MODULES</span>
-          <span class="text-[11px] font-bold px-3 py-1.5 rounded-full bg-[#F8FAFC] border border-[#E2E8F0]" style="color:#475569">KENYA &nbsp;•&nbsp; LIVE DATA</span>
-        </div>
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6 pb-5" style="border-bottom:1px solid #E2E8F0">
+        <h2 class="font-bold text-[28px] leading-tight tracking-tight"><span style="color:#0A1F44">EviD</span><span style="color:#14B8A6">Lens</span> <span style="color:#0A1F44">Intelligence</span></h2>
+        <span class="text-[11px] font-bold px-3 py-1.5 rounded-full bg-[#F8FAFC] border border-[#E2E8F0] shrink-0" style="color:#475569">KENYA &nbsp;•&nbsp; LIVE DATA</span>
       </div>
       <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-3 gap-4">
       {% for module in data.modules | default([]) %}
@@ -183,97 +180,184 @@ function addChatMsg(text, cls){
   document.getElementById('chatMessages').scrollTop = document.getElementById('chatMessages').scrollHeight;
   return d;
 }
-async function loadTrending(){
-  const container = document.getElementById('trending-container');
-  if(!container) return;
-  if(!HAS_REAL_DATA){ container.style.display = 'none'; return; }
-  try{
-    const res = await fetch('/analysis/trending');
-    if(!res.ok) throw new Error('HTTP '+res.status);
-    const data = await res.json();
-    container.innerHTML = '';
-    if(!data.trending || data.trending.length === 0){
-      container.innerHTML = `<p class="text-gray-500 col-span-3 text-center">No live market data yet. Real KPIN prices are collected at 03:00 EAT daily.</p>`;
-      return;
-    }
-    const seen = new Set(); const unique = [];
-    for(const item of data.trending){
-      const key = ((item.product || item.product_name || '').toLowerCase().trim()) + '|' + ((item.county || '').toLowerCase().trim());
-      if(seen.has(key)) continue; seen.add(key); unique.push(item);
-    }
-    unique.slice(0, 6).forEach(item => {
-      const productName = item.product || item.product_name || 'Product';
-      const countyName = item.county || 'Kenya';
-      const sectorName = item.sector || '';
-      const rawDemand = item.demand_score;
-      const hasDemand = rawDemand !== null && rawDemand !== undefined && rawDemand !== '' && !isNaN(Number(rawDemand));
-      const demandVal = hasDemand ? Number(rawDemand) : null;
-      const rawPrice = item.current_price_kes !== null && item.current_price_kes !== undefined ? item.current_price_kes : (item.avg_price_kes !== null && item.avg_price_kes !== undefined ? item.avg_price_kes : item.price);
-      const hasPrice = rawPrice !== null && rawPrice !== undefined && rawPrice !== '' && !isNaN(Number(rawPrice));
-      const priceVal = hasPrice ? Number(rawPrice) : null;
-      const rawChange = item.price_change_percent;
-      const hasChange = rawChange !== null && rawChange !== undefined && rawChange !== '' && !isNaN(Number(rawChange));
-      const changeVal = hasChange ? Number(rawChange) : null;
-      const trendColor = changeVal === null ? 'text-gray-500' : (changeVal > 0 ? 'text-red-600' : (changeVal < 0 ? 'text-green-600' : 'text-gray-600'));
-      const trendIcon = changeVal === null ? '—' : (changeVal > 0 ? '▲' : (changeVal < 0 ? '▼' : '—'));
-      const changeText = changeVal === null ? '—' : (Math.abs(changeVal).toFixed(1) + '%');
-      const updatedRaw = item.fetched_at || item.updated_at || item.created_at || '';
-      const updatedText = updatedRaw ? String(updatedRaw).split('T')[0] : '—';
-      const sourceText = item.source || 'MarketMetric';
-      const card = document.createElement('div');
-      card.className = 'p-4 bg-white border border-teal-200 rounded-xl shadow-sm hover:shadow-md cursor-pointer transition';
-      card.setAttribute('role','button'); card.setAttribute('tabindex','0');
-      card.innerHTML = `
-          <div class="flex justify-between items-start">
-            <div><p class="font-bold text-[#0A1F44]">${esc(productName)}</p><p class="text-sm text-gray-500">${esc(countyName)} County${sectorName ? ' • ' + esc(sectorName) : ''}</p></div>
-            <span class="text-xs bg-teal-100 text-[#14B8A6] px-2 py-1 rounded">Demand: ${hasDemand ? esc(demandVal.toFixed(0)) + '/100' : '—'}</span>
-          </div>
-          <div class="mt-3 flex justify-between items-center"><p class="font-bold">${hasPrice ? 'KES ' + esc(priceVal.toLocaleString()) : '—'}</p><p class="${trendColor} font-semibold">${trendIcon} ${esc(changeText)}</p></div>
-          <p class="text-[11px] text-gray-400 mt-2">Updated ${esc(updatedText)} • ${esc(sourceText)} • Indicative</p>`;
-      const go = () => analyzeProduct(productName, countyName);
-      card.addEventListener('click', go);
-      card.addEventListener('keydown', (e) => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); go(); } });
-      container.appendChild(card);
-    });
-  }catch(e){
-    console.error('Trending error', e);
-    container.innerHTML = `<p class="text-red-400 col-span-3 text-center">Trending endpoint /analysis/trending not wired. Error: ${esc(e.message)}</p>`;
+function setTrendingBadge(mode){
+  const badge = document.getElementById('trending-badge');
+  const sub = document.getElementById('trending-sub');
+  if(!badge) return;
+  if(mode === 'live'){
+    badge.textContent = '● LIVE DATA';
+    badge.style.cssText = 'color:#0F766E;background:#F0FDF9;border:1px solid #CCFBF1';
+    if(sub) sub.textContent = 'Live prices from your data source. Click any card to run a full analysis.';
+  } else {
+    badge.textContent = 'POPULAR SEARCHES • SUGGESTED';
+    badge.style.cssText = 'color:#475569;background:#F8FAFC;border:1px solid #E2E8F0';
+    if(sub) sub.textContent = 'Live market data not connected yet. These are popular searches — click to run a real analysis.';
   }
 }
-function analyzeProduct(product, county){
-  const p = document.querySelector('#product'); const c = document.querySelector('#countySelect');
-  if(p) p.value = product; if(c) c.value = county;
-  document.getElementById('product').scrollIntoView({behavior:'smooth'});
-  setTimeout(()=>{document.querySelector('#analyze-btn').click();},300);
+function renderLiveTrending(items){
+  const container = document.getElementById('trending-container');
+  if(!container) return;
+  setTrendingBadge('live');
+  container.innerHTML = '';
+  items.slice(0,6).forEach(item => {
+    const productName = item.product || item.product_name || 'Product';
+    const countyName = item.county || 'Kenya';
+    const sectorName = item.sector || '';
+    const demandRaw = item.demand_score;
+    const hasDemand = demandRaw !== null && demandRaw !== undefined && demandRaw !== '' && !isNaN(Number(demandRaw));
+    const priceRaw = item.current_price_kes !== null && item.current_price_kes !== undefined ? item.current_price_kes : (item.avg_price_kes !== null && item.avg_price_kes !== undefined ? item.avg_price_kes : item.price);
+    const hasPrice = priceRaw !== null && priceRaw !== undefined && priceRaw !== '' && !isNaN(Number(priceRaw));
+    const changeRaw = item.price_change_percent;
+    const hasChange = changeRaw !== null && changeRaw !== undefined && changeRaw !== '' && !isNaN(Number(changeRaw));
+    const changeVal = hasChange ? Number(changeRaw) : null;
+    const trendColor = changeVal === null ? 'text-gray-500' : (changeVal > 0 ? 'text-red-600' : (changeVal < 0 ? 'text-green-600' : 'text-gray-600'));
+    const trendIcon = changeVal === null ? '—' : (changeVal > 0 ? '▲' : (changeVal < 0 ? '▼' : '—'));
+    const changeText = changeVal === null ? '—' : (Math.abs(changeVal).toFixed(1) + '%');
+    const updatedRaw = item.fetched_at || item.updated_at || item.created_at || '';
+    const updatedText = updatedRaw ? String(updatedRaw).split('T')[0] : '';
+    const sourceText = item.source || '';
+    const card = document.createElement('div');
+    card.className = 'p-4 bg-white border border-teal-200 rounded-xl shadow-sm hover:shadow-md cursor-pointer transition';
+    card.setAttribute('role','button'); card.setAttribute('tabindex','0');
+    card.innerHTML = `
+      <div class="flex justify-between items-start">
+        <div><p class="font-bold text-[#0A1F44]">${esc(productName)}</p><p class="text-sm text-gray-500">${esc(countyName)}${countyName !== 'Kenya' ? ' County' : ''}${sectorName ? ' • ' + esc(sectorName) : ''}</p></div>
+        <span class="text-xs bg-teal-100 text-[#0F766E] px-2 py-1 rounded font-bold">LIVE${hasDemand ? ' • ' + esc(Number(demandRaw).toFixed(0)) + '/100' : ''}</span>
+      </div>
+      <div class="mt-3 flex justify-between items-center"><p class="font-bold">${hasPrice ? 'KES ' + esc(Number(priceRaw).toLocaleString()) : '—'}</p><p class="${trendColor} font-semibold">${trendIcon} ${esc(changeText)}</p></div>
+      <p class="text-[11px] text-gray-400 mt-2">${updatedText ? 'Updated ' + esc(updatedText) + ' • ' : ''}${sourceText ? esc(sourceText) + ' • ' : ''}Click to analyze →</p>`;
+    const go = () => analyzeProduct(productName, countyName, sectorName);
+    card.addEventListener('click', go);
+    card.addEventListener('keydown', (e) => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); go(); } });
+    container.appendChild(card);
+  });
+}
+function renderSuggestedTrending(){
+  const container = document.getElementById('trending-container');
+  if(!container) return;
+  setTrendingBadge('suggested');
+  container.innerHTML = '';
+  POPULAR_SUGGESTIONS.slice(0,6).forEach(item => {
+    const card = document.createElement('div');
+    card.className = 'p-4 bg-white border border-gray-200 rounded-xl shadow-sm hover:shadow-md cursor-pointer transition';
+    card.setAttribute('role','button'); card.setAttribute('tabindex','0');
+    card.innerHTML = `
+      <div class="flex justify-between items-start">
+        <div><p class="font-bold text-[#0A1F44]">${esc(item.product)}</p><p class="text-sm text-gray-500">${esc(item.county)} County • ${esc(item.sector)}</p></div>
+        <span class="text-xs bg-gray-100 text-gray-600 px-2 py-1 rounded font-bold">SUGGESTED</span>
+      </div>
+      <div class="mt-3"><p class="text-sm text-gray-500">No live price yet — run analysis to get real evidence.</p></div>
+      <p class="text-[11px] text-[#14B8A6] font-semibold mt-2">Click to analyze →</p>`;
+    const go = () => analyzeProduct(item.product, item.county, item.sector);
+    card.addEventListener('click', go);
+    card.addEventListener('keydown', (e) => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); go(); } });
+    container.appendChild(card);
+  });
+}
+async function loadTrending(){
+  try{
+    const res = await fetch('/analysis/trending');
+    if(res.ok){
+      const data = await res.json();
+      const list = data.trending || data.results || data.data || [];
+      if(list && list.length){
+        const seen = new Set(); const unique = [];
+        for(const item of list){ const key = ((item.product || item.product_name || '').toLowerCase().trim()) + '|' + ((item.county || '').toLowerCase().trim()); if(seen.has(key)) continue; seen.add(key); unique.push(item); }
+        if(unique.length){ renderLiveTrending(unique); return; }
+      }
+    }
+  }catch(e){ console.log('Trending API unavailable, showing suggestions', e); }
+  renderSuggestedTrending();
+}
+function analyzeProduct(product, county, sector){
+  const p = document.querySelector('#product');
+  const c = document.querySelector('#countySelect');
+  const s = document.querySelector('#sectorSelect');
+  if(p) p.value = product;
+  if(c && county){
+    const opt = Array.from(c.options).find(o => o.value.toLowerCase() === county.toLowerCase() || o.text.toLowerCase() === county.toLowerCase());
+    if(opt) c.value = opt.value; else c.value = county;
+    c.dispatchEvent(new Event('change'));
+  }
+  if(s && sector){
+    const optS = Array.from(s.options).find(o => o.value === sector);
+    if(optS) s.value = sector;
+  }
+  const el = document.getElementById('product');
+  if(el) el.scrollIntoView({behavior:'smooth', block:'center'});
+  setTimeout(()=>{ const btn = document.querySelector('#analyze-btn'); if(btn) btn.click(); }, 500);
+}
+function localSearch(q){
+  const query = q.toLowerCase().trim();
+  const results = [];
+  POPULAR_SUGGESTIONS.forEach(item => {
+    if(item.product.toLowerCase().includes(query) || item.county.toLowerCase().includes(query) || item.sector.toLowerCase().includes(query)){
+      results.push({type:'suggestion', product:item.product, county:item.county, sector:item.sector, snippet:`Popular search in ${item.county} • ${item.sector} — Click to analyze`});
+    }
+  });
+  KENYA_COUNTIES_FALLBACK.forEach(county => {
+    if(county.toLowerCase().includes(query) && results.length < 10) results.push({type:'county', product:query, county:county, sector:'', snippet:`Explore markets in ${county} County`});
+  });
+  KENYA_SECTORS_FALLBACK.forEach(sector => {
+    if(sector.toLowerCase().includes(query) && results.length < 12) results.push({type:'sector', product:query, county:'Nairobi', sector:sector, snippet:`Sector: ${sector}`});
+  });
+  return results;
 }
 let searchTimeout;
-document.getElementById('search-input').addEventListener('input', (e) => {
+const searchInputEl = document.getElementById('search-input');
+searchInputEl.addEventListener('input', (e) => {
   clearTimeout(searchTimeout);
   const q = e.target.value;
   if(q.length < 2) { document.getElementById('search-results').classList.add('hidden'); return; }
+  renderSearchResults(localSearch(q));
   searchTimeout = setTimeout(async () => {
     try{
       const res = await fetch(`/analysis/search?q=${encodeURIComponent(q)}`);
-      if(!res.ok) throw new Error('HTTP '+res.status);
-      const data = await res.json();
-      renderSearchResults(data.results);
-    }catch(err){ console.error(err); }
+      if(res.ok){
+        const data = await res.json();
+        const remote = data.results || data.data || [];
+        if(remote && remote.length) renderSearchResults(remote, true);
+      }
+    }catch(err){ console.log('Search API unavailable, using suggestions', err); }
   }, 300);
 });
-function renderSearchResults(results){
+searchInputEl.addEventListener('keydown', (e) => {
+  if(e.key === 'Enter'){
+    e.preventDefault();
+    const q = e.target.value.trim();
+    if(!q) return;
+    const local = localSearch(q);
+    if(local.length){
+      const first = local[0];
+      document.getElementById('search-results').classList.add('hidden');
+      analyzeProduct(first.product || q, first.county || 'Nairobi', first.sector || '');
+    } else {
+      analyzeProduct(q, 'Nairobi', '');
+    }
+  }
+});
+function renderSearchResults(results, isApi = false){
   const container = document.getElementById('search-results');
   container.innerHTML = '';
-  if(!results || results.length === 0){ container.innerHTML = `<p class="p-4 text-gray-500">No results found</p>`; }
+  if(!results || results.length === 0){ container.innerHTML = `<p class="p-4 text-gray-500">No results found — press Enter to analyze anyway</p>`; }
   else {
-    results.forEach(r => {
-      const rDemand = r.demand_score;
-      const rHasDemand = rDemand !== null && rDemand !== undefined && rDemand !== '' && !isNaN(Number(rDemand));
-      const rPriceRaw = r.current_price_kes !== null && r.current_price_kes !== undefined ? r.current_price_kes : (r.avg_price_kes !== null && r.avg_price_kes !== undefined ? r.avg_price_kes : r.price);
-      const rHasPrice = rPriceRaw !== null && rPriceRaw !== undefined && rPriceRaw !== '' && !isNaN(Number(rPriceRaw));
+    results.slice(0,8).forEach(r => {
       const el = document.createElement('div');
       el.className = 'p-3 hover:bg-teal-50 cursor-pointer border-b'; el.setAttribute('role','button'); el.setAttribute('tabindex','0');
-      el.innerHTML = `<p class="font-bold">${esc(r.product || r.product_name || 'Product')} <span class="text-xs text-gray-500">${esc(r.county || '')}</span></p><p class="text-sm">${esc(r.snippet || '')}</p><div class="flex gap-2 mt-1"><span class="text-xs bg-green-100 text-green-800 px-2 py-0.5 rounded">Demand: ${rHasDemand ? esc(Number(rDemand).toFixed(0)) : '—'}</span><span class="text-xs bg-gray-100 px-2 py-0.5 rounded">${rHasPrice ? 'KES ' + esc(Number(rPriceRaw).toLocaleString()) : '—'}</span></div>`;
-      const go = () => openInsight(r.id);
+      let metaHtml = `<span class="text-xs bg-gray-100 px-2 py-0.5 rounded">Click to analyze →</span>`;
+      if(isApi){
+        const rDemand = r.demand_score;
+        const hasDemand = rDemand !== null && rDemand !== undefined && rDemand !== '' && !isNaN(Number(rDemand));
+        const rPriceRaw = r.current_price_kes !== null && r.current_price_kes !== undefined ? r.current_price_kes : (r.avg_price_kes !== null && r.avg_price_kes !== undefined ? r.avg_price_kes : r.price);
+        const hasPrice = rPriceRaw !== null && rPriceRaw !== undefined && rPriceRaw !== '' && !isNaN(Number(rPriceRaw));
+        metaHtml = `<span class="text-xs bg-green-100 text-green-800 px-2 py-0.5 rounded">${hasDemand ? 'Demand: ' + esc(Number(rDemand).toFixed(0)) : 'Live result'}</span><span class="text-xs bg-gray-100 px-2 py-0.5 rounded">${hasPrice ? 'KES ' + esc(Number(rPriceRaw).toLocaleString()) : 'Click to analyze →'}</span>`;
+      }
+      el.innerHTML = `<p class="font-bold">${esc(r.product || r.product_name || 'Product')} <span class="text-xs text-gray-500">${esc(r.county || '')}</span></p><p class="text-sm">${esc(r.snippet || r.sector || '')}</p><div class="flex gap-2 mt-1">${metaHtml}</div>`;
+      const go = () => {
+        document.getElementById('search-results').classList.add('hidden');
+        if(isApi && r.id && !r.type) openInsight(r.id);
+        else analyzeProduct(r.product || r.product_name || searchInputEl.value, r.county || 'Nairobi', r.sector || '');
+      };
       el.addEventListener('click', go); el.addEventListener('keydown', (e) => { if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go(); } });
       container.appendChild(el);
     });
@@ -291,7 +375,6 @@ async function loadPlan(){
     const d = await r.json();
     document.getElementById('plan-badge').textContent = d.plan || 'Trial';
     window.allowed = d.modules || [];
-    // No visual dimming - access enforced by backend only
   }catch(e){ console.log('plan load fail', e); }
 }
 document.getElementById('profileBtn').onclick = (e) => {e.stopPropagation(); const dd=document.getElementById('profileDropdown'); const hidden=dd.classList.toggle('hidden'); document.getElementById('profileBtn').setAttribute('aria-expanded', String(!hidden));}
