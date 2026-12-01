@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block content %}
+
+<!-- PRICE ORACLE -->
+<div class="card mb-6" id="price-oracle-card">
+  <div class="flex justify-between mb-3">
+    <div>
+      <h2 class="font-bold text-[13px] tracking-[0.14em] uppercase" style="color:#0A1F44">Price Oracle</h2>
+      <p class="text-[12px]" style="color:#64748B">Real price from your DB only — no invented prices</p>
+    </div>
+    <span id="oracle-plan" class="text-[11px] px-2 py-1 rounded-full bg-[#F8FAFC] border">{{ current_plan or 'TRIAL' }}</span>
+  </div>
+
+  <div class="flex flex-wrap gap-2 mb-3">
+    <input id="oracle-product" placeholder="Product e.g. coffee" class="p-2 border rounded-lg text-sm flex-1 min-w-[140px]">
+    <select id="oracle-county" class="p-2 border rounded-lg text-sm">
+      <option value="Kenya">Kenya</option>
+      <option value="Nyeri">Nyeri</option>
+      <option value="Kirinyaga">Kirinyaga</option>
+      <option value="Kiambu">Kiambu</option>
+      <option value="Nairobi">Nairobi</option>
+      <option value="Mombasa">Mombasa</option>
+      <option value="Kisumu">Kisumu</option>
+    </select>
+    <button onclick="loadOracle()" class="px-4 py-2 rounded-lg text-white font-bold text-sm" style="background:#0A1F44">Check Price →</button>
+  </div>
+
+  <div id="oracle-result" class="hidden">
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-3">
+      <div class="bg-[#F8FAFC] p-3 rounded-lg"><p class="text-[11px]" style="color:#64748B">Today</p><p id="o-today" class="font-bold text-lg" style="color:#0A1F44">—</p><p class="text-[11px]">per kg</p></div>
+      <div class="bg-[#F8FAFC] p-3 rounded-lg"><p class="text-[11px]" style="color:#64748B">30-day Avg</p><p id="o-avg30" class="font-bold text-lg">—</p><p id="o-trend" class="text-[11px]">—</p></div>
+      <div class="bg-[#F8FAFC] p-3 rounded-lg"><p class="text-[11px]" style="color:#64748B">Range</p><p id="o-range" class="font-bold text-lg">—</p><p id="o-season" class="text-[11px]">—</p></div>
+      <div class="bg-[#F8FAFC] p-3 rounded-lg"><p class="text-[11px]" style="color:#64748B">Suggested Sell</p><p id="o-suggested" class="font-bold text-lg" style="color:#0F766E">—</p><p class="text-[11px]">Farm-gate / Wholesale / Retail</p></div>
+    </div>
+    <p id="o-warning" class="text-[12px] mb-2" style="color:#DC2626"></p>
+    <p id="o-source" class="text-[11px] mb-3" style="color:#94A3B8"></p>
+    <canvas id="oracle-chart" height="80" class="w-full mb-3"></canvas>
+    <div class="flex flex-wrap gap-2 mb-3">
+      <input id="o-buy" type="number" placeholder="Buy price KES" class="p-2 border rounded text-sm w-32">
+      <input id="o-sell" type="number" placeholder="Sell price KES" class="p-2 border rounded text-sm w-32">
+      <input id="o-qty" type="number" placeholder="Qty kg" value="100" class="p-2 border rounded text-sm w-24">
+      <button onclick="calcOracleMargin()" class="chip">Calculate Margin</button>
+      <button onclick="createOracleAlert()" class="chip">🔔 Alert me below target</button>
+    </div>
+    <div id="o-margin" class="text-sm"></div>
+    <div id="o-alert-msg" class="text-[12px] mt-2" style="color:#0F766E"></div>
+  </div>
+</div>
+
+<script>
+const CURRENT_PLAN = "{{ current_plan or 'TRIAL' }}";
+async function loadOracle(){
+  const p=document.getElementById('oracle-product').value.trim(); const c=document.getElementById('oracle-county').value||'Kenya';
+  if(!p) return alert('Type a product');
+  const r=await fetch(`/market/prices/price?product=${encodeURIComponent(p)}&county=${encodeURIComponent(c)}`);
+  const d=await r.json();
+  document.getElementById('oracle-result').classList.remove('hidden');
+  if(d.status!=='success'){ document.getElementById('o-warning').textContent=d.warning||'No live data'; document.getElementById('o-today').textContent='—'; return; }
+  document.getElementById('o-warning').textContent='';
+  document.getElementById('o-today').textContent='KES '+(d.today_price_kes??'—');
+  document.getElementById('o-avg30').textContent='KES '+(d.avg_30d_kes??'—');
+  document.getElementById('o-trend').textContent=(d.trend||'')+' '+(d.trend_pct_30d??'')+'% • Confidence: '+d.confidence;
+  document.getElementById('o-range').textContent='KES '+d.min_kes+' - '+d.max_kes;
+  document.getElementById('o-season').textContent=d.seasonality||'';
+  document.getElementById('o-suggested').textContent='KES '+d.suggested.retail_low_kes+' - '+d.suggested.retail_high_kes;
+  document.getElementById('o-source').innerHTML='Source: '+d.source+' • Updated: '+(d.last_updated||'—')+(d.source_url?` • <a href="${d.source_url}" target="_blank" class="underline">View source →</a>`:'')+' • Unit: '+d.unit;
+  const cv=document.getElementById('oracle-chart'); const ctx=cv.getContext('2d'); ctx.clearRect(0,0,cv.width,cv.height);
+  const hist=d.history||[]; if(hist.length>1){ const vals=hist.map(h=>h.price); const mn=Math.min(...vals), mx=Math.max(...vals); ctx.beginPath(); hist.forEach((h,i)=>{ const x=i/(hist.length-1)*cv.width; const y=cv.height-((h.price-mn)/((mx-mn)||1))*cv.height; i?ctx.lineTo(x,y):ctx.moveTo(x,y); }); ctx.strokeStyle='#0A1F44'; ctx.lineWidth=2; ctx.stroke(); }
+}
+async function calcOracleMargin(){
+  const p=document.getElementById('oracle-product').value; const c=document.getElementById('oracle-county').value;
+  const buy=document.getElementById('o-buy').value, sell=document.getElementById('o-sell').value, qty=document.getElementById('o-qty').value||100;
+  const r=await fetch(`/market/prices/margin?product=${encodeURIComponent(p)}&county=${encodeURIComponent(c)}&buy_price_kes=${buy}&sell_price_kes=${sell}&quantity=${qty}&plan=${CURRENT_PLAN}`);
+  const d=await r.json(); document.getElementById('o-margin').textContent=d.error||`Profit: KES ${d.profit_kes} • Margin: ${d.margin_pct}% • ROI: ${d.roi_pct}% • Breakeven sell: KES ${d.breakeven_sell_price_kes} • ${d.verdict}`;
+}
+async function createOracleAlert(){
+  const p=document.getElementById('oracle-product').value; const c=document.getElementById('oracle-county').value;
+  const target=prompt('Alert me when price goes BELOW what KES?'); if(!target) return;
+  const r=await fetch(`/market/prices/alert?product=${encodeURIComponent(p)}&county=${encodeURIComponent(c)}&target_price_kes=${target}&direction=below&plan=${CURRENT_PLAN}`,{method:'POST'});
+  const d=await r.json(); document.getElementById('o-alert-msg').textContent=d.error||`Alert set: ${p} in ${c} below KES ${target}`;
+}
+</script>
+
+{% endblock %}
