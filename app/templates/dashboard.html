@@ -120,9 +120,6 @@ const KENYA_SUBCOUNTIES_FALLBACK = {"Mombasa":["Changamwe","Jomvu","Kisauni","Ny
       <a href="{{ module.route }}" data-module-key="{{ module.key }}" class="card cursor-pointer block">
         <div class="lane-icon w-12 h-12 rounded-xl flex items-center justify-center text-white font-bold mb-3 text-2xl" aria-hidden="true">{{ module.icon }}</div>
         <p class="font-semibold text-base" style="color:#0A1F44">{{ module.name }}</p>
-        <p class="text-sm text-gray-500">{{ module.count }} Records</p>
-        <p class="text-[10px] font-bold mt-1" style="color:#F59E0B">{{ module.key }}</p>
-        <p class="text-xs font-bold mt-1" style="color:#F59E0B">LIVE</p>
       </a>
       {% endfor %}
     </div></div>
@@ -282,12 +279,7 @@ async function loadPlan(){
     const d = await r.json();
     document.getElementById('plan-badge').textContent = d.plan || 'Trial';
     window.allowed = d.modules || [];
-    document.querySelectorAll('[data-module-key]').forEach(el=>{
-      const key = el.getAttribute('data-module-key');
-      if(window.allowed.length>0 && !window.allowed.includes(key)){
-        el.classList.add('opacity-60');
-      }
-    });
+    // No visual dimming - access enforced by backend only
   }catch(e){ console.log('plan load fail', e); }
 }
 document.getElementById('profileBtn').onclick = (e) => {e.stopPropagation(); const dd=document.getElementById('profileDropdown'); const hidden=dd.classList.toggle('hidden'); document.getElementById('profileBtn').setAttribute('aria-expanded', String(!hidden));}
