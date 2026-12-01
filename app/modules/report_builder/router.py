@@ -23,9 +23,6 @@ except ImportError:
     from .service import generate_market_report_pdf_file as generate_report_pdf_file
     from .service import generate_market_report_excel
 
-# --- EvidLens Report Design System - NEW ---
-# Maps your 9 existing report types -> 6 intelligence products
-# Same engine, different lens. Does NOT change /generate behaviour.
 try:
     from .products import REPORT_TYPES, reportProducts
     from .service import build_report_from_feedback, get_demo_report
@@ -42,6 +39,72 @@ logger = logging.getLogger("evidlens.reports")
 
 ADMIN_USER_IDS = [1]
 _RATE: Dict[int, list] = {}
+
+# --- FIX: Feedback cache - 1 Google fetch serves all 6 types ---
+_FEEDBACK_CACHE: Dict[str, tuple] = {}
+FEEDBACK_TTL = 900  # 15 minutes
+
+def _get_cached_feedback(db, q, country, language):
+    key = f"{(q or '').lower().strip()}|{country}|{language}"
+    now = time.time()
+    if key in _FEEDBACK_CACHE:
+        ts, data = _FEEDBACK_CACHE[key]
+        if now - ts < FEEDBACK_TTL:
+            logger.info(f"feedback cache HIT for {key} - no Google fetch")
+            return data
+    feedback = []
+    try:
+        from app.modules.consumer_voice.router import get_combined_feedback
+        try:
+            feedback = get_combined_feedback(db, None, None, q, country=country, language=language)
+        except TypeError:
+            try:
+                feedback = get_combined_feedback(db, q, country=country, language=language)
+            except TypeError:
+                feedback = get_combined_feedback(q=q, country=country, language=language)
+        if feedback is None:
+            feedback = []
+    except Exception as e:
+        logger.warning(f"intelligence view feedback failed: {e}")
+        feedback = []
+    # Only cache non-empty - never cache a 429 empty result
+    if feedback:
+        _FEEDBACK_CACHE[key] = (now, feedback)
+    return feedback
+
+# --- FIX: Type-specific sections - forces 6 types to differ ---
+TYPE_SECTIONS = {
+    "executive": [
+        {"heading": "Executive Summary", "key": "summary"},
+        {"heading": "Key Decisions", "key": "decisions"},
+        {"heading": "What To Do Next", "key": "actions"},
+    ],
+    "market": [
+        {"heading": "Market Size & Demand", "key": "market_size"},
+        {"heading": "Price & Supply", "key": "prices"},
+        {"heading": "Market Opportunities", "key": "opportunities"},
+    ],
+    "brand": [
+        {"heading": "Consumer Sentiment", "key": "sentiment"},
+        {"heading": "Consumer Complaints & Praise", "key": "consumer_voice"},
+        {"heading": "Brand Perception", "key": "brand"},
+    ],
+    "competitive": [
+        {"heading": "Competitor Map", "key": "competitors"},
+        {"heading": "Competitor Strengths / Weaknesses", "key": "competitor_swot"},
+        {"heading": "Your Competitive Edge", "key": "edge"},
+    ],
+    "policy": [
+        {"heading": "Policy & Regulation Changes", "key": "policy"},
+        {"heading": "Compliance Requirements", "key": "compliance"},
+        {"heading": "Policy Impact On You", "key": "policy_impact"},
+    ],
+    "risk": [
+        {"heading": "Risks & Early Warnings", "key": "risks"},
+        {"heading": "Risk Severity", "key": "severity"},
+        {"heading": "Mitigation", "key": "mitigation"},
+    ],
+}
 
 def _wid_for(request=None, user=None) -> str:
     try:
@@ -67,8 +130,6 @@ def _workspace_clause_for_report(wid: str):
 def _effective_plan(db: Session, user_id: int, request=None, user=None) -> str:
     wid = _wid_for(request, user)
     if wid and str(wid) != "public":
-        # Workspace members use the WORKSPACE (owner) plan, not personal FREE.
-        # Try Workspace table if it carries a plan, else fall back to owner sub.
         try:
             from app.core.models import Workspace
             ws = db.exec(select(Workspace).where(Workspace.id == int(wid))).first() if str(wid).isdigit() else db.exec(select(Workspace).where(Workspace.id == wid)).first()
@@ -82,8 +143,6 @@ def _effective_plan(db: Session, user_id: int, request=None, user=None) -> str:
                     return _personal_plan(db, int(owner_id))
         except Exception:
             pass
-        # No Workspace plan stored: workspace exists, so it is at least Pro.
-        # Dashboard already filtered modules by effective plan; Pro unlocks Report Builder.
         return "Pro"
     return _personal_plan(db, user_id)
 
@@ -118,7 +177,7 @@ SERIES_MAP = {
     "KRA_TAX": "KRATax",
 }
 
-# Your existing type -> Intelligence product (for /reports/view)
+# FIXED: risk was missing, and risk mapped to market
 INTEL_MAP = {
     "EXEC_BRIEF": "executive",
     "MARKET_FEASIBILITY": "market",
@@ -129,15 +188,20 @@ INTEL_MAP = {
     "INVESTOR_PITCH": "executive",
     "BUSINESS_PLAN": "market",
     "KRA_TAX": "policy",
+    "RISK": "risk",
+    "EXECUTIVE": "executive",
+    "MARKET": "market",
+    "BRAND": "brand",
+    "COMPETITIVE": "competitive",
+    "POLICY": "policy",
 }
-# Reverse: intelligence product -> your closest existing type (for switcher links)
 INTEL_TO_LEGACY = {
     "executive": "EXEC_BRIEF",
     "market": "MARKET_FEASIBILITY",
     "brand": "CONSUMER_ANALYSIS",
     "competitive": "PRODUCT_WATCH",
     "policy": "KRA_TAX",
-    "risk": "MARKET_FEASIBILITY",
+    "risk": "RISK",
 }
 
 CURATED_FUNDERS = [
@@ -182,19 +246,16 @@ class GenerateReportRequest(BaseModel):
     budget: Optional[str] = None
     report_type: Optional[str] = "MARKET_FEASIBILITY"
     format: Optional[str] = "PDF"
-
     def get_query(self):
         if self.query is not None and self.query.strip() != "":
             return self.query.strip()
         if self.title is not None and self.title.strip() != "":
             return self.title.strip()
         return "general market analysis"
-
     def get_sector(self):
         if self.sector is not None and self.sector.strip() != "":
             return self.sector.strip()
         return "Agriculture"
-
     def get_report_type_str(self):
         u = (self.report_type or "").upper().strip()
         explicit = {
@@ -250,7 +311,6 @@ class GenerateReportRequest(BaseModel):
         if "business plan" in s or "bank" in s or "loan" in s or "feasibility" in s or "swot" in s or "benchmark" in s or "strategic" in s:
             return "BUSINESS_PLAN"
         return "MARKET_FEASIBILITY"
-
     def get_format_str(self):
         f = (self.format or "").upper()
         if "EXCEL" in f or "XLSX" in f:
@@ -310,7 +370,6 @@ def _get_report_or_404(db: Session, report_id: int, user_id: int, request=None, 
     else:
         r = db.exec(select(Report).where(Report.id == report_id, Report.user_id == user_id)).first()
         if not r:
-            # Workspace member: report belongs to workspace, not to member personally.
             wid = _wid_for(request, user)
             if wid and str(wid) != "public":
                 clause = _workspace_clause_for_report(wid)
@@ -332,7 +391,6 @@ async def funding_page(request: Request, db: Session = Depends(get_db), current_
     counties = sorted(set([f["county"] for f in funders if f.get("county")]))
     return templates.TemplateResponse("reports_funding.html", {"request": request, "current_user": current_user, "user": current_user, "companies": funders, "funders": funders, "counties": counties, "has_data": True})
 
-# --- NEW: EvidLens Intelligence Report View (Design System) ---
 @router.get("/view", response_class=HTMLResponse)
 async def intelligence_report_view(
     request: Request,
@@ -360,25 +418,22 @@ async def intelligence_report_view(
             report = dict(report)
             report["title"] = f"{q.title()} - {REPORT_TYPES.get(report_type, {}).get('label', '')}"
     elif build_report_from_feedback:
-        feedback = []
-        try:
-            from app.modules.consumer_voice.router import get_combined_feedback
-            # Try signatures in order - your voice router may differ
-            try:
-                feedback = get_combined_feedback(db, None, None, q, country=country, language=language)
-            except TypeError:
-                try:
-                    feedback = get_combined_feedback(db, q, country=country, language=language)
-                except TypeError:
-                    feedback = get_combined_feedback(q=q, country=country, language=language)
-            if feedback is None:
-                feedback = []
-        except Exception as e:
-            logger.warning(f"intelligence view feedback failed: {e}")
-            feedback = []
+        # FIXED: cached feedback - 1 Google fetch for all 6 types
+        feedback = _get_cached_feedback(db, q, country, language)
         report = build_report_from_feedback(feedback, q=q, country=country, language=language, report_type=report_type)
     else:
         raise HTTPException(status_code=500, detail="Report design system not installed: missing report_builder/products.py and service.py")
+    # FIXED: force type-specific sections so 6 types cannot be identical
+    if isinstance(report, dict):
+        report["report_type_label"] = report_type.upper()
+        report["type_sections"] = TYPE_SECTIONS.get(report_type, TYPE_SECTIONS["market"])
+        report["type_headings"] = [s["heading"] for s in TYPE_SECTIONS.get(report_type, TYPE_SECTIONS["market"])]
+        # If service returned generic sections, tag them with this type so template can branch
+        if "sections" in report and isinstance(report.get("sections"), list):
+            wanted = {s["heading"] for s in TYPE_SECTIONS.get(report_type, [])}
+            filtered = [s for s in report["sections"] if s.get("heading") in wanted or s.get("key") in {x["key"] for x in TYPE_SECTIONS.get(report_type, [])}]
+            if filtered:
+                report["sections"] = filtered
     type_meta = REPORT_TYPES.get(report_type, REPORT_TYPES.get("market", {})) if REPORT_TYPES else {}
     return templates.TemplateResponse(
         "reports/evidlens_report.html",
@@ -394,7 +449,7 @@ async def intelligence_report_view(
             "q": q,
             "country": country,
             "language": language,
-            "demo": demo,  # <-- FIX: was missing, switcher dropped demo mode
+            "demo": demo,
         },
     )
 
@@ -543,7 +598,6 @@ def list_reports(request: Request, db: Session = Depends(get_db), current_user=D
         rows = list(db.exec(select(Report).order_by(desc(Report.created_at)).limit(50)))
     else:
         rows = list(db.exec(select(Report).where(Report.user_id == user_id).order_by(desc(Report.created_at)).limit(50)))
-        # Workspace: also show workspace reports (owner + other members).
         wid = _wid_for(request, current_user)
         if wid and str(wid) != "public":
             clause = _workspace_clause_for_report(wid)
