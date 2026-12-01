@@ -444,7 +444,7 @@ def _pulse_report(db, q, country, language, start, end, report_type="market", re
 async def export_pulse_pdf(request: Request, q: str = Query("Research"), country: str = Query("KE"), language: str = Query("all"), start: Optional[str] = Query(None), end: Optional[str] = Query(None), logo_url: Optional[str] = Query(None), db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     report = _pulse_report(db, q, country, language, start, end, report_type="market", request=request, user=current_user)
     type_meta = REPORT_TYPES.get("market", {}) if REPORT_TYPES else {"label": "Market Intelligence Report", "desc": "Consumer Pulse"}
-    resp = templates.TemplateResponse("reports/evidlens_report.html", {"request": request, "report": report, "reportType": "market", "legacyType": "MARKET_FEASIBILITY", "products": reportProducts, "typeMeta": type_meta, "current_user": current_user, "user": current_user, "q": q, "country": country, "language": language, "demo": 0})
+    resp = templates.TemplateResponse("evidlens_report.html", {"request": request, "report": report, "reportType": "market", "legacyType": "MARKET_FEASIBILITY", "products": reportProducts, "typeMeta": type_meta, "current_user": current_user, "user": current_user, "q": q, "country": country, "language": language, "demo": 0})
     return resp
 
 @router.get("/export/csv")
