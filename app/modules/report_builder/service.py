@@ -55,15 +55,12 @@ try:
 except Exception as _e:
     print(f"Corporate ReportLab not loaded: {_e}")
     HAS_CORPORATE = False
-
-# --- EvidLens Report Design System - NEW, does NOT touch ReportLab PDF engine ---
 try:
     from .products import REPORT_TYPES
     from .demo import coffeeWeeklyDemo
 except Exception:
     REPORT_TYPES = {}
     coffeeWeeklyDemo = {}
-
 S3_BUCKET = os.getenv("S3_BUCKET", "")
 S3_REGION = os.getenv("S3_REGION", "eu-west-1")
 UTC = timezone.utc
@@ -1044,15 +1041,6 @@ def generate_market_report_excel(db=None, sector=None, country="Kenya", county=N
     except Exception:
         traceback.print_exc()
         raise
-
-# ============================================================================
-# EVIDLENS INTELLIGENCE REPORT ENGINE - HTML / Design System
-# For: GET /reports/view?type=market|executive|brand|competitive|policy|risk
-# Data: Consumer Pulse - Google News RSS + User Submitted Market Reports
-# Does NOT replace ReportLab PDF engine above.
-# PDF engine = /reports/generate -> file download
-# HTML engine = /reports/view -> browser view, Print / Save as PDF
-# ============================================================================
 def _intel_text(f):
     return (f.get("text") or f.get("content") or "")
 def _intel_sent(f):
@@ -1129,6 +1117,67 @@ def build_report_from_feedback(feedback, q="Coffee", country="KE", language="all
     plat_counts = _Counter_intel([_intel_plat(f) for f in clean])
     sov_total = sum(plat_counts.values()) or 1
     share = [{"name": p, "value": round(c / sov_total * 100)} for p, c in plat_counts.most_common(4)] or [{"name": "No data", "value": 0}]
+    rt = str(report_type or "market").lower()
+    no_data_finding = [{"title": "No findings", "text": "Too few mentions to draw findings.", "impact": "None", "confidence": "Low"}]
+    base_findings = [{"title": t["topic"], "text": f"Mentioned in {t['mentions']} headline(s). See Evidence Register for source links.", "impact": "Commercial", "confidence": "Medium" if t["mentions"] >= 3 else "Low"} for t in topics[:3]] or no_data_finding
+    if rt == "executive":
+        findings = base_findings
+        recommendations = [
+            {"action": f"Decide: Go / Pilot / Hold on '{q}' based on net sentiment {net:+d}pp across {total} mentions.", "owner": "Executive / Decision maker", "priority": "High", "horizon": "0-7 days"},
+            {"action": "Verify top 3 mentions via source links before any public statement.", "owner": "Research / Insights", "priority": "High", "horizon": "0-7 days"},
+        ]
+        outlook = ["Re-check same topic in 7 days for sentiment movement.", "Escalate if negative share rises above 50%.", "Do not treat online volume as survey data."]
+        summary = f"EXECUTIVE DECISION BRIEF — {summary}"
+    elif rt == "brand":
+        findings = [
+            {"title": f"Sentiment: {pos_pct}% positive / {neg_pct}% negative", "text": f"Across {total} mentions: {pos} positive, {neu} neutral, {neg} negative. Net {net:+d}pp.", "impact": "Brand", "confidence": "Medium" if total >= 3 else "Low"},
+            {"title": "Top conversation driver", "text": f"'{topics[0]['topic']}' mentioned in {topics[0]['mentions']} headline(s)." if topics else "No driver found.", "impact": "Brand", "confidence": "Medium" if topics else "Low"},
+            {"title": "Complaint / praise signal", "text": "Negative mentions need review in Evidence Register before response." if neg > 0 else "No negative mentions in this period.", "impact": "Brand", "confidence": "Medium"},
+        ] if total else no_data_finding
+        recommendations = [
+            {"action": "Respond to verified negative mentions first — do not respond to unverified screenshots.", "owner": "Brand / Comms", "priority": "High", "horizon": "0-7 days"},
+            {"action": "Amplify verified positive mentions with source link.", "owner": "Brand / Comms", "priority": "Medium", "horizon": "0-30 days"},
+        ]
+        outlook = ["Track sentiment weekly, not daily — daily noise is high.", "Watch for repeat complaint theme across 2+ sources.", "Do not treat online volume as survey data."]
+        assessment = f"BRAND READ: {assessment}"
+    elif rt == "competitive":
+        findings = [
+            {"title": f"Share of voice leader: {share[0]['name']}", "text": f"{share[0]['name']} accounts for {share[0]['value']}% of mentions in this period. See Share of Voice table.", "impact": "Competitive", "confidence": "Medium" if total >= 3 else "Low"},
+            {"title": f"Top competitor signal: {topics[0]['topic']}" if topics else "No competitor signal", "text": f"Mentioned in {topics[0]['mentions']} headline(s)." if topics else "No competitor set defined for this query.", "impact": "Competitive", "confidence": "Medium" if topics else "Low"},
+            {"title": "Competitive gap", "text": f"Your topic '{q}' has {total} mentions. Compare share vs top source weekly to spot share shifts.", "impact": "Competitive", "confidence": "Low"},
+        ] if total else no_data_finding
+        recommendations = [
+            {"action": "Compare your share of voice vs top source weekly — a 10pp shift is a signal.", "owner": "Competitive Intelligence", "priority": "High", "horizon": "Ongoing"},
+            {"action": "List named competitors explicitly next run — this report only maps what was mentioned.", "owner": "Intelligence lead", "priority": "Medium", "horizon": "0-30 days"},
+        ]
+        outlook = ["Monitor share of voice, not just total volume.", "A new entrant shows as a new name in topics.", "Do not treat online volume as survey data."]
+    elif rt == "policy":
+        policy_words = ["regulation", "policy", "tax", "kra", "cbk", "epra", "licence", "license", "permit", "law", "court", "government", "parliament", "ban", "bill"]
+        policy_hits = [w for w in policy_words if w in all_text]
+        findings = [
+            {"title": "Policy signals found" if policy_hits else "No policy signals in this period", "text": f"Policy keywords found: {', '.join(policy_hits)}." if policy_hits else "No regulation / tax / licence keywords in mentions. Check KRA / CBK / EPRA sources directly.", "impact": "Policy", "confidence": "Medium" if policy_hits else "Low"},
+            {"title": "Compliance exposure", "text": f"{neg} negative mentions may include compliance complaints — verify in Evidence Register." if neg else "No negative mentions to check for compliance risk.", "impact": "Policy", "confidence": "Low"},
+        ] if total else no_data_finding
+        recommendations = [
+            {"action": "Check KRA eTIMS, county permit, and sector licence (KEBS / EPRA where applicable) before acting.", "owner": "Compliance / Legal", "priority": "High", "horizon": "0-7 days"},
+            {"action": "Do not act on a policy headline alone — verify via official gazette / regulator site.", "owner": "Compliance / Legal", "priority": "High", "horizon": "0-7 days"},
+        ]
+        outlook = ["Re-check policy keywords next period.", "Regulator announcements move faster than news volume.", "Do not treat online volume as survey data."]
+    elif rt == "risk":
+        findings = [{"title": r["name"], "text": f"{r['rationale']} Priority: {r['priority']}. Likelihood: {r['likelihood']}, Impact: {r['impact']}.", "impact": "Risk", "confidence": "Medium"} for r in risks]
+        recommendations = [
+            {"action": f"Mitigate top risk: {risks[0]['name']} — verify via source link, then decide contain / respond / monitor.", "owner": "Risk / Ops", "priority": risks[0]["priority"], "horizon": "0-7 days"},
+            {"action": "Set watch on crisis keywords: boycott, scam, fraud, recall, contaminated.", "owner": "Risk / Ops", "priority": "High", "horizon": "Ongoing"},
+        ]
+        outlook = ["If a crisis keyword appears in 2+ independent sources, escalate same day.", "If no risk signal, keep monitoring — absence today is not absence tomorrow.", "Do not treat online volume as survey data."]
+        assessment = f"RISK READ: {assessment}"
+    else:
+        findings = base_findings
+        recommendations = [
+            {"action": f"Monitor '{q}' volume + sentiment weekly — current net {net:+d}pp across {total} mentions.", "owner": "Market Intelligence", "priority": "Medium", "horizon": "Ongoing"},
+            {"action": "Verify top mentions via source links before acting.", "owner": "Research / Insights", "priority": "High", "horizon": "0-7 days"},
+        ]
+        outlook = ["Monitor volume and sentiment next period.", "Confirm whether signals persist across sources.", "Do not treat online volume as survey data."]
     return {
         "reportId": f"EL-{str(q)[:3].upper()}-{country}-" + datetime.now().strftime("%Y-%m-%d"),
         "reportType": report_type,
@@ -1151,13 +1200,10 @@ def build_report_from_feedback(feedback, q="Coffee", country="KE", language="all
         "sentiment": [{"name": "Positive", "value": pos_pct}, {"name": "Neutral", "value": neu_pct}, {"name": "Negative", "value": neg_pct}],
         "shareOfVoice": share,
         "topics": topics,
-        "findings": [{"title": t["topic"], "text": f"Mentioned in {t['mentions']} headline(s). See Evidence Register for source links.", "impact": "Commercial", "confidence": "Medium" if t["mentions"] >= 3 else "Low"} for t in topics[:3]] or [{"title": "No findings", "text": "Too few mentions to draw findings.", "impact": "None", "confidence": "Low"}],
+        "findings": findings,
         "risks": risks,
-        "recommendations": [
-            {"action": "Verify top mentions via source links before acting.", "owner": "Research / Insights", "priority": "High", "horizon": "0-7 days"},
-            {"action": "Track same topic weekly and compare sentiment.", "owner": "Intelligence lead", "priority": "Medium", "horizon": "Ongoing"},
-        ],
-        "outlook": ["Monitor volume and sentiment next period.", "Confirm whether signals persist across sources.", "Do not treat online volume as survey data."],
+        "recommendations": recommendations,
+        "outlook": outlook,
         "sources": sorted(list(plat_counts.keys())) or ["Google News / RSS", "User Submitted Market Reports"],
         "methodology": "Collection from Google News RSS (gl=country, hl=language) + User Submitted Market Reports. Deduplication, fake/seed removal, lexicon sentiment (English + Swahili/Sheng), aggregation. No Facebook / X scraping. No LLM on every load.",
         "quality": ["Source links and timestamps recorded where available.", "Fake/seed posts removed (Kenya Consumer, Facebook/X).", "If 0 mentions, we show 0 - never invent data.", "Gaps and restrictions disclosed."],
