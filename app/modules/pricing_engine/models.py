@@ -15,10 +15,13 @@ class ProductPrice(SQLModel, table=True):
     product_name: str = Field(index=True, max_length=255)
     brand: Optional[str] = Field(default=None, max_length=255)
     price_kes: float
-    unit: str = Field(default="pcs", max_length=50)
+    unit: str = Field(default="kg", max_length=50)
+    unit_qty_kg: float = Field(default=1.0)
     outlet_id: Optional[int] = Field(default=None, foreign_key="retail_outlet.id")
     county: str = Field(index=True, max_length=100)
     subcounty: Optional[str] = Field(default=None, max_length=100)
+    source: str = Field(default="MarketMetric", max_length=100)
+    source_url: Optional[str] = Field(default=None, max_length=500)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC), index=True)
 
 class RetailOutlet(SQLModel, table=True):
@@ -46,3 +49,18 @@ class Competitor(SQLModel, table=True):
     lng: float = Field(default=0.0)
     description: Optional[str] = Field(default=None, max_length=1000)
     market_share: Optional[float] = Field(default=None)
+
+class PriceAlert(SQLModel, table=True):
+    __tablename__ = "price_alert"
+    __table_args__ = {"extend_existing": True}
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: Optional[int] = Field(default=None, index=True)
+    user_email: Optional[str] = Field(default=None, max_length=255)
+    product: str = Field(index=True, max_length=255)
+    county: str = Field(default="Kenya", max_length=100)
+    target_price_kes: float
+    direction: str = Field(default="below", max_length=20)
+    is_active: bool = Field(default=True)
+    triggered: bool = Field(default=False)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC), index=True)
