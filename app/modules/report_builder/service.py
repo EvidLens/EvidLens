@@ -1,6 +1,3 @@
-*app/modules/report_builder/service.py* 
-
-
 import os
 import io
 import traceback
