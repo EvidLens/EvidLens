@@ -56,7 +56,6 @@ except Exception as _e:
     print(f"Corporate ReportLab not loaded: {_e}")
     HAS_CORPORATE = False
 
-# --- EvidLens Report Design System - NEW, does NOT touch ReportLab PDF engine ---
 try:
     from .products import REPORT_TYPES
     from .demo import coffeeWeeklyDemo
@@ -118,6 +117,7 @@ if HAS_CORPORATE:
     BLACK = colors.HexColor("#2D3748")
     SLATE = colors.HexColor("#2D3748")
     DARK = colors.HexColor("#1A1A2E")
+
 def safe(s):
     if s is None:
         return ""
@@ -140,12 +140,14 @@ def safe(s):
     s = s.replace("\n", " | ")
     s = s.replace("\r", " ")
     return s.encode("latin-1", "ignore").decode("latin-1")
+
 def short(s, n=150):
     txt = safe(s)
     txt = " ".join(txt.split())
     if len(txt) > n:
         txt = txt[:n]
     return txt
+
 def _safe_float(v, default=0.0):
     try:
         if v is None:
@@ -153,11 +155,13 @@ def _safe_float(v, default=0.0):
         return float(v)
     except Exception:
         return default
+
 def _fmt_kes(v):
     try:
         return f"KES {float(v):,.0f}"
     except Exception:
         return "KES 0"
+
 def _clean(v, default=""):
     if v is None:
         return default
@@ -165,6 +169,7 @@ def _clean(v, default=""):
     if s == "":
         return default
     return s
+
 def _build_filename(series, topic, geography, ext="pdf"):
     def clean(s):
         s = safe(str(s or "")).replace(" ", "")
@@ -172,12 +177,14 @@ def _build_filename(series, topic, geography, ext="pdf"):
         return s[:40] or "Kenya"
     year = datetime.now().strftime("%Y")
     return f"EvidLens_{clean(series)}_{clean(topic)}_{clean(geography)}_{year}_v1.0.{ext}"
+
 def _build_path(report_type, q, county, town, ward, sub_county, country):
     series = SERIES_MAP.get(report_type, "MarketIntelligence")
     geo = town or ward or sub_county or county or country or "Kenya"
     fname = _build_filename(series, q, geo, "pdf")
     os.makedirs("app/static/reports", exist_ok=True)
     return f"app/static/reports/{fname}"
+
 def save_to_storage(local_path: str) -> str:
     if not S3_BUCKET:
         return local_path
@@ -190,17 +197,44 @@ def save_to_storage(local_path: str) -> str:
     except Exception as e:
         print(f"S3 backup skipped, local still works: {e}")
     return local_path
-def fetch_all_live(sector: str = None, county: str = None, product: str = None, limit: int = 20):
+
+# --- FIX: product lock + seed/fake filter ---
+def _matches_product(row, product: str) -> bool:
+    if not product:
+        return True
+    q = str(product).strip().lower()
+    if not q or q in ("general market analysis", "general", "market"):
+        return True
+    stop = {"the", "a", "an", "in", "for", "of", "and", "market", "business", "grade", "aa", "ab"}
+    tokens = [t for t in _re_intel.findall(r"[a-z]{3,}", q) if t not in stop]
+    if not tokens:
+        return True
+    hay = " ".join([
+        str(getattr(row, "product", "") or ""),
+        str(getattr(row, "product_name", "") or ""),
+        str(getattr(row, "name", "") or ""),
+        str(getattr(row, "title", "") or ""),
+        str(getattr(row, "content", "") or ""),
+        str(getattr(row, "summary", "") or ""),
+        str(getattr(row, "chunk_text", "") or ""),
+        str(getattr(row, "description", "") or ""),
+    ]).lower()
+    return any(t in hay for t in tokens)
+
+def _is_seed_or_fake(row) -> bool:
+    src = str(getattr(row, "source", "") or getattr(row, "source_name", "") or "").lower()
+    txt = str(getattr(row, "product", "") or getattr(row, "product_name", "") or "").lower()
+    return any(w in src or w in txt for w in ("seed", "fake", "demo", "test", "sample"))
+
+def fetch_all_live(sector: str = None, county: str = None, product: str = None, limit: int = 100):
     with Session(engine) as s:
-        def safe_query(model, l=limit):
+        def safe_query(model, l=limit, filter_by_product=True):
             try:
                 q = select(model)
                 if county and hasattr(model, "county"):
-                    q = q.where(getattr(model, "county") == county)
-                if sector and hasattr(model, "sector"):
-                    q = q.where(getattr(model, "sector") == sector)
-                q = q.limit(l)
-                return s.exec(q).all()
+                    q = q.where(getattr(model, "county").ilike(f"%{county}%"))
+                q = q.limit(l * 3)
+                rows = list(s.exec(q).all())
             except Exception as e:
                 print(f"fetch {model} failed {e}")
                 try:
@@ -208,15 +242,27 @@ def fetch_all_live(sector: str = None, county: str = None, product: str = None, 
                 except Exception:
                     pass
                 return []
-        competitors = safe_query(Competitor)
+            out = []
+            for r in rows:
+                if _is_seed_or_fake(r):
+                    continue
+                if filter_by_product and product and model in (PriceData, MarketMetric, ExportOpportunity, NewsArticle, SocialMention, KnowledgeChunk):
+                    if not _matches_product(r, product):
+                        continue
+                out.append(r)
+                if len(out) >= l:
+                    break
+            return out
+        competitors = safe_query(Competitor, filter_by_product=False)
         prices = safe_query(PriceData)
         demand = safe_query(MarketMetric)
-        companies = safe_query(Company)
+        companies = safe_query(Company, filter_by_product=False)
         news = safe_query(NewsArticle, 8)
         social = safe_query(SocialMention, 15)
         knowledge = safe_query(KnowledgeChunk, 15)
         exports = safe_query(ExportOpportunity, 8)
         return {"competitors": competitors, "prices": prices, "demand": demand, "companies": companies, "news": news, "social": social, "knowledge": knowledge, "exports": exports}
+
 def _chart_price_bar(prices, demand):
     fig, ax = plt.subplots(figsize=(7.2, 3.2))
     fig.patch.set_facecolor("white")
@@ -234,35 +280,21 @@ def _chart_price_bar(prices, demand):
     values = list(seen.values())[:10]
     if not labels:
         ax.text(0.5, 0.5, "No live price data yet\nReal KPIN prices collected at 03:00 EAT daily", ha="center", va="center", fontsize=10, color="#718096")
-        ax.set_xticks([])
-        ax.set_yticks([])
+        ax.set_xticks([]); ax.set_yticks([])
         for sp in ["top", "right", "bottom", "left"]:
             ax.spines[sp].set_visible(False)
-        buf = io.BytesIO()
-        plt.tight_layout()
-        plt.savefig(buf, format="png", dpi=200, bbox_inches="tight")
-        plt.close()
-        buf.seek(0)
-        return buf
+        buf = io.BytesIO(); plt.tight_layout(); plt.savefig(buf, format="png", dpi=200, bbox_inches="tight"); plt.close(); buf.seek(0); return buf
     x = range(len(labels))
     bars = ax.bar(x, values, color="#0B3D5C", edgecolor="white", linewidth=0.8, width=0.62, zorder=3)
     for bar, val in zip(bars, values):
         ax.text(bar.get_x() + bar.get_width() / 2, bar.get_height() + max(values) * 0.02 if max(values) else 0, f"{val:,.0f}", ha="center", va="bottom", fontsize=8, color="#0B3D5C", weight="bold")
-    ax.set_xticks(list(x))
-    ax.set_xticklabels(labels, fontsize=8, color="#2D3748", rotation=18, ha="right")
-    ax.set_ylabel("KES", fontsize=9, color="#718096")
-    ax.set_ylim(0, max(values) * 1.18 if values and max(values) > 0 else 1)
+    ax.set_xticks(list(x)); ax.set_xticklabels(labels, fontsize=8, color="#2D3748", rotation=18, ha="right")
+    ax.set_ylabel("KES", fontsize=9, color="#718096"); ax.set_ylim(0, max(values) * 1.18 if values and max(values) > 0 else 1)
     ax.set_title("Figure 3.1 - Average Price by Product (KES)", fontsize=11, color="#0B3D5C", weight="bold", loc="left", pad=12)
-    ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda y, _: f"{y:,.0f}"))
-    ax.grid(axis="y", linestyle="--", alpha=0.3, zorder=0)
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
-    buf = io.BytesIO()
-    plt.tight_layout()
-    plt.savefig(buf, format="png", dpi=200, bbox_inches="tight")
-    plt.close()
-    buf.seek(0)
-    return buf
+    ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda y, _: f"{y:,.0f}")); ax.grid(axis="y", linestyle="--", alpha=0.3, zorder=0)
+    ax.spines["top"].set_visible(False); ax.spines["right"].set_visible(False)
+    buf = io.BytesIO(); plt.tight_layout(); plt.savefig(buf, format="png", dpi=200, bbox_inches="tight"); plt.close(); buf.seek(0); return buf
+
 def _chart_demand_donut(demand):
     fig, ax = plt.subplots(figsize=(3.6, 3.2))
     fig.patch.set_facecolor("white")
@@ -272,68 +304,39 @@ def _chart_demand_donut(demand):
     total = high + med + low
     if total == 0:
         ax.text(0.5, 0.5, "No live\ndemand data yet", ha="center", va="center", fontsize=10, color="#718096")
-        ax.set_xticks([])
-        ax.set_yticks([])
-        buf = io.BytesIO()
-        plt.tight_layout()
-        plt.savefig(buf, format="png", dpi=200, bbox_inches="tight")
-        plt.close()
-        buf.seek(0)
-        return buf
-    vals = [high, med, low]
-    cols = ["#0B3D5C", "#1A6B9A", "#E8A838"]
+        ax.set_xticks([]); ax.set_yticks([])
+        buf = io.BytesIO(); plt.tight_layout(); plt.savefig(buf, format="png", dpi=200, bbox_inches="tight"); plt.close(); buf.seek(0); return buf
+    vals = [high, med, low]; cols = ["#0B3D5C", "#1A6B9A", "#E8A838"]
     labs = [f"High (70+) - {high}", f"Medium (40-69) - {med}", f"Low (<40) - {low}"]
     wedges, _ = ax.pie(vals, colors=cols, startangle=90, counterclock=False, wedgeprops=dict(width=0.42, edgecolor="white", linewidth=2))
     ax.legend(wedges, labs, loc="center", bbox_to_anchor=(0.5, -0.12), fontsize=8, frameon=False, ncol=1)
     ax.set_title("Figure 3.2 - Demand Distribution", fontsize=11, color="#0B3D5C", weight="bold", pad=10)
-    buf = io.BytesIO()
-    plt.tight_layout()
-    plt.savefig(buf, format="png", dpi=200, bbox_inches="tight")
-    plt.close()
-    buf.seek(0)
-    return buf
+    buf = io.BytesIO(); plt.tight_layout(); plt.savefig(buf, format="png", dpi=200, bbox_inches="tight"); plt.close(); buf.seek(0); return buf
+
 def _chart_county_bar(demand):
     fig, ax = plt.subplots(figsize=(7.2, 2.8))
-    fig.patch.set_facecolor("white")
-    ax.set_facecolor("white")
+    fig.patch.set_facecolor("white"); ax.set_facecolor("white")
     by = {}
     for m in demand:
         c = _clean(getattr(m, "county", ""), "Kenya")
         by.setdefault(c, []).append(_safe_float(getattr(m, "avg_price_kes", 0)))
-    labels = []
-    values = []
+    labels = []; values = []
     for c, arr in list(by.items())[:10]:
         if arr:
-            labels.append(c)
-            values.append(sum(arr) / len(arr))
+            labels.append(c); values.append(sum(arr) / len(arr))
     if not labels:
         ax.text(0.5, 0.5, "No live county data yet", ha="center", va="center", fontsize=10, color="#718096")
-        ax.set_xticks([])
-        ax.set_yticks([])
-        buf = io.BytesIO()
-        plt.tight_layout()
-        plt.savefig(buf, format="png", dpi=200, bbox_inches="tight")
-        plt.close()
-        buf.seek(0)
-        return buf
+        ax.set_xticks([]); ax.set_yticks([])
+        buf = io.BytesIO(); plt.tight_layout(); plt.savefig(buf, format="png", dpi=200, bbox_inches="tight"); plt.close(); buf.seek(0); return buf
     y = range(len(labels))
     ax.barh(y, values, color="#1A6B9A", edgecolor="white", height=0.55)
-    ax.set_yticks(list(y))
-    ax.set_yticklabels(labels, fontsize=9, color="#2D3748")
-    ax.invert_yaxis()
-    ax.set_xlabel("Avg Price KES", fontsize=9, color="#718096")
-    ax.set_xlim(0, max(values) * 1.15 if values and max(values) > 0 else 1)
+    ax.set_yticks(list(y)); ax.set_yticklabels(labels, fontsize=9, color="#2D3748"); ax.invert_yaxis()
+    ax.set_xlabel("Avg Price KES", fontsize=9, color="#718096"); ax.set_xlim(0, max(values) * 1.15 if values and max(values) > 0 else 1)
     ax.set_title("Figure 3.3 - Average Price by County (KES)", fontsize=11, color="#0B3D5C", weight="bold", loc="left", pad=10)
-    ax.xaxis.set_major_formatter(mticker.FuncFormatter(lambda x, _: f"{x:,.0f}"))
-    ax.grid(axis="x", linestyle="--", alpha=0.3)
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
-    buf = io.BytesIO()
-    plt.tight_layout()
-    plt.savefig(buf, format="png", dpi=200, bbox_inches="tight")
-    plt.close()
-    buf.seek(0)
-    return buf
+    ax.xaxis.set_major_formatter(mticker.FuncFormatter(lambda x, _: f"{x:,.0f}")); ax.grid(axis="x", linestyle="--", alpha=0.3)
+    ax.spines["top"].set_visible(False); ax.spines["right"].set_visible(False)
+    buf = io.BytesIO(); plt.tight_layout(); plt.savefig(buf, format="png", dpi=200, bbox_inches="tight"); plt.close(); buf.seek(0); return buf
+
 def _styles():
     ss = getSampleStyleSheet()
     S_title = ParagraphStyle("CorpTitle", parent=ss["Title"], fontSize=30, leading=34, textColor=NAVY, alignment=TA_LEFT, fontName="Helvetica-Bold", spaceAfter=6)
@@ -354,62 +357,41 @@ def _styles():
     S_th = ParagraphStyle("TH", parent=ss["Normal"], fontSize=8.5, leading=11, textColor=WHITE, fontName="Helvetica-Bold", alignment=TA_LEFT)
     S_th_r = ParagraphStyle("THR", parent=S_th, alignment=TA_RIGHT)
     return {"title": S_title, "sub": S_sub, "h1": S_h1, "h2": S_h2, "h3": S_h3, "body": S_body, "small": S_small, "bullet": S_bullet, "note": S_note, "cap": S_cap, "kpi_l": S_kpi_l, "kpi_v": S_kpi_v, "kpi_s": S_kpi_s, "cell": S_cell, "cell_r": S_cell_r, "th": S_th, "th_r": S_th_r}
+
 def _hf(canvas, doc):
     canvas.saveState()
     if doc.page == 1:
-        canvas.setFillColor(NAVY)
-        canvas.rect(0, A4[1] - 16 * mm, A4[0], 16 * mm, stroke=0, fill=1)
-        canvas.setFillColor(WHITE)
-        canvas.setFont("Helvetica-Bold", 10)
-        canvas.drawString(18 * mm, A4[1] - 10 * mm, "EvidLens")
-        canvas.setFont("Helvetica", 7.5)
-        canvas.drawString(18 * mm, A4[1] - 13.5 * mm, "Research. Insights. Impact.")
-        canvas.setFillColor(GOLD)
-        canvas.setFont("Helvetica-Bold", 7.5)
-        canvas.drawRightString(A4[0] - 18 * mm, A4[1] - 10 * mm, "CONFIDENTIAL")
-        canvas.setFont("Helvetica", 7)
-        canvas.setFillColor(WHITE)
-        canvas.drawRightString(A4[0] - 18 * mm, A4[1] - 13.5 * mm, "For Investment Decision Use")
+        canvas.setFillColor(NAVY); canvas.rect(0, A4[1] - 16 * mm, A4[0], 16 * mm, stroke=0, fill=1)
+        canvas.setFillColor(WHITE); canvas.setFont("Helvetica-Bold", 10); canvas.drawString(18 * mm, A4[1] - 10 * mm, "EvidLens")
+        canvas.setFont("Helvetica", 7.5); canvas.drawString(18 * mm, A4[1] - 13.5 * mm, "Research. Insights. Impact.")
+        canvas.setFillColor(GOLD); canvas.setFont("Helvetica-Bold", 7.5); canvas.drawRightString(A4[0] - 18 * mm, A4[1] - 10 * mm, "CONFIDENTIAL")
+        canvas.setFont("Helvetica", 7); canvas.setFillColor(WHITE); canvas.drawRightString(A4[0] - 18 * mm, A4[1] - 13.5 * mm, "For Investment Decision Use")
     else:
-        canvas.setStrokeColor(GOLD)
-        canvas.setLineWidth(2)
-        canvas.line(18 * mm, A4[1] - 14 * mm, A4[0] - 18 * mm, A4[1] - 14 * mm)
-        canvas.setFillColor(NAVY)
-        canvas.setFont("Helvetica-Bold", 7)
-        canvas.drawString(18 * mm, A4[1] - 10 * mm, "EvidLens")
-        canvas.setFillColor(GREY_TEXT)
-        canvas.setFont("Helvetica", 7)
-        canvas.drawRightString(A4[0] - 18 * mm, A4[1] - 10 * mm, "Research. Insights. Impact.  |  Live Data Only")
-    canvas.setFillColor(GREY_TEXT)
-    canvas.setFont("Helvetica", 7.5)
+        canvas.setStrokeColor(GOLD); canvas.setLineWidth(2); canvas.line(18 * mm, A4[1] - 14 * mm, A4[0] - 18 * mm, A4[1] - 14 * mm)
+        canvas.setFillColor(NAVY); canvas.setFont("Helvetica-Bold", 7); canvas.drawString(18 * mm, A4[1] - 10 * mm, "EvidLens")
+        canvas.setFillColor(GREY_TEXT); canvas.setFont("Helvetica", 7); canvas.drawRightString(A4[0] - 18 * mm, A4[1] - 10 * mm, "Research. Insights. Impact.  |  Live Data Only")
+    canvas.setFillColor(GREY_TEXT); canvas.setFont("Helvetica", 7.5)
     canvas.drawCentredString(A4[0] / 2, 14 * mm, f"EvidLens  |  Research. Insights. Impact.  |  Confidential  |  Page {doc.page}")
-    canvas.setFont("Helvetica", 7)
-    canvas.drawCentredString(A4[0] / 2, 10 * mm, "app.evidlens.co.ke  |  Source: KPIN + Live DB  |  Generated from live data only - no demo data")
+    canvas.setFont("Helvetica", 7); canvas.drawCentredString(A4[0] / 2, 10 * mm, "app.evidlens.co.ke  |  Source: KPIN + Live DB  |  Generated from live data only - no demo data")
     canvas.restoreState()
+
 def _metrics(live):
-    demand = live["demand"]
-    prices = live["prices"]
+    demand = live["demand"]; prices = live["prices"]
     if demand:
         vals = [_safe_float(getattr(m, "avg_price_kes", 0)) for m in demand]
         avg_price = sum(vals) / len(vals) if vals else 0
         avg_demand = sum(_safe_float(getattr(m, "demand_score", 0)) for m in demand) / len(demand)
-        max_price = max(vals) if vals else 0
-        min_price = min(vals) if vals else 0
+        max_price = max(vals) if vals else 0; min_price = min(vals) if vals else 0
         median_price = sorted(vals)[len(vals) // 2] if vals else 0
     elif prices:
         vals = [_safe_float(getattr(p, "price", 0)) for p in prices]
-        avg_price = sum(vals) / len(vals) if vals else 0
-        avg_demand = 0
-        max_price = max(vals) if vals else 0
-        min_price = min(vals) if vals else 0
+        avg_price = sum(vals) / len(vals) if vals else 0; avg_demand = 0
+        max_price = max(vals) if vals else 0; min_price = min(vals) if vals else 0
         median_price = sorted(vals)[len(vals) // 2] if vals else 0
     else:
-        avg_price = 0
-        avg_demand = 0
-        max_price = 0
-        min_price = 0
-        median_price = 0
+        avg_price = 0; avg_demand = 0; max_price = 0; min_price = 0; median_price = 0
     return {"avg_price": avg_price, "avg_demand": avg_demand, "max_price": max_price, "min_price": min_price, "median_price": median_price}
+
 def _verdict(live, m):
     has_data = len(live["demand"]) > 0 or len(live["prices"]) > 0 or len(live["companies"]) > 0
     if not has_data:
@@ -419,6 +401,7 @@ def _verdict(live, m):
     if m["avg_demand"] >= 50:
         return ("CONDITIONAL GO - VALIDATE BEFORE SCALING", AMBER, f"The evidence suggests a conditional entry. Live demand is moderate at {m['avg_demand']:.0f} out of 100, median price is {_fmt_kes(m['median_price'])}, and {len(live['competitors'])} competitors were tracked. A small pilot is recommended before scaling.", has_data)
     return ("HOLD - LOW LIVE DEMAND", RED, f"The evidence suggests holding. Live demand is low at {m['avg_demand']:.0f} out of 100. Large capital commitment is not supported by the current evidence base. Re-check after the next KPIN collection.", has_data)
+
 def _cover(story, S, title, q, sector, location, county, country, budget_str, plan_name, now_str, report_no, series_name="EvidLens Market Intelligence"):
     if os.path.exists(LOGO_PATH):
         try:
@@ -446,22 +429,24 @@ def _cover(story, S, title, q, sector, location, county, country, budget_str, pl
     story.append(div)
     story.append(Paragraph("Research Solutions That Drive Informed Decisions.", ParagraphStyle("Brand", parent=S["sub"], fontSize=10, leading=13, textColor=NAVY, fontName="Helvetica-Bold")))
     story.append(Spacer(1, 6 * mm))
+
 def _disclaimer_block(story, S):
     story.append(Paragraph("Disclaimer & Copyright", S["h1"]))
     story.append(Paragraph("This report is the intellectual property of EvidLens. It is provided for the exclusive use of the intended recipient. Unauthorised distribution, reproduction or citation without prior written consent is prohibited.", S["body"]))
     story.append(Paragraph("While every effort has been made to ensure accuracy, EvidLens does not accept liability for decisions made on the basis of this research. Data sources, assumptions and limitations are stated within the methodology section.", S["body"]))
     story.append(Paragraph("© 2026 EvidLens. All rights reserved.", S["body"]))
     story.append(PageBreak())
+
 def _toc_block(story, S):
     story.append(Paragraph("Table of Contents", S["h1"]))
     toc = [("01","Executive Summary"),("02","Background and Context"),("03","Research Objectives"),("04","Research Methodology"),("05","Scope and Geographical Coverage"),("06","Market Overview and Industry Context"),("07","Detailed Research Findings"),("08","Data Analysis and Interpretation"),("09","Charts, Graphs and Visualisations"),("10","Market and Competitor Comparisons"),("11","Consumer / Stakeholder Insights"),("12","Key Findings and Strategic Implications"),("13","Opportunities, Challenges and Risks"),("14","Strategic Recommendations"),("15","Conclusion"),("16","References and Appendices")]
     rows = [[Paragraph(f"<b>{n}</b>", S["cell"]), Paragraph(t, S["cell"])] for n,t in toc]
     tt = Table(rows, colWidths=[14*mm, 156*mm])
     tt.setStyle(TableStyle([("BACKGROUND",(0,0),(-1,-1),GREY_BG),("BOX",(0,0),(-1,-1),0.6,GREY_BORDER),("INNERGRID",(0,0),(-1,-1),0.4,GREY_BORDER),("TOPPADDING",(0,0),(-1,-1),5),("BOTTOMPADDING",(0,0),(-1,-1),5),("LEFTPADDING",(0,0),(-1,-1),6),("RIGHTPADDING",(0,0),(-1,-1),6)]))
-    story.append(tt)
-    story.append(Spacer(1, 4*mm))
+    story.append(tt); story.append(Spacer(1, 4*mm))
     story.append(Paragraph("List of Figures: Figure 3.1 Average Price by Product, Figure 3.2 Demand Distribution, Figure 3.3 Average Price by County. List of Tables: Table 3.1 Live Price and Demand Records, Table A.1 Full Live Records.", S["note"]))
     story.append(PageBreak())
+
 def _core_chapters(story, S, live, m, has_data, q, sector, location, county, sub_county, ward, town, budget_str, benchmark, ai_text):
     story.append(Paragraph("02  Background and Context", S["h1"]))
     story.append(Paragraph(f"This research was commissioned to assess {safe(q)} in {safe(location)} for the {safe(sector)} sector. Recent shifts in pricing, demand, competition and regulation make live evidence essential before committing capital. This report uses live KPIN and MarketMetric records at generation time, not forecasts or demo values.", S["body"]))
@@ -482,6 +467,7 @@ def _core_chapters(story, S, live, m, has_data, q, sector, location, county, sub
     story.append(Paragraph(f"Included: Product {safe(q)}, Sector {safe(sector)}, County {safe(county) or 'All'}, Sub-county {safe(sub_county) or 'All'}, Ward {safe(ward) or 'All'}, Town {safe(town) or 'All'}. Excluded: Sectors and counties outside this filter.", S["body"]))
     story.append(Paragraph("06  Market Overview and Industry Context", S["h1"]))
     story.append(Paragraph(f"Market overview is based on {len(live['prices'])+len(live['demand'])} live price and metric records, {len(live['companies'])} companies and {len(live['competitors'])} competitors. Median price is {_fmt_kes(m['median_price']) if has_data else 'not available'}. Average demand is {m['avg_demand']:.0f} / 100 if live data exists.", S["body"]))
+
 def _ocr_conclusion_block(story, S, live, m, has_data, verdict, vtext):
     story.append(Paragraph("08  Data Analysis and Interpretation", S["h1"]))
     story.append(Paragraph(f"Median is used for pricing because one outlier can distort the mean. Median {_fmt_kes(m['median_price'])}, mean {_fmt_kes(m['avg_price'])}, range {_fmt_kes(m['min_price'])} to {_fmt_kes(m['max_price'])} if live data exists. Demand above 70 with few competitors is attractive. Demand below 40 is a hold signal. Price dispersion across counties signals arbitrage after transport cost.", S["body"]))
@@ -497,13 +483,12 @@ def _ocr_conclusion_block(story, S, live, m, has_data, verdict, vtext):
     for n in live["news"][:5]: story.append(Paragraph(f"Risk  —  {safe(getattr(n,'title','News'))}: {safe(str(getattr(n,'summary',''))[:140])}", S["bullet"]))
     story.append(Paragraph("15  Conclusion", S["h1"]))
     story.append(Paragraph(f"Conclusion: {verdict}. {vtext} Next step: validate with 20 customer interviews, pilot at median price, then decide to scale or pivot.", S["body"]))
+
 def _verdict_box(story, S, verdict, vcolor, vtext):
     vt = Table([[Paragraph("<b>INVESTMENT VERDICT</b>", ParagraphStyle("VL", parent=S["small"], textColor=WHITE, fontName="Helvetica-Bold", alignment=TA_LEFT)), Paragraph(f"<b>{verdict}</b>", ParagraphStyle("VV", parent=S["small"], textColor=WHITE, fontName="Helvetica-Bold", alignment=TA_LEFT))]], colWidths=[38 * mm, 132 * mm])
     vt.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), vcolor), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 10), ("RIGHTPADDING", (0, 0), (-1, -1), 10), ("TOPPADDING", (0, 0), (-1, -1), 8), ("BOTTOMPADDING", (0, 0), (-1, -1), 8), ("ROUNDEDCORNERS", [6, 6, 6, 6])]))
-    story.append(vt)
-    story.append(Spacer(1, 4 * mm))
-    story.append(Paragraph(vtext, S["body"]))
-    story.append(Spacer(1, 4 * mm))
+    story.append(vt); story.append(Spacer(1, 4 * mm)); story.append(Paragraph(vtext, S["body"])); story.append(Spacer(1, 4 * mm))
+
 def _kpi_table(story, S, live, m, has_data):
     kpi = []
     kpi.append([Paragraph("MEDIAN PRICE", S["kpi_l"]), Paragraph("AVG DEMAND", S["kpi_l"]), Paragraph("COMPETITORS", S["kpi_l"]), Paragraph("PRICE RECORDS", S["kpi_l"])])
@@ -511,16 +496,15 @@ def _kpi_table(story, S, live, m, has_data):
     kpi.append([Paragraph(f"Mean {_fmt_kes(m['avg_price'])}" if has_data else "No live data", S["kpi_s"]), Paragraph("Live demand score" if has_data else "No live data", S["kpi_s"]), Paragraph("Tracked in DB" if has_data else "No live data", S["kpi_s"]), Paragraph("KPIN + MarketMetric" if has_data else "No live data", S["kpi_s"])])
     kt = Table(kpi, colWidths=[42.5 * mm, 42.5 * mm, 42.5 * mm, 42.5 * mm])
     kt.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), GREY_BG), ("BOX", (0, 0), (-1, -1), 0.6, GREY_BORDER), ("INNERGRID", (0, 0), (-1, -1), 0.4, GREY_BORDER), ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 6), ("LEFTPADDING", (0, 0), (-1, -1), 6), ("RIGHTPADDING", (0, 0), (-1, -1), 6)]))
-    story.append(kt)
-    story.append(Spacer(1, 3 * mm))
+    story.append(kt); story.append(Spacer(1, 3 * mm))
+
 def _price_table(story, S, live, limit=20):
     pr_rows = [[Paragraph("Product", S["th"]), Paragraph("County", S["th"]), Paragraph("Price", S["th_r"]), Paragraph("Demand", S["th_r"])]]
     comb = []
     for d in live["demand"][:limit]:
         comb.append((_clean(getattr(d, "product", ""), "Product"), _clean(getattr(d, "county", ""), "Kenya"), _safe_float(getattr(d, "avg_price_kes", 0)), _safe_float(getattr(d, "demand_score", 0))))
     for p in live["prices"][:10]:
-        if len(comb) >= limit:
-            break
+        if len(comb) >= limit: break
         comb.append((_clean(getattr(p, "product_name", ""), "Product"), _clean(getattr(p, "county", ""), "Kenya"), _safe_float(getattr(p, "price", 0)), 0))
     if not comb:
         pr_rows.append([Paragraph("No live price data yet", S["cell"]), Paragraph("—", S["cell"]), Paragraph("—", S["cell_r"]), Paragraph("—", S["cell_r"])])
@@ -530,6 +514,7 @@ def _price_table(story, S, live, limit=20):
     pt = Table(pr_rows, colWidths=[68 * mm, 34 * mm, 34 * mm, 34 * mm], repeatRows=1)
     pt.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), NAVY), ("ROWBACKGROUNDS", (0, 1), (-1, -1), [WHITE, GREY_BG]), ("GRID", (0, 0), (-1, -1), 0.4, GREY_BORDER), ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5), ("LEFTPADDING", (0, 0), (-1, -1), 6), ("RIGHTPADDING", (0, 0), (-1, -1), 6)]))
     story.append(pt)
+
 def _competitor_table(story, S, live):
     if not live["competitors"] and not live["companies"]:
         story.append(Paragraph("No competitors were tracked for this exact filter at generation time. That does not mean zero competition. It means no live Company or Competitor rows matched. Check the wider county and sector in the dashboard before concluding there is no competition.", S["body"]))
@@ -541,6 +526,7 @@ def _competitor_table(story, S, live):
     ct = Table(cr, colWidths=[58 * mm, 58 * mm, 28 * mm, 26 * mm], repeatRows=1)
     ct.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), NAVY), ("ROWBACKGROUNDS", (0, 1), (-1, -1), [WHITE, GREY_BG]), ("GRID", (0, 0), (-1, -1), 0.4, GREY_BORDER), ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5), ("LEFTPADDING", (0, 0), (-1, -1), 6), ("RIGHTPADDING", (0, 0), (-1, -1), 6)]))
     story.append(ct)
+
 def _charts_block(story, S, live):
     story.append(Paragraph("3.1  Pricing Evidence", S["h2"]))
     story.append(Paragraph("Live prices from KPIN and MarketMetric are shown as recorded. Prices have not been smoothed.", S["body"]))
@@ -549,8 +535,7 @@ def _charts_block(story, S, live):
         story.append(Paragraph("Figure 3.1 - Average Price by Product (KES).", S["cap"]))
         story.append(Paragraph("Source: EvidLens live database at generation time (KPIN + MarketMetric). Note: Y-axis starts at zero. Values are as recorded. No demo values used.", S["note"]))
     except Exception:
-        traceback.print_exc()
-        story.append(Paragraph("Chart unavailable. See Table 3.1 for live prices.", S["small"]))
+        traceback.print_exc(); story.append(Paragraph("Chart unavailable. See Table 3.1 for live prices.", S["small"]))
     story.append(Paragraph("Table 3.1 - Live Price and Demand Records", S["h3"]))
     _price_table(story, S, live)
     story.append(Paragraph("Source: EvidLens live database at generation time. Note: Table shows up to 20 records. Full records are in Annex A.", S["note"]))
@@ -559,8 +544,7 @@ def _charts_block(story, S, live):
     story.append(Paragraph("Demand is the live demand score on a 0 to 100 scale. It is a snapshot of recorded demand signals, not a forecast.", S["body"]))
     try:
         dt = Table([[RLImage(_chart_demand_donut(live["demand"]), width=85 * mm, height=75 * mm)]], colWidths=[170 * mm])
-        dt.setStyle(TableStyle([("ALIGN", (0, 0), (-1, -1), "CENTER")]))
-        story.append(dt)
+        dt.setStyle(TableStyle([("ALIGN", (0, 0), (-1, -1), "CENTER")])); story.append(dt)
         story.append(Paragraph("Figure 3.2 - Demand Distribution.", S["cap"]))
         story.append(Paragraph("Source: MarketMetric live records. Note: High is 70 and above, Medium is 40 to 69, Low is below 40.", S["note"]))
     except Exception:
@@ -573,20 +557,19 @@ def _charts_block(story, S, live):
         story.append(Paragraph("Source: MarketMetric live records. Note: Averages are computed from live records only. Counties with no live records are not shown.", S["note"]))
     except Exception:
         traceback.print_exc()
+
 def _consumer_risk_block(story, S, live, plan_name, budget_str, q, sector, county):
     story.append(Paragraph("Consumer Pulse", S["h2"]))
     if not live["social"]:
         story.append(Paragraph("No live consumer mentions were found for this filter.", S["bullet"]))
     for s in live["social"][:10]:
         story.append(Paragraph(f"[{safe(getattr(s, 'platform', 'X'))}  {safe(getattr(s, 'sentiment', 'neutral'))}]  {safe(str(getattr(s, 'content', ''))[:140])}", S["bullet"]))
-        story.append(Paragraph("Risk Sentinel", S["h2"]))
+    story.append(Paragraph("Risk Sentinel", S["h2"]))
     if not live["news"]:
         story.append(Paragraph("No live risk alerts were found for this filter.", S["bullet"]))
     for n in live["news"][:8]:
-        try:
-            story.append(Paragraph(f"{safe(getattr(n, 'title', 'News'))}: {safe(str(getattr(n, 'summary', ''))[:140])}", S["bullet"]))
-        except Exception:
-            pass
+        try: story.append(Paragraph(f"{safe(getattr(n, 'title', 'News'))}: {safe(str(getattr(n, 'summary', ''))[:140])}", S["bullet"]))
+        except Exception: pass
     story.append(Paragraph("Policy Watch", S["h2"]))
     story.append(Paragraph("Check KRA eTIMS, county permit, and sector licences before launch. If you sell food, LPG, or fuel, additional safety, KEBS, and EPRA approvals apply. Do not skip them.", S["body"]))
     if plan_name != "Enterprise":
@@ -602,6 +585,7 @@ def _consumer_risk_block(story, S, live, plan_name, budget_str, q, sector, count
         story.append(Paragraph("No live export opportunities were found for this filter. Export is a Phase 2 play. Win locally first.", S["body"]))
     for e in live["exports"][:8]:
         story.append(Paragraph(f"{safe(getattr(e, 'product', 'Product'))} to {safe(getattr(e, 'country', 'Country'))}  |  Score {safe(getattr(e, 'opportunity_score', 0))}", S["bullet"]))
+
 def _annex_block(story, S, live, q, sector, location, county, sub_county, ward, town, report_no, now_str, plan_name="Trial"):
     story.append(Paragraph("16  References and Appendices", S["h1"]))
     story.append(Paragraph("Appendix A  Detailed Methodology", S["h2"]))
@@ -613,8 +597,7 @@ def _annex_block(story, S, live, q, sector, location, county, sub_county, ward, 
     for d in live["demand"][:30]:
         all_comb.append((_clean(getattr(d, "product", ""), "Product"), _clean(getattr(d, "county", ""), "Kenya"), _safe_float(getattr(d, "avg_price_kes", 0)), _safe_float(getattr(d, "demand_score", 0)), _clean(getattr(d, "sector", ""), "")))
     for p in live["prices"][:20]:
-        if len(all_comb) >= 50:
-            break
+        if len(all_comb) >= 50: break
         all_comb.append((_clean(getattr(p, "product_name", ""), "Product"), _clean(getattr(p, "county", ""), "Kenya"), _safe_float(getattr(p, "price", 0)), 0, _clean(getattr(p, "sector", ""), "")))
     if not all_comb:
         a_rows.append([Paragraph("No live records", S["cell"]), Paragraph("—", S["cell"]), Paragraph("—", S["cell_r"]), Paragraph("—", S["cell_r"]), Paragraph("—", S["cell"])])
@@ -623,8 +606,7 @@ def _annex_block(story, S, live, q, sector, location, county, sub_county, ward, 
             a_rows.append([Paragraph(prod, S["cell"]), Paragraph(cty, S["cell"]), Paragraph(_fmt_kes(pr), S["cell_r"]), Paragraph(f"{dm:.0f}" if dm else "—", S["cell_r"]), Paragraph(sec, S["cell"])])
     at = Table(a_rows, colWidths=[52 * mm, 28 * mm, 32 * mm, 28 * mm, 30 * mm], repeatRows=1)
     at.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), NAVY), ("ROWBACKGROUNDS", (0, 1), (-1, -1), [WHITE, GREY_BG]), ("GRID", (0, 0), (-1, -1), 0.4, GREY_BORDER), ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4), ("LEFTPADDING", (0, 0), (-1, -1), 5), ("RIGHTPADDING", (0, 0), (-1, -1), 5)]))
-    story.append(Paragraph("Table A.1 - Annex A - Full Live Records", S["h3"]))
-    story.append(at)
+    story.append(Paragraph("Table A.1 - Annex A - Full Live Records", S["h3"])); story.append(at)
     story.append(Paragraph("Source: EvidLens live database at generation time. Note: This table is the source for the charts. No rows have been added or removed except the 50-row limit.", S["note"]))
     story.append(Paragraph("Appendix B  Methodology Detail and Reproducibility", S["h2"]))
     story.append(Paragraph(f"Report No: {report_no}. Generated: {now_str}. Product: {safe(q)}. Sector: {safe(sector)}. Location: {safe(location)}. Filter: County {safe(county) or 'All'}, Sub-county {safe(sub_county) or 'All'}, Ward {safe(ward) or 'All'}, Town {safe(town) or 'All'}.", S["body"]))
@@ -647,17 +629,17 @@ def _annex_block(story, S, live, q, sector, location, county, sub_county, ward, 
     sign_data = [[Paragraph("<b>Prepared by</b><br/>EvidLens Decision Intelligence<br/>app.evidlens.co.ke", S["small"]), Paragraph(f"<b>Generated</b><br/>{now_str}<br/>Plan: {safe(plan_name)}<br/>Report No: {report_no}", S["small"]), Paragraph("<b>Method</b><br/>Live DB only<br/>No demo / seed data", S["small"])]]
     sign_table = Table(sign_data, colWidths=[56 * mm, 57 * mm, 57 * mm])
     sign_table.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), GREY_BG), ("BOX", (0, 0), (-1, -1), 0.6, GREY_BORDER), ("INNERGRID", (0, 0), (-1, -1), 0.4, GREY_BORDER), ("TOPPADDING", (0, 0), (-1, -1), 8), ("BOTTOMPADDING", (0, 0), (-1, -1), 8), ("LEFTPADDING", (0, 0), (-1, -1), 8), ("RIGHTPADDING", (0, 0), (-1, -1), 8)]))
-    story.append(sign_table)
-    story.append(Spacer(1, 4 * mm))
+    story.append(sign_table); story.append(Spacer(1, 4 * mm))
     story.append(Paragraph("Disclaimer: This report is for information only and is not investment, legal, or tax advice. Prices and demand change daily. Verify all figures on the ground before committing capital. 2026 EvidLens. All rights reserved.", S["note"]))
+
 def _common_context(q, sector, county, location):
     now = datetime.now(UTC)
     now_str = now.strftime("%d %b %Y %H:%M EAT")
     report_no = f"EVL-{now.strftime('%Y%m%d')}-{abs(hash(safe(q) + safe(county or ''))) % 9000 + 1000}"
     return now, now_str, report_no
+
 def _budget_parse(budget):
-    budget_val = 0.0
-    budget_str = "Not specified"
+    budget_val = 0.0; budget_str = "Not specified"
     if budget:
         try:
             budget_val = float(str(budget).replace(",", "").replace("KES", "").strip())
@@ -665,6 +647,7 @@ def _budget_parse(budget):
         except Exception:
             budget_str = str(budget)
     return budget_val, budget_str
+
 def _ai_text(q, sector, county):
     ai_text = ""
     try:
@@ -673,6 +656,7 @@ def _ai_text(q, sector, county):
     except Exception:
         ai_text = ""
     return ai_text
+
 def _benchmark(sector):
     benchmark = {}
     try:
@@ -681,6 +665,80 @@ def _benchmark(sector):
     except Exception:
         benchmark = {}
     return benchmark
+
+# --- FIX: intent classifier + intent chapters ---
+def _classify_intent(q: str, sector: str) -> str:
+    s = f"{q or ''} {sector or ''}".lower()
+    if any(k in s for k in ("export", "exporter", "exporting", "buyer", "hs code", "fob", "cif", "europe", "germany", "usa", "uk buyer", "international")):
+        return "EXPORTER"
+    if any(k in s for k in ("shop", "retail", "kiosk", "supermarket", "duka", "stall", "footfall", "walk-in", "local sales", "stock")):
+        return "RETAILER"
+    if any(k in s for k in ("farm", "farmer", "grow", "harvest", "plant", "acre", "dairy", "poultry", "maize farm", "coffee farm")):
+        return "PRODUCER"
+    if any(k in s for k in ("invest", "investor", "pitch", "funding", "loan", "bank", "buy business")):
+        return "INVESTOR"
+    if any(k in s for k in ("consumer", "customer", "brand", "satisfaction", "loyalty")):
+        return "CONSUMER"
+    return "GENERIC"
+
+def _action_table(story, S, rows):
+    data = [[Paragraph("So what", S["th"]), Paragraph("Next step", S["th"]), Paragraph("Owner", S["th"]), Paragraph("When", S["th"])]]
+    for a, b, c, d in rows:
+        data.append([Paragraph(a, S["cell"]), Paragraph(b, S["cell"]), Paragraph(c, S["cell"]), Paragraph(d, S["cell"])])
+    t = Table(data, colWidths=[42 * mm, 62 * mm, 28 * mm, 38 * mm], repeatRows=1)
+    t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), NAVY), ("ROWBACKGROUNDS", (0, 1), (-1, -1), [WHITE, GREY_BG]), ("GRID", (0, 0), (-1, -1), 0.4, GREY_BORDER), ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5), ("LEFTPADDING", (0, 0), (-1, -1), 6), ("RIGHTPADDING", (0, 0), (-1, -1), 6)]))
+    story.append(t); story.append(Spacer(1, 3 * mm))
+
+def _intent_chapters(story, S, live, m, has_data, q, sector, location, county, budget_str, intent):
+    story.append(Paragraph(f"Scope lock  —  This report is ONLY about: Product = {safe(q)} | County = {safe(county) or 'All'} | Location = {safe(location)}", S["h1"]))
+    if not has_data:
+        story.append(Paragraph(f"No verified price/demand data found for {safe(q)} in {safe(county) or location} in the live DB at generation time. This report will NOT substitute another product's numbers, national averages, or demo values. Sections below say No live data where that is true. Regenerate after the next KPIN collection (03:00 EAT) or broaden the county.", S["body"]))
+    else:
+        story.append(Paragraph(f"Evidence base for THIS product only: {len(live['prices'])} PriceData rows + {len(live['demand'])} MarketMetric rows that mention {safe(q)}, after removing seed/fake/demo rows. Median {_fmt_kes(m['median_price'])}, mean {_fmt_kes(m['avg_price'])}, range {_fmt_kes(m['min_price'])} to {_fmt_kes(m['max_price'])}. Average demand {m['avg_demand']:.0f} / 100.", S["body"]))
+    story.append(Paragraph("07  Detailed Research Findings", S["h1"]))
+    _charts_block(story, S, live)
+    story.append(Paragraph("Table note: Every row in Table 3.1 / Annex A is a row that mentions " + safe(q) + ". If a row does not mention it, it is not in this report.", S["note"]))
+    if intent == "EXPORTER":
+        story.append(Paragraph("Export Markets for " + safe(q), S["h1"]))
+        if not live["exports"]:
+            story.append(Paragraph(f"No live ExportOpportunity rows mention {safe(q)}. Do NOT use another product's export route as if it were {safe(q)}'s. Next step is to verify buyer + HS code manually (see action table).", S["body"]))
+        for e in live["exports"][:8]:
+            story.append(Paragraph(f"{safe(getattr(e, 'product', 'Product'))} to {safe(getattr(e, 'country', 'Country'))} | Score {safe(getattr(e, 'opportunity_score', 0))} | {safe(str(getattr(e, 'description', ''))[:200])}", S["bullet"]))
+        story.append(Paragraph("Buyer + HS Code + Margin Checklist (verify, do not assume)", S["h2"]))
+        story.append(Paragraph("1. HS code: confirm the exact HS code for your grade/form of " + safe(q) + " with KEPHIS / KRA - do not copy another product's code. 2. Buyer: get 3 written quotes (FOB + CIF). 3. Margin: FOB price minus farmgate + processing + transport + export levy + agent fee = true margin. If margin is negative at median local price, do not export yet. 4. Compliance: KEBS, KEPHIS phytosanitary, export licence where applicable.", S["body"]))
+        _action_table(story, S, [("No verified export route in DB", "Email 3 buyers for written FOB quote for " + safe(q), "Founder", "Week 1"), ("HS code not in this report", "Confirm HS code with KEPHIS/KRA, save certificate", "Founder", "Week 1"), ("Margin unknown", "Build 1-page margin sheet: FOB - all costs", "Founder", "Week 2")])
+    elif intent == "RETAILER":
+        story.append(Paragraph("Retail Playbook for " + safe(q) + " in " + safe(location), S["h1"]))
+        story.append(Paragraph(f"Price at median {_fmt_kes(m['median_price']) if has_data else 'unknown - no live data'}. Do not price at the highest observed price. Offer 2 pack sizes: small trial + regular. Track daily: units sold, margin per unit, repeat buyers.", S["body"]))
+        story.append(Paragraph("County Footfall + Competitor Check", S["h2"]))
+        story.append(Paragraph(f"{len(live['companies'])} companies mapped in this county filter. That is NOT a footfall count. Footfall must be counted on site: count passers-by at 07:00, 12:00, 18:00 for 3 days before signing a lease.", S["body"]))
+        _competitor_table(story, S, live)
+        _action_table(story, S, [("Median price known" if has_data else "No live price", "Test 3 price points in Week 1, keep best volume x margin", "Shop owner", "Week 1"), ("Stock risk", "Start with 7 days stock only, reorder on sell-through", "Shop owner", "Week 1"), ("Footfall unknown", "Count footfall 3 days before lease / restock", "Shop owner", "Week 1-2")])
+    elif intent == "PRODUCER":
+        story.append(Paragraph("Producer Economics for " + safe(q), S["h1"]))
+        story.append(Paragraph(f"At median {_fmt_kes(m['median_price']) if has_data else 'unknown'}, work backwards: median price minus transport + broker + packaging + wastage = farmgate you actually keep. If that is below your cost of production, do not expand acreage yet.", S["body"]))
+        story.append(Paragraph("Harvest + Buyer Timing", S["h2"]))
+        story.append(Paragraph("Sell when demand is high, not when everyone harvests. If demand in this report is below 40, hold / store / process instead of dumping at low price.", S["body"]))
+        _action_table(story, S, [("Farmgate margin unknown", "Cost every input for 1 unit of " + safe(q), "Farmer", "Week 1"), ("Buyer unknown", "Get 2 written buyer prices before harvest", "Farmer", "Week 2"), ("Demand low in report", "Store / process / stagger harvest, do not dump", "Farmer", "At harvest")])
+    elif intent == "INVESTOR":
+        story.append(Paragraph("Investment Case for " + safe(q), S["h1"]))
+        story.append(Paragraph(f"Ask: {budget_str}. Evidence: median {_fmt_kes(m['median_price']) if has_data else 'unknown'}, demand {m['avg_demand']:.0f} / 100, {len(live['competitors'])} competitors tracked. This is NOT a valuation. Do not invest on this report alone if has_data is False.", S["body"]))
+        _action_table(story, S, [("Evidence thin", "Require 6 months M-Pesa + bank statements before term sheet", "Investor", "Week 1-2"), ("Unit economics unproven", "Require 30-day pilot P&L at median price", "Founder", "Month 1"), ("Market size unknown", "Bottom-up sizing: customers x frequency x price, not top-down % of Kenya", "Founder", "Week 2")])
+    else:
+        story.append(Paragraph("What This Means for " + safe(q), S["h1"]))
+        story.append(Paragraph(f"Median {_fmt_kes(m['median_price']) if has_data else 'unknown'}, demand {m['avg_demand']:.0f} / 100. Price at median, validate with 20 interviews, pilot small.", S["body"]))
+        _action_table(story, S, [("Need validation", "Interview 20 buyers: what do you buy now, at what price, what do you dislike?", "Founder", "Week 1"), ("Need proof", "Sell small batch at median, track volume + margin + repeat", "Founder", "Week 2-3"), ("Need decision", "Scale only if repeat > 20% and daily net profit covers rent + transport + time", "Founder", "Week 4")])
+    story.append(Paragraph("Risks — Only risks that mention " + safe(q) + " or this county", S["h1"]))
+    if not live["news"]:
+        story.append(Paragraph(f"No live NewsArticle rows mention {safe(q)} in this filter. That is not zero risk - validate policy/supply on the ground.", S["bullet"]))
+    for n in live["news"][:5]:
+        story.append(Paragraph(f"{safe(getattr(n, 'title', 'News'))}: {safe(str(getattr(n, 'summary', ''))[:140])}", S["bullet"]))
+    story.append(Paragraph("Consumer Signals — Only mentions that mention " + safe(q), S["h1"]))
+    if not live["social"]:
+        story.append(Paragraph(f"No live SocialMention rows mention {safe(q)} in this filter.", S["bullet"]))
+    for s in live["social"][:10]:
+        story.append(Paragraph(f"[{safe(getattr(s, 'platform', 'X'))} {safe(getattr(s, 'sentiment', 'neutral'))}] {safe(str(getattr(s, 'content', ''))[:140])}", S["bullet"]))
+
 def _build_pdf(path, title, q, sector, country, county, sub_county, ward, town, budget, plan_name, location, live, mode):
     S = _styles()
     now, now_str, report_no = _common_context(q, sector, county, location)
@@ -940,49 +998,32 @@ def _build_pdf(path, title, q, sector, country, county, sub_county, ward, town, 
         story.append(Paragraph("Sources: kra.go.ke, KRA eTIMS guidance. Verify rates at generation time.", S["note"]))
         _annex_block(story, S, live, q, sector, location, county, sub_county, ward, town, report_no, now_str, plan_name)
     else:
+        # MARKET_FEASIBILITY - FIXED: intent chapters, no generic 16-chapter refill
+        intent = _classify_intent(q, sector)
         story.append(Paragraph("01  Executive Summary", S["h1"]))
-        story.append(Paragraph(f"This report assesses the feasibility of <b>{safe(q)}</b> in <b>{safe(location)}</b> for the <b>{safe(sector)}</b> sector. It is based on <b>{len(live['prices']) + len(live['demand'])} live price and metric records</b>, <b>{len(live['companies'])} companies</b>, <b>{len(live['competitors'])} competitors</b>, <b>{len(live['news'])} risk and policy signals</b>, and <b>{len(live['social'])} consumer mentions</b> available at generation time.", S["body"]))
+        story.append(Paragraph(f"This report is about <b>{safe(q)}</b> in <b>{safe(location)}</b> — intent: <b>{intent}</b>. Structure changes by intent: exporter gets export/buyer/HS/margin, retailer gets footfall/price/stock, producer gets farmgate economics. It is NOT the same 16 chapters refilled.", S["body"]))
+        story.append(Paragraph(f"This report assesses the feasibility of <b>{safe(q)}</b> in <b>{safe(location)}</b> for the <b>{safe(sector)}</b> sector. It is based on <b>{len(live['prices']) + len(live['demand'])} live price and metric records for THIS product only</b>, <b>{len(live['companies'])} companies</b>, <b>{len(live['competitors'])} competitors</b>, <b>{len(live['news'])} risk and policy signals</b>, and <b>{len(live['social'])} consumer mentions</b> available at generation time.", S["body"]))
         if not has_data:
-            story.append(Paragraph("The evidence base is insufficient for a decision. No live market data was available for this exact filter. The charts in Chapter 3 show an honest empty state. Regenerate after the next KPIN collection or broaden the county or sector filter.", S["body"]))
+            story.append(Paragraph("The evidence base is insufficient for a decision. No live market data was available for this exact product + filter. The charts show an honest empty state. Regenerate after the next KPIN collection or broaden the county filter. Do NOT use another product's numbers.", S["body"]))
         _kpi_table(story, S, live, m, has_data)
         story.append(Paragraph("Key Findings", S["h2"]))
         if has_data:
-            story.append(Paragraph(f"Finding 1  —  Median live price is <b>{_fmt_kes(m['median_price'])}</b>. Mean is {_fmt_kes(m['avg_price'])}, range {_fmt_kes(m['min_price'])} to {_fmt_kes(m['max_price'])}. Median is used for pricing because one outlier can distort the mean.", S["bullet"]))
-            story.append(Paragraph(f"Finding 2  —  Average live demand is <b>{m['avg_demand']:.0f} out of 100</b>. Demand above 70 with few competitors is attractive. Demand below 40 is a hold signal.", S["bullet"]))
-            story.append(Paragraph(f"Finding 3  —  <b>{len(live['competitors'])} competitors</b> and <b>{len(live['companies'])} companies</b> were tracked for this filter.", S["bullet"]))
+            story.append(Paragraph(f"Finding 1  —  Median live price for {safe(q)} is <b>{_fmt_kes(m['median_price'])}</b>. Mean is {_fmt_kes(m['avg_price'])}, range {_fmt_kes(m['min_price'])} to {_fmt_kes(m['max_price'])}. Median is used for pricing because one outlier can distort the mean.", S["bullet"]))
+            story.append(Paragraph(f"Finding 2  —  Average live demand for {safe(q)} is <b>{m['avg_demand']:.0f} out of 100</b>. Demand above 70 with few competitors is attractive. Demand below 40 is a hold signal.", S["bullet"]))
+            story.append(Paragraph(f"Finding 3  —  <b>{len(live['competitors'])} competitors</b> and <b>{len(live['companies'])} companies</b> were tracked for this county filter.", S["bullet"]))
             story.append(Paragraph(f"Finding 4  —  Budget provided is <b>{budget_str}</b>. If budget is below three months of operating cost at median price, start smaller or seek funding.", S["bullet"]))
         else:
-            story.append(Paragraph("Finding 1  —  No live findings yet. See the empty-state note above. Do not base a decision on this report alone.", S["bullet"]))
+            story.append(Paragraph("Finding 1  —  No live findings yet for this product. See the empty-state note above. Do not base a decision on this report alone.", S["bullet"]))
         _core_chapters(story, S, live, m, has_data, q, sector, location, county, sub_county, ward, town, budget_str, benchmark, ai_text)
-        story.append(Paragraph("07  Detailed Research Findings", S["h1"]))
-        story.append(Paragraph("Findings are based on live records only. No demo fallback. Counts at generation time are in Appendix A.", S["body"]))
-        story.append(Paragraph("09  Charts, Graphs and Visualisations", S["h1"]))
-        _charts_block(story, S, live)
-        story.append(Paragraph("10  Market and Competitor Comparisons", S["h1"]))
-        story.append(Paragraph(f"Focus location: <b>{safe(location)}</b>. County: {safe(county) or 'All'}. Sub-county: {safe(sub_county) or 'All'}. Ward: {safe(ward) or 'All'}. Town: {safe(town) or 'All'}. Coverage: {len(live['companies'])} companies mapped.", S["body"]))
-        _competitor_table(story, S, live)
-        story.append(Paragraph("Site checklist: (1) Foot traffic at 07:00, 12:00, and 18:00 for three days. (2) Nearest competitor distance. (3) Transport cost from supplier to site. (4) Rent and goodwill against three months of revenue at median price. (5) County single business permit plus health or fire approval where applicable.", S["body"]))
-        story.append(Paragraph("11  Consumer / Stakeholder Insights", S["h1"]))
-        _consumer_risk_block(story, S, live, plan_name, budget_str, q, sector, county)
-        story.append(Paragraph("12  Key Findings and Strategic Implications", S["h1"]))
-        story.append(Paragraph("Key findings are in the Verdict box and KPI table. Implication: Price at median, compete on availability and trust, validate before scaling.", S["body"]))
-        _ocr_conclusion_block(story, S, live, m, has_data, verdict, vtext)
-        story.append(Paragraph("14  Strategic Recommendations", S["h1"]))
-        story.append(Paragraph(f"Priority 1 (0-6 months)  —  {verdict}. {vtext} Price at median, test, validate.", S["bullet"]))
-        story.append(Paragraph("Priority 2 (6-18 months)  —  Scale if repeat >20%. Add one product/location. Formalise eTIMS + M-Pesa till.", S["bullet"]))
-        story.append(Paragraph("Priority 3 (Long-term)  —  Build supplier relationships, explore SACCO/bank funding with 6 months statements.", S["bullet"]))
-        story.append(Paragraph(f"Recommendation 1  —  <b>{verdict}</b>. {vtext}", S["bullet"]))
-        story.append(Paragraph("Recommendation 2  —  Price at median and test. Keep at least 30 percent for rent, transport, licences, and one month of buffer.", S["bullet"]))
-        story.append(Paragraph("Recommendation 3  —  Interview 20 potential customers before scaling.", S["bullet"]))
+        _intent_chapters(story, S, live, m, has_data, q, sector, location, county, budget_str, intent)
+        story.append(Paragraph("Conclusion", S["h1"]))
+        story.append(Paragraph(f"{verdict}. {vtext}", S["body"]))
         if ai_text:
             story.append(Paragraph(f"AI insight: {safe(ai_text[:600])}", S["body"]))
-        story.append(Paragraph("Week 1  —  Validate. Interview 20 potential customers.", S["bullet"]))
-        story.append(Paragraph("Week 2  —  Test. Sell a small batch at median price. Track volume, margin, repeat.", S["bullet"]))
-        story.append(Paragraph("Week 3  —  Fix. Adjust one variable only: price, location, or packaging.", S["bullet"]))
-        story.append(Paragraph("Week 4  —  Decide. If daily net profit covers rent, transport, and time, scale. If not, pivot.", S["bullet"]))
         _annex_block(story, S, live, q, sector, location, county, sub_county, ward, town, report_no, now_str, plan_name)
     doc = SimpleDocTemplate(path, pagesize=A4, topMargin=18 * mm, bottomMargin=18 * mm, leftMargin=18 * mm, rightMargin=18 * mm, title=title, author="EvidLens")
     doc.build(story, onFirstPage=_hf, onLaterPages=_hf)
+
 def _resolve_mode(report_type):
     u = str(report_type or "MARKET_FEASIBILITY").upper()
     if "EXEC" in u or "BRIEF" in u:
@@ -1002,6 +1043,7 @@ def _resolve_mode(report_type):
     if "BUSINESS" in u or "BANK" in u or "LOAN" in u:
         return "BUSINESS_PLAN"
     return "MARKET_FEASIBILITY"
+
 def generate_report_pdf_file(report_type=None, q=None, sector=None, country="Kenya", county=None, sub_county=None, ward=None, town=None, budget=None, plan_name="Trial", **kwargs):
     if q is None and kwargs.get("query") is not None:
         q = kwargs.get("query")
@@ -1021,12 +1063,14 @@ def generate_report_pdf_file(report_type=None, q=None, sector=None, country="Ken
     path = _build_path(mode, q, county, town, ward, sub_county, country)
     _build_pdf(path, title, q, sector, country, county, sub_county, ward, town, budget, plan_name, location, live, mode)
     return save_to_storage(path)
+
 def generate_market_report_pdf_file(q=None, sector=None, country="Kenya", county=None, sub_county=None, ward=None, town=None, budget=None, plan_name="Trial", **kwargs):
     report_type = kwargs.get("report_type") or kwargs.get("rtype") or "MARKET_FEASIBILITY"
     if isinstance(q, str) and q.upper() in TITLE_MAP:
         report_type = q
         q = kwargs.get("query") or kwargs.get("product") or "general market analysis"
     return generate_report_pdf_file(report_type, q, sector, country, county, sub_county, ward, town, budget, plan_name, **kwargs)
+
 def generate_market_report_excel(db=None, sector=None, country="Kenya", county=None, sub_county=None, ward=None, town=None, q=None, **kwargs):
     try:
         import csv
@@ -1072,6 +1116,7 @@ def _intel_date(f):
         return d.strftime("%d %b %Y")
     except Exception:
         return str(d)[:10]
+
 def build_report_from_feedback(feedback, q="Coffee", country="KE", language="all", report_type="market", period=""):
     clean = []
     for f in (feedback or []):
@@ -1164,6 +1209,7 @@ def build_report_from_feedback(feedback, q="Coffee", country="KE", language="all
         "limitations": "Online sources are not representative of wider population. Google News RSS returns top headlines, not all news. Lexicon sentiment can miss sarcasm/context. User reports are self-reported.",
         "evidence": [{"date": _intel_date(f), "source": _intel_author(f), "platform": _intel_plat(f), "title": _intel_text(f)[:180], "url": f.get("url") or f.get("link") or "", "verification": "Verified Source: Google News RSS" if "Google" in _intel_plat(f) else "User Submitted"} for f in clean[:30]],
     }
+
 def get_demo_report(report_type="market"):
     d = dict(coffeeWeeklyDemo) if coffeeWeeklyDemo else {}
     d["reportType"] = report_type
