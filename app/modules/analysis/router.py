@@ -171,7 +171,6 @@ def bar_chart(data, labels, title):
 
 # ============================================================
 # ANALYSIS -> REPORT BUILDER BRIDGE
-# Analysis owns DATA. Report Builder owns DESIGN.
 # ============================================================
 def _build_via_report_builder(analysis_data: dict, req: DetailedAnalysisRequest):
     try:
@@ -359,12 +358,29 @@ def download_pdf(req: DetailedAnalysisRequest, session: Session = Depends(get_se
     raise HTTPException(status_code=503, detail="Report Builder module not found - check _build_via_report_builder import paths")
 
 # ============================================================
-# TRENDING - CORPORATE ONLY, ALLOWLIST ONLY, NO BLOCK LIST
+# TRENDING - 3 SCOPES, ALLOWLIST ONLY, NO BLOCK LIST
+# scope=my_markets | kenya_wide | my_competitors
 # ============================================================
 @router.get("/trending")
-def get_trending(session: Session = Depends(get_session)):
+def get_trending(
+    scope: str = Query("kenya_wide"),
+    county: str = Query("Kenya"),
+    sector: str = Query(None),
+    session: Session = Depends(get_session),
+):
     try:
         _rollback(session)
+        scope_norm = (scope or "kenya_wide").lower().strip().replace("-", "_").replace(" ", "_")
+        # Accept frontend variants: my-markets, my_markets, markets, competitors, etc.
+        if scope_norm in ("my_markets", "markets", "my_market", "local"):
+            scope_norm = "my_markets"
+        elif scope_norm in ("my_competitors", "competitors", "competitor", "my_competitor"):
+            scope_norm = "my_competitors"
+        else:
+            scope_norm = "kenya_wide"
+        county_norm = (county or "Kenya").strip()
+        county_lower = county_norm.lower()
+
         two_weeks_ago = datetime.utcnow() - timedelta(days=14)
         articles = session.exec(select(NewsArticle).where(NewsArticle.published_at >= two_weeks_ago).order_by(desc(NewsArticle.published_at)).limit(200)).all()
 
@@ -435,15 +451,42 @@ def get_trending(session: Session = Depends(get_session)):
             signal_type = classify(full)
             if not signal_type:
                 continue
+            # Optional sector filter if frontend passes it
+            if sector:
+                art_sector = (getattr(n, "sector", "") or "").lower()
+                if art_sector and sector.lower() not in art_sector and art_sector not in sector.lower():
+                    continue
             seen.add(title.lower())
-            trending_list.append({"title": title, "signal_type": signal_type, "category": signal_type, "sector": getattr(n, "sector", "") or "", "county": getattr(n, "county", "") or "Kenya", "impact": impact_for(signal_type, full), "summary": summary[:280] if summary else "", "source": getattr(n, "source", "") or getattr(n, "publisher", "") or "Market Index", "url": getattr(n, "url", "") or getattr(n, "source_url", "") or getattr(n, "link", "") or "", "published_at": str(getattr(n, "published_at", "") or ""), "fetched_at": str(getattr(n, "published_at", "") or ""), "updated_at": str(getattr(n, "published_at", "") or ""), "source_count": 1, "confidence": "High" if getattr(n, "source", "") else "Medium"})
-            if len(trending_list) >= 20:
+            trending_list.append({"title": title, "signal_type": signal_type, "category": signal_type, "sector": getattr(n, "sector", "") or "", "county": getattr(n, "county", "") or "Kenya", "impact": impact_for(signal_type, full), "summary": summary[:280] if summary else "", "source": getattr(n, "source", "") or getattr(n, "publisher", "") or "Market Index", "url": getattr(n, "url", "") or getattr(n, "source_url", "") or getattr(n, "link", "") or "", "published_at": str(getattr(n, "published_at", "") or ""), "fetched_at": str(getattr(n, "published_at", "") or ""), "updated_at": str(getattr(n, "published_at", "") or ""), "source_count": 1, "confidence": "High" if getattr(n, "source", "") else "Medium", "_search_text": full.lower()})
+            if len(trending_list) >= 100:
                 break
-        return {"trending": trending_list}
+
+        # --- SCOPE FILTER - this is what makes the 3 buttons different ---
+        if scope_norm == "my_competitors":
+            trending_list = [x for x in trending_list if x["signal_type"] == "COMPETITOR"]
+        elif scope_norm == "my_markets":
+            if county_lower not in ("kenya", "all", ""):
+                filtered = []
+                for x in trending_list:
+                    art_county = (x.get("county") or "").lower()
+                    txt = x.get("_search_text") or ""
+                    # Keep if: article county == user county, OR article is national (Kenya) AND mentions county, OR explicitly mentions county
+                    if art_county == county_lower or county_lower in txt:
+                        filtered.append(x)
+                    elif art_county in ("kenya", "") and county_lower in txt:
+                        filtered.append(x)
+                trending_list = filtered
+            # else: county=Kenya -> my_markets == kenya_wide, no extra filter
+
+        # Remove internal helper before return
+        for x in trending_list:
+            x.pop("_search_text", None)
+
+        return {"trending": trending_list[:20], "scope": scope_norm, "county": county_norm}
     except Exception as e:
         print(f"trending failed {e}")
         _rollback(session)
-        return {"trending": []}
+        return {"trending": [], "scope": scope_norm if 'scope_norm' in locals() else "kenya_wide", "county": county if 'county' in locals() else "Kenya"}
 @router.get("/search")
 def search_insights(q: str = Query("", min_length=0), county: str = Query(None), sector: str = Query(None), min_demand: float = Query(0), session: Session = Depends(get_session)):
     try:
