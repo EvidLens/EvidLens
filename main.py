@@ -70,6 +70,7 @@ from app.modules.risk_sentinel.router import router as risk_router
 from app.modules.risk_sentinel.models import Risk, RiskAudit  # noqa: F401
 from app.modules.competitive_engine.settings_router import router as competitive_settings_router
 from app.core.plans import get_plan as get_plan_for_user
+from app.core.seed_master import seed_all
 
 HARDCODED_ADMINS = {"kijjoo98@gmail.com"}
 
