@@ -23,9 +23,6 @@ except ImportError:
     from .service import generate_market_report_pdf_file as generate_report_pdf_file
     from .service import generate_market_report_excel
 
-# --- EvidLens Report Design System - NEW ---
-# Maps your 9 existing report types -> 6 intelligence products
-# Same engine, different lens. Does NOT change /generate behaviour.
 try:
     from .products import REPORT_TYPES, reportProducts
     from .service import build_report_from_feedback, get_demo_report
@@ -64,47 +61,46 @@ def _workspace_clause_for_report(wid: str):
     except Exception:
         return col == str(wid)
 
+# --- FIXED: plan = owner's ACTIVE + NOT-EXPIRED subscription only ---
 def _effective_plan(db: Session, user_id: int, request=None, user=None) -> str:
     wid = _wid_for(request, user)
     if wid and str(wid) != "public":
-        # Workspace members use the WORKSPACE (owner) plan, not personal FREE.
-        # Try Workspace table if it carries a plan, else fall back to owner sub.
         try:
             from app.core.models import Workspace
-            ws = db.exec(select(Workspace).where(Workspace.id == int(wid))).first() if str(wid).isdigit() else db.exec(select(Workspace).where(Workspace.id == wid)).first()
+            ws = None
+            if str(wid).isdigit():
+                ws = db.exec(select(Workspace).where(Workspace.id == int(wid))).first()
+            else:
+                ws = db.exec(select(Workspace).where(Workspace.id == wid)).first()
             if ws is not None:
-                for attr in ("plan_code", "plan", "subscription_plan"):
-                    v = getattr(ws, attr, None)
-                    if v:
-                        return str(v)
                 owner_id = getattr(ws, "owner_id", None) or getattr(ws, "user_id", None) or getattr(ws, "created_by", None)
                 if owner_id:
                     return _personal_plan(db, int(owner_id))
+                # Workspace exists but has no owner -> no paid plan to inherit
+                return "FREE"
         except Exception:
             pass
-        # No Workspace plan stored: workspace exists, so it is at least Pro.
-        # Dashboard already filtered modules by effective plan; Pro unlocks Report Builder.
-        return "Pro"
+        # No workspace row found -> fall through to personal plan, NOT "Pro"
     return _personal_plan(db, user_id)
 
 def _personal_plan(db: Session, user_id: int) -> str:
+    # SAFE version: no normalize_plan import. No "Trial" fallback.
     try:
-        sub = db.exec(select(UserSubscription).where(UserSubscription.user_id == user_id, UserSubscription.status == "active")).first()
+        sub = db.exec(select(UserSubscription).where(
+            UserSubscription.user_id == user_id,
+            UserSubscription.status == "active",
+            (UserSubscription.expires_at.is_(None)) | (UserSubscription.expires_at > datetime.now(UTC))
+        )).first()
         if sub is not None:
-            plan_code = getattr(sub, "plan_code", None)
-            if plan_code:
-                return str(plan_code)
-            plan_field = getattr(sub, "plan", None)
-            if plan_field:
-                return str(plan_field)
-            return "Trial"
+            raw = getattr(sub, "plan_code", None) or getattr(sub, "plan", None) or getattr(sub, "plan_name", None) or "FREE"
+            return str(raw).upper().strip()
     except Exception as e:
         logger.warning(f"plan failed {e}")
         try:
             db.rollback()
         except Exception:
             pass
-    return "Trial"
+    return "FREE"
 
 SERIES_MAP = {
     "EXEC_BRIEF": "ExecBrief",
@@ -118,7 +114,6 @@ SERIES_MAP = {
     "KRA_TAX": "KRATax",
 }
 
-# Your existing type -> Intelligence product (for /reports/view)
 INTEL_MAP = {
     "EXEC_BRIEF": "executive",
     "MARKET_FEASIBILITY": "market",
@@ -130,7 +125,6 @@ INTEL_MAP = {
     "BUSINESS_PLAN": "market",
     "KRA_TAX": "policy",
 }
-# Reverse: intelligence product -> your closest existing type (for switcher links)
 INTEL_TO_LEGACY = {
     "executive": "EXEC_BRIEF",
     "market": "MARKET_FEASIBILITY",
@@ -289,12 +283,16 @@ def check_plan_access(plan_name: str, user_id: int, db: Session) -> bool:
     if _is_admin(user_id, db):
         return True
     try:
-        allowed = billing.PLAN_MODULES.get(plan_name, billing.PLAN_MODULES["Trial"])
-        if "Report Builder" in allowed:
-            return True
-        return False
+        # FIX: normalize to UPPER, fallback to FREE (not Trial). Unknown plan = deny.
+        key = str(plan_name or "FREE").upper().strip()
+        modules = getattr(billing, "PLAN_MODULES", {}) or {}
+        if not modules:
+            return False
+        # billing keys may be "Pro", "FREE", "pro" - try exact, upper, title
+        allowed = modules.get(key) or modules.get(key.title()) or modules.get(key.lower()) or modules.get("FREE") or []
+        return "Report Builder" in allowed
     except Exception:
-        return True
+        return False
 
 def resolve_user_id(request: Request, current_user=None) -> int:
     if current_user is not None and getattr(current_user, "id", None):
@@ -310,7 +308,6 @@ def _get_report_or_404(db: Session, report_id: int, user_id: int, request=None, 
     else:
         r = db.exec(select(Report).where(Report.id == report_id, Report.user_id == user_id)).first()
         if not r:
-            # Workspace member: report belongs to workspace, not to member personally.
             wid = _wid_for(request, user)
             if wid and str(wid) != "public":
                 clause = _workspace_clause_for_report(wid)
@@ -332,7 +329,6 @@ async def funding_page(request: Request, db: Session = Depends(get_db), current_
     counties = sorted(set([f["county"] for f in funders if f.get("county")]))
     return templates.TemplateResponse("reports_funding.html", {"request": request, "current_user": current_user, "user": current_user, "companies": funders, "funders": funders, "counties": counties, "has_data": True})
 
-# --- NEW: EvidLens Intelligence Report View (Design System) ---
 @router.get("/view", response_class=HTMLResponse)
 async def intelligence_report_view(
     request: Request,
@@ -363,7 +359,6 @@ async def intelligence_report_view(
         feedback = []
         try:
             from app.modules.consumer_voice.router import get_combined_feedback
-            # Try signatures in order - your voice router may differ
             try:
                 feedback = get_combined_feedback(db, None, None, q, country=country, language=language)
             except TypeError:
@@ -394,7 +389,7 @@ async def intelligence_report_view(
             "q": q,
             "country": country,
             "language": language,
-            "demo": demo,  # <-- FIX: was missing, switcher dropped demo mode
+            "demo": demo,
         },
     )
 
@@ -416,7 +411,7 @@ def generate_report(request: Request, req: GenerateReportRequest, db: Session = 
     location_str = req.town or req.ward or req.sub_county or req.county or req.country
     wid = _wid_for(request, current_user)
     tenant_id = str(wid) if wid and str(wid) != "public" else f"user-{user_id}"
-    report = Report(user_id=user_id, title=f"{rtype_str} - {q} @ {location_str}", report_type=rtype_str, format=fmt_str, query=q, sector=sec, country=req.country, county=req.county, sub_county=req.sub_county, ward=req.ward, town=req.town, status="GENERATING", is_branded=(plan_name != "Trial"))
+    report = Report(user_id=user_id, title=f"{rtype_str} - {q} @ {location_str}", report_type=rtype_str, format=fmt_str, query=q, sector=sec, country=req.country, county=req.county, sub_county=req.sub_county, ward=req.ward, town=req.town, status="GENERATING", is_branded=(plan_name != "FREE"))
     try:
         if hasattr(report, "tenant_id"):
             report.tenant_id = tenant_id
@@ -543,7 +538,6 @@ def list_reports(request: Request, db: Session = Depends(get_db), current_user=D
         rows = list(db.exec(select(Report).order_by(desc(Report.created_at)).limit(50)))
     else:
         rows = list(db.exec(select(Report).where(Report.user_id == user_id).order_by(desc(Report.created_at)).limit(50)))
-        # Workspace: also show workspace reports (owner + other members).
         wid = _wid_for(request, current_user)
         if wid and str(wid) != "public":
             clause = _workspace_clause_for_report(wid)
