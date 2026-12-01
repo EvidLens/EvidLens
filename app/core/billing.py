@@ -50,6 +50,26 @@ PLAN_MODULES = {
     "ENTERPRISE": ALL_MODULES,
 }
 
+# Display Name -> engine key used by dashboard.html data-module-key
+MODULE_KEY_MAP = {
+    "Competitive Engine": "competitive",
+    "Demand Radar": "demand",
+    "Price Oracle": "pricing",
+    "County Mapper": "location",
+    "Consumer Pulse": "consumer",
+    "Risk Sentinel": "risk",
+    "Policy Watch": "policy",
+    "Funding Radar": "funding",
+    "Export Navigator": "export",
+    "Local Sales": "local_sales",
+    "Knowledge Base": "knowledge",
+    "Report Builder": "reports",
+    "AI Insights": "ai",
+}
+
+def to_engine_keys(names):
+    return [MODULE_KEY_MAP[n] for n in names if n in MODULE_KEY_MAP]
+
 PLAN_LIMITS = {
     "FREE": {"workspaces": 1, "members": 2, "credits_per_month": 50, "engines": 3, "analyses": 5, "reports": 1, "seats": 2},
     "BASIC": {"workspaces": 2, "members": 5, "credits_per_month": 500, "engines": 6, "analyses": 10, "reports": 5, "seats": 5},
@@ -89,7 +109,7 @@ def plan_payload(name: str, billing: str = "monthly", user=None) -> dict:
     return {
         "name": norm, "plan": norm, "price_kes": price, "price": price, "billing": billing,
         "days": 365 if billing == "yearly" else PLAN_DAYS[norm],
-        "modules": PLAN_MODULES[norm], "module_names": PLAN_MODULES[norm], "engine_keys": PLAN_MODULES[norm],
+        "modules": to_engine_keys(PLAN_MODULES[norm]), "module_names": PLAN_MODULES[norm], "engine_keys": to_engine_keys(PLAN_MODULES[norm]),
         "limits": PLAN_LIMITS[norm], "workspaces": PLAN_LIMITS[norm]["workspaces"],
         "members": PLAN_LIMITS[norm]["members"],
         "credits_per_month": 999999 if is_pa else PLAN_LIMITS[norm]["credits_per_month"],
@@ -98,7 +118,6 @@ def plan_payload(name: str, billing: str = "monthly", user=None) -> dict:
     }
 
 def _resolve_wid(request, user):
-    # FIX: NEVER getattr(user, "current_workspace_id") - AuthUser has no such column.
     if request is not None:
         try:
             st = getattr(request, "state", None)
@@ -168,8 +187,6 @@ def _get_user_by_id(db, user_id):
         return None
 
 def _owner_plan(db, owner_id) -> Optional[str]:
-    # FIX: admin first, then ACTIVE + NOT EXPIRED subscription ONLY.
-    # NEVER auth_user.plan. NEVER ws.plan. No subscription -> None -> FREE.
     owner = _get_user_by_id(db, owner_id)
     if owner is None:
         return None
@@ -197,7 +214,6 @@ def _effective_workspace_plan(db, ws) -> str:
     owner_plan = _owner_plan(db, getattr(ws, "owner_id", None))
     if owner_plan:
         return owner_plan
-    # FIX: NEVER fall back to ws.plan. Stale BASIC/ENTERPRISE in workspaces table must not grant plan.
     return "FREE"
 
 def _effective_credits(db, ws, plan) -> int:
@@ -260,8 +276,8 @@ def my_subscription(request: Request, db: Session = Depends(get_session), user=D
     if _is_platform_admin(user):
         return {
             "plan": "ENTERPRISE", "plan_code": "ENTERPRISE",
-            "modules": PLAN_MODULES["ENTERPRISE"], "module_names": PLAN_MODULES["ENTERPRISE"],
-            "engine_keys": ALL_MODULE_NAMES, "limits": PLAN_LIMITS["ENTERPRISE"],
+            "modules": to_engine_keys(PLAN_MODULES["ENTERPRISE"]), "module_names": PLAN_MODULES["ENTERPRISE"],
+            "engine_keys": to_engine_keys(PLAN_MODULES["ENTERPRISE"]), "limits": PLAN_LIMITS["ENTERPRISE"],
             "workspace_id": None, "workspace_name": "Admin Workspace",
             "credits": 999999, "credits_remaining": 999999, "credits_per_month": 999999,
             "expired": False, "expires_at": None, "is_admin": True, "workspaces": None, "members": None,
@@ -271,7 +287,7 @@ def my_subscription(request: Request, db: Session = Depends(get_session), user=D
         plan = _effective_workspace_plan(db, ws)
         return {
             "ok": True, "plan": plan, "plan_code": plan, "current_plan": plan, "workspace_plan": plan,
-            "modules": PLAN_MODULES[plan], "module_names": PLAN_MODULES[plan], "engine_keys": PLAN_MODULES[plan],
+            "modules": to_engine_keys(PLAN_MODULES[plan]), "module_names": PLAN_MODULES[plan], "engine_keys": to_engine_keys(PLAN_MODULES[plan]),
             "limits": PLAN_LIMITS[plan], "workspace_id": ws.id, "workspace_name": ws.name,
             "credits": _effective_credits(db, ws, plan), "credits_remaining": _effective_credits(db, ws, plan),
             "credits_per_month": PLAN_LIMITS[plan]["credits_per_month"],
@@ -285,15 +301,15 @@ def my_subscription(request: Request, db: Session = Depends(get_session), user=D
         except Exception: pass
         rows = db.exec(text("SELECT plan_code, expires_at FROM usersubscription WHERE user_id = :uid AND status = 'active' LIMIT 1").bindparams(uid=user.id)).all()
         if not rows:
-            return {"plan": "FREE", "plan_code": "FREE", "modules": PLAN_MODULES["FREE"], "module_names": PLAN_MODULES["FREE"], "limits": PLAN_LIMITS["FREE"], "credits": 0, "expired": True}
+            return {"plan": "FREE", "plan_code": "FREE", "modules": to_engine_keys(PLAN_MODULES["FREE"]), "module_names": PLAN_MODULES["FREE"], "engine_keys": to_engine_keys(PLAN_MODULES["FREE"]), "limits": PLAN_LIMITS["FREE"], "credits": 0, "expired": True}
         plan = normalize_plan(rows[0][0])
         expires_at = rows[0][1] if len(rows[0]) > 1 else None
-        return {"plan": plan, "plan_code": plan, "modules": PLAN_MODULES[plan], "module_names": PLAN_MODULES[plan], "limits": PLAN_LIMITS[plan], "expires_at": expires_at, "expired": bool(expires_at and expires_at < datetime.now(UTC))}
+        return {"plan": plan, "plan_code": plan, "modules": to_engine_keys(PLAN_MODULES[plan]), "module_names": PLAN_MODULES[plan], "engine_keys": to_engine_keys(PLAN_MODULES[plan]), "limits": PLAN_LIMITS[plan], "expires_at": expires_at, "expired": bool(expires_at and expires_at < datetime.now(UTC))}
     if not subs:
-        return {"plan": "FREE", "plan_code": "FREE", "modules": PLAN_MODULES["FREE"], "module_names": PLAN_MODULES["FREE"], "limits": PLAN_LIMITS["FREE"], "credits": 0, "expired": True}
+        return {"plan": "FREE", "plan_code": "FREE", "modules": to_engine_keys(PLAN_MODULES["FREE"]), "module_names": PLAN_MODULES["FREE"], "engine_keys": to_engine_keys(PLAN_MODULES["FREE"]), "limits": PLAN_LIMITS["FREE"], "credits": 0, "expired": True}
     raw_plan = getattr(subs[0], "plan_name", None) or getattr(subs[0], "plan_code", None) or "FREE"
     plan = normalize_plan(raw_plan)
-    return {"plan": plan, "plan_code": plan, "modules": PLAN_MODULES[plan], "module_names": PLAN_MODULES[plan], "limits": PLAN_LIMITS[plan], "expires_at": subs[0].expires_at, "expired": bool(subs[0].expires_at and subs[0].expires_at < datetime.now(UTC))}
+    return {"plan": plan, "plan_code": plan, "modules": to_engine_keys(PLAN_MODULES[plan]), "module_names": PLAN_MODULES[plan], "engine_keys": to_engine_keys(PLAN_MODULES[plan]), "limits": PLAN_LIMITS[plan], "expires_at": subs[0].expires_at, "expired": bool(subs[0].expires_at and subs[0].expires_at < datetime.now(UTC))}
 
 @router.post("/subscribe")
 def subscribe(req: SubscribeRequest, request: Request, db: Session = Depends(get_session), user=Depends(get_current_user)):
