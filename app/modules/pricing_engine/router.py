@@ -16,6 +16,10 @@ templates = Jinja2Templates(directory="app/templates")
 
 # REMOVED: GET "" page route - it conflicted with market_engine GET /market/prices
 
+@router.get("/page", response_class=HTMLResponse)
+def price_oracle_page(request: Request):
+    return templates.TemplateResponse("price_oracle.html", {"request": request, "current_plan": "TRIAL"})
+
 @router.get("/api/search")
 def api_search(q: str = Query(""), sector: str = Query(""), county: str = Query(""), db: Session = Depends(get_session)):
     return search_market(db, q, sector, county)
