@@ -41,14 +41,6 @@ const API = {{ API | default({}) | tojson }};
 const HAS_REAL_DATA = {{ data.has_real_data | default(true) | tojson }};
 const REAL_COUNT = {{ data.real_count | default(0) | tojson }};
 function esc(v){ if(v===null||v===undefined) return ''; return String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
-const tableConfig = {
-  'prices': {name: 'Live KES Prices', endpoint: API.prices, headers: {product:"Product", price:"Price", county:"County", market:"Market", fetched_at:"Updated"}},
-  'demand': {name: 'Top Demand Scores', endpoint: API.demand, headers: {product:"Product", sector:"Sector", county:"County", demand_score:"Demand", volume:"Volume"}},
-  'companies': {name: '50+ Real Businesses', endpoint: API.companies, headers: {name:"Name", sector:"Sector", county:"County", rating:"Rating", reviews:"Reviews", address:"Address"}},
-  'county-stats': {name: 'County Market Size', endpoint: API.county_stats, headers: {county:"County", market_size:"Market Size KES", growth:"Growth %", volume:"Volume"}},
-  'sectors': {name: 'Top Sectors', endpoint: API.sectors, headers: {sector:"Sector", count:"Search Count"}},
-  'opportunities': {name: 'High Opportunity Zones', endpoint: API.opportunities, headers: {county:"County", product:"Product", destination_country:"Export To", market_size_kes:"Market Size", demand_score:"Opportunity Score"}}
-}
 const KENYA_COUNTIES_FALLBACK = ["Baringo","Bomet","Bungoma","Busia","Elgeyo-Marakwet","Embu","Garissa","Homa Bay","Isiolo","Kajiado","Kakamega","Kericho","Kiambu","Kilifi","Kirinyaga","Kisii","Kisumu","Kitui","Kwale","Laikipia","Lamu","Machakos","Makueni","Mandera","Marsabit","Meru","Migori","Mombasa","Murang'a","Nairobi","Nakuru","Nandi","Narok","Nyamira","Nyandarua","Nyeri","Samburu","Siaya","Taita-Taveta","Tana River","Tharaka-Nithi","Trans Nzoia","Turkana","Uasin Gishu","Vihiga","Wajir","West Pokot"];
 const KENYA_SECTORS_FALLBACK = ["Banks","Microfinance Institutions","Insurance & HMOs","Fintechs & Mobile Money","Capital Markets & Investment Banks","SACCOs","Retail - Supermarkets & Chains","Retail - Wholesale & Distributors","FMCG - Food & Beverage","FMCG - Personal Care & Household","Manufacturing - Food Processing","Manufacturing - Textiles & Apparel","Manufacturing - Construction Materials","Manufacturing - Automotive & Assembly","Manufacturing - Pharmaceuticals","Manufacturing - Chemicals & Plastics","Agribusiness - Crops & Farming","Agribusiness - Livestock & Dairy","Agribusiness - Horticulture & Flowers","Agribusiness - Fisheries & Aquaculture","Agribusiness - Agro-processing","Telcos & ISPs","Media & Broadcasting","Advertising & Marketing Agencies","PR & Communications","Real Estate - Developers","Real Estate - Agents & Brokers","Real Estate - Property Management","Construction & Infrastructure","Architecture & Engineering","Healthcare - Hospitals & Clinics","Healthcare - Pharmacies","Healthcare - Medical Devices & Pharma","Education - Universities & Colleges","Education - Primary & Secondary Schools","Education - EdTech & Training","Logistics & Transport","E-Commerce & Marketplaces","Hospitality - Hotels & Resorts","Hospitality - Restaurants & QSR","Tourism & Tour Operators","Aviation & Airlines","Maritime & Shipping","Energy - Electricity Generation","Energy - Oil & Gas","Energy - Renewable & Solar","Energy - Utilities & Water","Mining & Minerals","Government - National Ministries","Government - County Governments","Government - State Corporations","Government - Regulatory Authorities","Public Safety & Security","Defense","NGOs","INGOs & UN Agencies","Donors & Development Partners","Foundations & Philanthropy","Investors - PE & VC","Investors - Angel & Family Offices","Professional Services - Law","Professional Services - Consulting","Professional Services - Accounting & Audit","Professional Services - HR & Recruitment","ICT & Software Companies","Data Centers & Cloud Services","Digital Marketing & Creative","Automotive - Dealerships","Automotive - Parts & Aftermarket","Automotive - Ride-hailing & Boda","Gaming & Sports","Entertainment & Events","Beauty & Wellness","Waste Management & Recycling","Environmental & Climate Services"];
 const KENYA_SUBCOUNTIES_FALLBACK = {"Mombasa":["Changamwe","Jomvu","Kisauni","Nyali","Likoni","Mvita"],"Kwale":["Msambweni","Lunga Lunga","Matuga","Kinango"],"Kilifi":["Kilifi North","Kilifi South","Kaloleni","Rabai","Ganze","Malindi","Magarini"],"Tana River":["Garsen","Galole","Bura"],"Lamu":["Lamu East","Lamu West"],"Taita-Taveta":["Taveta","Wundanyi","Mwatate","Voi"],"Garissa":["Garissa Township","Balambala","Lagdera","Dadaab","Fafi","Ijara"],"Wajir":["Wajir North","Wajir East","Tarbaj","Wajir West","Eldas","Wajir South"],"Mandera":["Mandera West","Banisa","Mandera North","Mandera East","Lafey","Kutulo"],"Marsabit":["Moyale","North Horr","Saku","Laisamis"],"Isiolo":["Isiolo North","Isiolo South","Garba Tulla"],"Meru":["Imenti North","Imenti South","Central Imenti","Buuri","Tigania East","Tigania West","Igembe North","Igembe South","Igembe Central"],"Tharaka-Nithi":["Nithi (Chuka/Igambang'ombe)","Maara","Tharaka"],"Embu":["Manyatta","Runyenjes","Mbeere South (Gachoka)","Mbeere North (Siakago)"],"Kitui":["Kitui Central","Kitui West","Kitui Rural","Kitui South","Mutomo","Mwingi North","Mwingi Central","Mwingi West"],"Machakos":["Machakos Town","Mavoko","Kathiani","Matungulu","Kangundo","Mwala","Yatta","Masinga"],"Makueni":["Makueni","Mbooni","Kibwezi West","Kibwezi East","Kaiti","Kilome"],"Nyandarua":["Kinangop","Kipipiri","Ol Kalou","Ol Jorok","Ndaragwa"],"Nyeri":["Nyeri Town","Tetu","Kieni","Mathira","Othaya","Mukurweini"],"Kirinyaga":["Kirinyaga Central","Kirinyaga East (Gichugu)","Kirinyaga West (Ndia)","Mwea East","Mwea West"],"Murang'a":["Kiharu","Kangema","Mathioya","Kigumo","Maragwa","Kandara","Gatanga"],"Kiambu":["Thika Town","Ruiru","Githunguri","Kiambu","Kiambaa","Kabete","Kikuyu","Limuru","Lari","Gatundu South","Gatundu North","Juja"],"Turkana":["Turkana Central","Turkana North","Turkana West","Turkana South","Turkana East","Loima"],"West Pokot":["Kapenguria","Sigor","Kacheliba","Pokot South"],"Samburu":["Samburu Central","Samburu North","Samburu East"],"Trans Nzoia":["Saboti","Kiminini","Cherangany","Kwanza","Endebess"],"Uasin Gishu":["Eldoret East","Eldoret West","Kesses","Moiben","Soy","Turbo"],"Elgeyo-Marakwet":["Keiyo North","Keiyo South","Marakwet East","Marakwet West"],"Nandi":["Nandi Hills","Emgwen","Chesumei","Aldai","Mosop","Nandi Central"],"Baringo":["Baringo Central","Baringo North","Baringo South","Mogotio","Tiaty","Eldama Ravine"],"Laikipia":["Laikipia East","Laikipia West","Laikipia North","Nyahururu","Ol Moran"],"Nakuru":["Nakuru Town East","Nakuru Town West","Naivasha","Gilgil","Molo","Njoro","Kuresoi North","Kuresoi South","Rongai","Subukia"],"Narok":["Narok North","Narok South","Narok East","Narok West","Transmara West","Transmara East"],"Kajiado":["Kajiado Central","Kajiado North","Kajiado East","Kajiado West","Kajiado South"],"Kericho":["Ainamoi","Belgut","Bureti","Kipkelion East","Kipkelion West","Soin/Sigowet"],"Bomet":["Bomet Central","Bomet East","Chepalungu","Konoin","Sotik"],"Kakamega":["Lurambi","Mumias East","Mumias West","Matungu","Navakholo","Khwisero","Butere","Shinyalu","Ikolomani","Lugari","Likuyani"],"Vihiga":["Vihiga","Sabatia","Hamisi","Emuhaya","Luanda"],"Bungoma":["Kanduyi","Bumula","Kabuchai","Kimilili","Mt. Elgon","Sirisia","Tongaren","Webuye East","Webuye West"],"Busia":["Teso North","Teso South","Nambale","Matayos","Butula","Funyula","Budalangi"],"Siaya":["Alego Usonga","Gem","Ugenya","Ugunja","Bondo","Rarieda"],"Kisumu":["Kisumu Central","Kisumu East","Kisumu West","Seme","Nyando","Muhoroni","Nyakach"],"Homa Bay":["Homa Bay Town","Kasipul","Kabondo Kasipul","Karachuonyo","Rangwe","Ndhiwa","Mbita","Suba"],"Migori":["Migori East","Migori West","Rongo","Awendo","Uriri","Nyatike","Kuria East","Kuria West"],"Kisii":["Kitutu Chache North","Kitutu Chache South","South Mugirango","Bomachoge Borabu","Bomachoge Chache","Bobasi","Nyaribari Chache","Nyaribari Masaba","Bonchari"],"Nyamira":["West Mugirango","North Mugirango","Kitutu Masaba","Borabu"],"Nairobi":["Westlands","Dagoretti North","Dagoretti South","Lang'ata","Kibra","Roysambu","Kasarani","Ruaraka","Embakasi North","Embakasi South","Embakasi East","Embakasi West","Embakasi Central","Makadara","Kamukunji","Starehe","Mathare"]};
@@ -168,26 +160,6 @@ const KENYA_SUBCOUNTIES_FALLBACK = {"Mombasa":["Changamwe","Jomvu","Kisauni","Ny
         <div id="download-status" class="text-[11px] mt-2 text-gray-500" aria-live="polite"></div>
         <a href="/reports/list" class="text-[11px] underline mt-1 inline-block">View My Reports →</a>
       </div>
-    </div>
-    <div class="card mb-10">
-      <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-4 gap-3">
-        <div class="flex gap-3 w-full md:w-auto">
-          <label class="sr-only" for="tableSelector">Data table</label>
-          <select id="tableSelector" class="border rounded-lg px-4 py-2 text-sm font-semibold" style="color:#0A1F44">
-            <option value="prices">Live KES Prices</option>
-            <option value="demand">Top Demand Scores</option>
-            <option value="companies">50+ Real Businesses</option>
-            <option value="county-stats">County Market Size</option>
-            <option value="sectors">Top Sectors</option>
-            <option value="opportunities">High Opportunity Zones</option>
-          </select>
-          <label class="sr-only" for="globalSearch">Search table</label>
-          <input id="globalSearch" placeholder="Search products, counties..." class="border rounded-lg px-4 py-2 text-sm w-full md:w-64">
-        </div>
-        <button onclick="exportCurrentTable()" type="button" class="bg-[#14B8A6] text-white px-4 py-2 rounded-lg text-sm font-semibold">Export CSV</button>
-      </div>
-      <div class="overflow-x-auto"><table id="active-table"></table></div>
-      <div class="flex justify-between items-center mt-3" id="active-pagination"></div>
     </div>
   </div>
 </main>
@@ -314,12 +286,6 @@ async function loadPlan(){
       const key = el.getAttribute('data-module-key');
       if(window.allowed.length>0 && !window.allowed.includes(key)){
         el.classList.add('opacity-60');
-        if(!el.querySelector('.lock-tag')){
-          const tag=document.createElement('div');
-          tag.className='lock-tag absolute top-2 right-2 bg-red-600 text-white text-[9px] px-2 py-1 rounded font-bold';
-          tag.textContent='🔒 Upgrade';
-          el.appendChild(tag);
-        }
       }
     });
   }catch(e){ console.log('plan load fail', e); }
@@ -330,59 +296,6 @@ document.addEventListener('keydown', (e) => { if(e.key==='Escape'){ document.get
 async function logout(){
   try{ await fetch(API.logout || '/auth/logout', {method:'POST'}); }catch(e){}
   window.location = API.login || '/auth/login';
-}
-let activeTable = 'prices';
-let state = {page:1, sort_by: 'id', order:'desc', search:''}
-let tableSearchTimeout;
-document.getElementById('tableSelector').onchange = (e) => { activeTable = e.target.value; state.page = 1; loadActiveTable(); }
-document.getElementById('globalSearch').addEventListener('input', (e) => { clearTimeout(tableSearchTimeout); tableSearchTimeout=setTimeout(()=>{ state.search = e.target.value; state.page = 1; loadActiveTable(); },300); });
-function renderActiveTable(headers, rows){
-    const table = document.getElementById('active-table');
-    table.innerHTML = '';
-    const thead = document.createElement('thead');
-    const tr = document.createElement('tr');
-    Object.keys(headers).forEach(key => {
-      const th = document.createElement('th');
-      th.textContent = headers[key] + ' ' + (state.sort_by==key ? (state.order=='asc'?'▲':'▼') : '');
-      th.setAttribute('aria-sort', state.sort_by==key ? (state.order=='asc'?'ascending':'descending') : 'none');
-      th.addEventListener('click', () => sortActive(key));
-      tr.appendChild(th);
-    });
-    thead.appendChild(tr); table.appendChild(thead);
-    const tbody = document.createElement('tbody');
-    if(!rows.length){ const row=document.createElement('tr'); const td=document.createElement('td'); td.colSpan=Object.keys(headers).length; td.className='text-center text-gray-500'; td.textContent='No records found.'; row.appendChild(td); tbody.appendChild(row); }
-    rows.forEach(r => { const row = document.createElement('tr'); r.forEach(cell => { const td = document.createElement('td'); td.textContent = cell; row.appendChild(td); }); tbody.appendChild(row); });
-    table.appendChild(tbody);
-}
-function renderActivePagination(total, page){
-    const limit = 15; const pages = Math.max(1, Math.ceil(total / limit));
-    const wrap = document.getElementById('active-pagination'); wrap.innerHTML = '';
-    const p = document.createElement('p'); p.className = 'text-sm text-gray-500'; p.textContent = `Showing ${total===0?0:((page-1)*limit)+1} - ${Math.min(page*limit, total)} of ${total}`; wrap.appendChild(p);
-    const btns = document.createElement('div'); btns.className = 'flex gap-2';
-    const prev = document.createElement('button'); prev.className = 'px-3 py-1 border rounded text-sm ' + (page==1?'opacity-50':''); prev.textContent = 'Prev'; prev.disabled = page==1; prev.addEventListener('click', () => changeActivePage(page-1));
-    const next = document.createElement('button'); next.className = 'px-3 py-1 border rounded text-sm ' + (page==pages?'opacity-50':''); next.textContent = 'Next'; next.disabled = page==pages; next.addEventListener('click', () => changeActivePage(page+1));
-    btns.appendChild(prev); btns.appendChild(next); wrap.appendChild(btns);
-}
-function changeActivePage(page){ if(page < 1) return; state.page = page; loadActiveTable(); }
-function sortActive(key){ if(state.sort_by == key) state.order = state.order=='asc'?'desc':'asc'; else {state.sort_by = key; state.order='desc'} loadActiveTable(); }
-function exportCurrentTable(){ window.location = `${API.export || '/api/export'}/${encodeURIComponent(activeTable)}?search=${encodeURIComponent(state.search)}` }
-async function loadActiveTable(){
-  const t = tableConfig[activeTable];
-  if(!t || !t.endpoint){ renderActiveTable(t ? t.headers : {}, []); renderActivePagination(0, 1); return; }
-  try{
-    const res = await fetch(`${t.endpoint}?search=${encodeURIComponent(state.search)}&page=${state.page}&limit=15&sort_by=${encodeURIComponent(state.sort_by)}&order=${encodeURIComponent(state.order)}`);
-    if(!res.ok) throw new Error('HTTP '+res.status);
-    const data = await res.json();
-    let rows = [];
-    if(activeTable=='prices'){ const arr = data.prices || data.data || []; rows = arr.map(p => { const pv = p.price !== null && p.price !== undefined ? p.price : p.avg_price_kes; return [p.product || p.product_name || 'Product', (pv !== null && pv !== undefined && pv !== '' && !isNaN(Number(pv)) ? `KES ${Number(pv).toLocaleString()}` : '—'), p.county || 'Kenya', p.market || p.sector || '', (p.fetched_at || p.created_at || '').toString().split('T')[0]] }) }
-    if(activeTable=='demand'){ const arr = data.demand || data.data || []; rows = arr.map(d => { const dv = d.demand_score; const hasDv = dv !== null && dv !== undefined && dv !== '' && !isNaN(Number(dv)); return [d.product || d.product_name || 'Product', d.sector || '', d.county || 'Kenya', (hasDv ? Number(dv).toFixed(0) : '—'), Number(d.volume || d.avg_price_kes || 0).toLocaleString()] }) }
-    if(activeTable=='companies'){ const arr = data.companies || data.data || []; rows = arr.map(c => [c.name || '', c.sector || '', c.county || '', String(c.rating || 0), String(c.reviews || 0), c.address || c.county || '']) }
-    if(activeTable=='county-stats'){ const arr = data.stats || data.data || []; rows = arr.map(s => [s.county || '', `KES ${Number(s.market_size || s.market_size_kes || 0).toLocaleString()}`, `${Number(s.growth || 0).toFixed(2)}%`, Number(s.volume || 0).toLocaleString()]) }
-    if(activeTable=='sectors'){ const arr = data.sectors || data.data || []; rows = arr.map(s => [s.sector || s.name || '', String(s.count || s.total || 0)]) }
-    if(activeTable=='opportunities'){ const arr = data.opportunities || data.data || []; rows = arr.map(o => { const ov = o.demand_score !== null && o.demand_score !== undefined ? o.demand_score : o.opportunity_score; const hasOv = ov !== null && ov !== undefined && ov !== '' && !isNaN(Number(ov)); return [o.county || 'Kenya', o.product || o.product_name || '', o.destination_country || o.country || '', `KES ${Number(o.market_size_kes || o.avg_price_kes || 0).toLocaleString()}`, (hasOv ? Number(ov).toFixed(0) : '—')] }) }
-    renderActiveTable(t.headers, rows);
-    renderActivePagination(data.total || rows.length, state.page);
-  }catch(e){ console.error('Table load failed', e); renderActiveTable(t.headers, []); renderActivePagination(0, 1); }
 }
 async function loadDropdowns(){
   try {
@@ -467,7 +380,7 @@ async function sendChat(){
   try{ const res = await fetch(API.chat, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({message: msg, history: chatHistory, context: lastAnalysis})}); if(!res.ok) throw new Error('HTTP '+res.status); const data = await res.json(); typing.remove(); chatHistory.push({role: "assistant", content: data.reply}); addChatMsg(data.reply || 'No reply', 'bot'); }catch(e){ typing.textContent = 'Error: Could not reach AI'; } finally { chatSend.disabled = false; }
 }
 chatSend.onclick = sendChat; chatInput.onkeypress = (e) => { if(e.key === 'Enter') sendChat(); }
-loadTrending(); loadDropdowns(); loadActiveTable(); loadPlan();
+loadTrending(); loadDropdowns(); loadPlan();
 </script>
 </body>
 </html>
