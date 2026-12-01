@@ -168,6 +168,52 @@ def bar_chart(data, labels, title):
             ax.text(v, i, f" {v}", va="center", fontsize=8)
         plt.tight_layout()
     return create_chart(_plot)
+
+# ============================================================
+# ANALYSIS -> REPORT BUILDER BRIDGE
+# Analysis owns DATA. Report Builder owns DESIGN.
+# Analysis never builds PDF itself anymore.
+# ============================================================
+def _build_via_report_builder(analysis_data: dict, req: DetailedAnalysisRequest):
+    try:
+        # Try common Report Builder locations - first one that exists wins
+        build_fn = None
+        last_err = None
+        for mod_path, fn_name in [
+            ("app.modules.report_builder.service", "build_product_report"),
+            ("app.modules.reports.service", "build_product_report"),
+            ("app.modules.report_builder.router", "build_product_report"),
+            ("app.modules.report_builder.service", "build_report"),
+            ("app.modules.report_builder.service", "generate_report"),
+            ("app.modules.reports.service", "generate_report"),
+        ]:
+            try:
+                import importlib
+                mod = importlib.import_module(mod_path)
+                if hasattr(mod, fn_name):
+                    build_fn = getattr(mod, fn_name)
+                    break
+            except Exception as e:
+                last_err = e
+                continue
+        if build_fn is None:
+            print(f"Report Builder not found: {last_err}")
+            return None
+        # ONLY the queried product - no other products, no generic sector dump
+        payload = {
+            "product": req.get_product(),
+            "county": req.get_county(),
+            "sector": req.get_sector(),
+            "subcounties": req.get_subcounties(),
+            "budget_kes": req.get_budget(),
+            "business_model": req.get_business_model(),
+            "analysis": analysis_data,
+        }
+        return build_fn(payload)
+    except Exception as e:
+        print(f"Report Builder failed: {e}")
+        return None
+
 def _run_analysis(req: DetailedAnalysisRequest, session: Session):
     product = req.get_product()
     if not product:
@@ -289,149 +335,86 @@ def detailed_analysis(req: DetailedAnalysisRequest, session: Session = Depends(g
     except Exception as e:
         _rollback(session)
         raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
+
+# ============================================================
+# DOWNLOAD PDF - DELEGATES TO REPORT BUILDER
+# No old PDF design here anymore.
+# ============================================================
 @router.post("/download-pdf")
 def download_pdf(req: DetailedAnalysisRequest, session: Session = Depends(get_session)):
     if not HAS_REPORTLAB:
         raise HTTPException(status_code=503, detail="PDF export not available - reportlab not installed")
     _rollback(session)
+    # 1. Run analysis for ONLY the queried product
     analysis_data = _run_analysis(req, session)
-    buffer = BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=A4, rightMargin=10*mm, leftMargin=10*mm, topMargin=10*mm, bottomMargin=10*mm)
-    styles = getSampleStyleSheet()
-    styles.add(ParagraphStyle(name="TitleNavy", fontSize=20, textColor=NAVY, fontName="Helvetica-Bold"))
-    styles.add(ParagraphStyle(name="SubtitleTeal", fontSize=12, textColor=TEAL, fontName="Helvetica-Bold"))
-    styles.add(ParagraphStyle(name="Sidebar", fontSize=9, textColor=colors.white, leading=12))
-    styles.add(ParagraphStyle(name="KPIBig", fontSize=22, textColor=NAVY, fontName="Helvetica-Bold", alignment=1))
-    styles.add(ParagraphStyle(name="KPISmall", fontSize=9, textColor=NAVY, alignment=1))
-    styles.add(ParagraphStyle(name="Insight", fontSize=9, backColor=LIGHT_TEAL, borderPadding=4))
-    story = []
-    mo = analysis_data["market_overview"]
-    fin = analysis_data["financials"]
-    fv = analysis_data["final_verdict"]
-    dc = analysis_data["demand_competition"]
-    ri = analysis_data["risk_intelligence"]
-    ops = analysis_data["operations"]
-    soc = analysis_data["social_intelligence"]
-    logo_path = os.path.join(os.getcwd(), "app", "static", "logo.png")
-    icon_path = lambda name: os.path.join(os.getcwd(), "app", "static", "icons", f"{name}.png")
-    sidebar_elements = []
-    if os.path.exists(logo_path):
-        sidebar_elements.append(Image(logo_path, width=22*mm, height=22*mm))
-    sidebar_elements.append(Paragraph("EvidLens<br/>Research & Consulting", styles["Sidebar"]))
-    sidebar_elements.append(Spacer(1, 8))
-    sidebar_elements.append(Paragraph("<font color='#1A6B9A'>REPORT OVERVIEW</font>", styles["Sidebar"]))
-    for icon, label, value in [("date", "DATE", datetime.utcnow().strftime("%B %Y")), ("location", "COVERAGE", f"{req.get_county()} County"), ("sector", "SECTOR", req.get_sector()), ("budget", "BUDGET", f"KES {fin['budget_kes']:,.0f}")]:
-        row = [Image(icon_path(icon), 4*mm, 4*mm)] if os.path.exists(icon_path(icon)) else []
-        row.append(Paragraph(f"<b>{label}</b><br/>{value}", styles["Sidebar"]))
-        sidebar_elements.append(Table([row], colWidths=[6*mm, 44*mm]))
-    sidebar_table = Table([[el] for el in sidebar_elements], colWidths=[50*mm])
-    sidebar_table.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), NAVY), ("PADDING", (0, 0), (-1, -1), 6)]))
-    main_elements = []
-    main_elements.append(Paragraph("ANALYTICAL FINDINGS", styles["TitleNavy"]))
-    main_elements.append(Paragraph(f"MARKET REPORT - {req.get_product().upper()} IN {req.get_county().upper()}", styles["SubtitleTeal"]))
-    main_elements.append(Spacer(1, 6))
-    kpi_data = [[Paragraph(f"KES {mo['current_price_kes'] if mo['current_price_kes'] is not None else 'N/A'}", styles["KPIBig"]), Paragraph(f"{dc['demand_level']}", styles["KPIBig"]), Paragraph(f"{fv['overall_score_10']}/10", styles["KPIBig"])], [Paragraph("Current Price", styles["KPISmall"]), Paragraph("Demand Level", styles["KPISmall"]), Paragraph("Overall Score", styles["KPISmall"])]]
-    kpi_table = Table(kpi_data, colWidths=[40*mm, 40*mm, 40*mm])
-    kpi_table.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 1, LIGHT_TEAL), ("BACKGROUND", (0, 0), (-1, -1), LIGHT_TEAL)]))
-    main_elements.append(kpi_table)
-    main_elements.append(Spacer(1, 8))
-    rec_color = GREEN if fv["overall_score_10"] >= 7 else YELLOW if fv["overall_score_10"] >= 4 else RED
-    rec_table = Table([[Paragraph(f"<b>{fv['recommendation']}</b>", styles["Normal"])]], colWidths=[120*mm])
-    rec_table.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), rec_color), ("TEXTCOLOR", (0, 0), (-1, -1), colors.white), ("PADDING", (0, 0), (-1, -1), 8)]))
-    main_elements.append(rec_table)
-    for reason in fv["key_reasons"]:
-        main_elements.append(Paragraph(f"- {reason}", styles["Normal"]))
-    main_elements.append(Spacer(1, 8))
-    price_data = [mo["current_price_kes"] or 0, mo["30_day_avg_kes"] or 0, mo["90_day_forecast_kes"] or 0]
-    price_labels = ["Current", "30D Avg", "90D Forecast"]
-    donut = donut_chart(price_data, price_labels, f"{req.get_product().capitalize()} Price")
-    demand_data = [dc["avg_demand_score"] or 0, max(0, 10 - ri["risk_score_10"]), fv["overall_score_10"]]
-    demand_labels = ["Demand", "Low Risk", "Score"]
-    bar = bar_chart(demand_data, demand_labels, f"{req.get_product().capitalize()} - Demand / Risk / Score")
-    charts_table = Table([[donut, bar]], colWidths=[85*mm, 85*mm])
-    main_elements.append(charts_table)
-    main_elements.append(Spacer(1, 8))
-    main_elements.append(Paragraph(f"<b>Insight:</b> {mo['price_trend'] or 'No trend yet'} trend for {req.get_product()} with {mo['seasonality'] or 'seasonality unknown'}. Risk level is {ri['risk_level']}.", styles["Insight"]))
-    page1 = Table([[sidebar_table, main_elements]], colWidths=[55*mm, 125*mm])
-    page1.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP")]))
-    story.append(page1)
-    story.append(PageBreak())
-    story.append(Paragraph("DETAILED ANALYSIS", styles["TitleNavy"]))
-    story.append(Spacer(1, 6))
-    story.append(Paragraph("1. FINANCIALS & FEASIBILITY", styles["SubtitleTeal"]))
-    fin_data = [["Metric", "Value"], ["Budget KES", f"{fin['budget_kes']:,.0f}"], ["Business Model", fin["business_model"]], ["Units You Can Buy", fin["units_you_can_buy"]], ["Est. Cost Per Unit", f"KES {fin['estimated_cost_per_unit'] if fin['estimated_cost_per_unit'] is not None else '—'}"], ["Est. Monthly Profit", f"KES {fin['estimated_monthly_profit']:,.0f}"], ["Est. ROI", f"{fin['estimated_roi_percent']}%"]]
-    fin_table = Table(fin_data, colWidths=[90*mm, 90*mm])
-    fin_table.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.5, colors.grey), ("BACKGROUND", (0, 0), (-1, 0), NAVY), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white)]))
-    story.append(fin_table)
-    story.append(Spacer(1, 8))
-    story.append(Paragraph("2. DEMAND & COMPETITION", styles["SubtitleTeal"]))
-    story.append(Paragraph(f"<b>Demand Score for {req.get_product()}:</b> {dc['avg_demand_score'] if dc['avg_demand_score'] is not None else '—'}/10 - {dc['demand_level']}", styles["Normal"]))
-    story.append(Paragraph(f"<b>Same product, other locations:</b> {', '.join(dc['top_competitors']) or 'None recorded'}", styles["Normal"]))
-    story.append(Spacer(1, 8))
-    story.append(Paragraph("3. OPERATIONS & RISK", styles["SubtitleTeal"]))
-    story.append(Paragraph(f"<b>Distribution:</b> {', '.join(ops['recommended_distribution'])}", styles["Normal"]))
-    story.append(Paragraph(f"<b>Supply Chain Risk:</b> {ops['supply_chain_risk']} - {ops['supply_risk_events']} events", styles["Normal"]))
-    story.append(Paragraph(f"<b>Risk Score:</b> {ri['risk_score_10']}/10 - {ri['risk_level']}", styles["Normal"]))
-    story.append(Spacer(1, 8))
-    story.append(Paragraph("4. SOCIAL INTELLIGENCE - 7 DAYS", styles["SubtitleTeal"]))
-    story.append(Paragraph(f"Mentions for {req.get_product()}: {soc['mentions_7d']} | Sentiment: {soc['sentiment_score_10'] if soc['sentiment_score_10'] is not None else '—'}/10", styles["Normal"]))
-    story.append(Paragraph(f"Platforms: {', '.join(soc['platforms'].keys()) or 'None'}", styles["Normal"]))
-    story.append(Spacer(1, 8))
-    story.append(Paragraph("5. RECOMMENDATIONS & NEXT STEPS", styles["SubtitleTeal"]))
-    for i, step in enumerate(fv["next_steps"], 1):
-        story.append(Paragraph(f"{i}. {step}", styles["Normal"]))
-    story.append(Spacer(1, 15))
-    story.append(Paragraph("Powered by EvidLens | Data is indicative and for decision support only.", styles["Italic"]))
-    doc.build(story)
-    buffer.seek(0)
-    return StreamingResponse(buffer, media_type="application/pdf", headers={"Content-Disposition": f"attachment; filename=EvidLens_Report_{req.get_product()}_{req.get_county()}.pdf"})
+    # 2. Hand off to Report Builder for new design
+    result = _build_via_report_builder(analysis_data, req)
+    if result is not None:
+        # Report Builder can return StreamingResponse OR (buffer, filename) OR buffer
+        if hasattr(result, "body") or hasattr(result, "status_code"):
+            return result
+        if isinstance(result, tuple) and len(result) == 2:
+            buffer, filename = result
+            buffer.seek(0)
+            return StreamingResponse(buffer, media_type="application/pdf", headers={"Content-Disposition": f"attachment; filename={filename}"})
+        # Single buffer returned
+        try:
+            result.seek(0)
+            fname = f"EvidLens_Report_{req.get_product()}_{req.get_county()}.pdf"
+            return StreamingResponse(result, media_type="application/pdf", headers={"Content-Disposition": f"attachment; filename={fname}"})
+        except Exception:
+            pass
+    raise HTTPException(status_code=503, detail="Report Builder module not found - check _build_via_report_builder import paths")
+
+# ============================================================
+# TRENDING - CORPORATE ONLY
+# From NewsArticle, never from MarketMetric prices.
+# No product, no price, no demand_score.
+# ============================================================
 @router.get("/trending")
 def get_trending(session: Session = Depends(get_session)):
     try:
         _rollback(session)
         two_weeks_ago = datetime.utcnow() - timedelta(days=14)
-        activity_count = func.count(MarketMetric.id).label("activity_count")
-        stmt = select(MarketMetric.product, MarketMetric.county, MarketMetric.sector, func.avg(MarketMetric.demand_score).label("avg_demand"), func.avg(MarketMetric.avg_price_kes).label("avg_price"), activity_count).where(MarketMetric.created_at > two_weeks_ago).group_by(MarketMetric.product, MarketMetric.county, MarketMetric.sector).order_by(desc(activity_count)).limit(6)
-        results = session.exec(stmt).all()
+        articles = session.exec(select(NewsArticle).where(NewsArticle.published_at >= two_weeks_ago).order_by(desc(NewsArticle.published_at)).limit(100)).all()
+        def classify(text: str) -> str:
+            t = (text or "").lower()
+            if any(k in t for k in ["tender", "procurement", "rfp", "bid", "contract award"]):
+                return "TENDER"
+            if any(k in t for k in ["cbk", "central bank", "regulation", "regulatory", "gazette", "bill", "act", "compliance", "licence", "license", "ban", "directive"]):
+                return "REGULATORY"
+            if any(k in t for k in ["policy", "tax", "budget", "interest rate", "inflation", "parliament", "cabinet", "county government"]):
+                return "POLICY"
+            if any(k in t for k in ["launches", "launch", "expands", "expansion", "acquires", "acquisition", "merger", "partnership", "new branch", "competitor"]):
+                return "COMPETITOR"
+            if any(k in t for k in ["shortage", "strike", "drought", "flood", "protest", "outage", "breach", "fraud", "scam", "risk"]):
+                return "RISK"
+            return "SIGNAL"
+        def impact_for(signal_type: str, text: str) -> str:
+            t = (text or "").lower()
+            if signal_type in ("REGULATORY", "TENDER"):
+                return "HIGH"
+            if any(k in t for k in ["ban", "tax", "breach", "fraud", "strike"]):
+                return "HIGH"
+            if signal_type in ("POLICY", "COMPETITOR"):
+                return "MEDIUM"
+            return "LOW"
         trending_list = []
         seen = set()
-        for r in results:
-            product = (r.product or "").strip()
-            county = (r.county or "Kenya").strip()
-            if not product:
+        for n in articles:
+            title = (getattr(n, "title", "") or "").strip()
+            if not title:
                 continue
-            key = product.lower() + "|" + county.lower()
+            key = title.lower()
             if key in seen:
                 continue
             seen.add(key)
-            avg_demand = _demand_10(r.avg_demand)
-            if avg_demand is not None:
-                avg_demand = round(avg_demand, 1)
-            avg_price = _safe_float(r.avg_price)
-            if avg_price is not None:
-                avg_price = int(round(avg_price))
-            price_change = None
-            old_avg = None
-            try:
-                old_stmt = select(func.avg(MarketMetric.avg_price_kes)).where(MarketMetric.product == r.product, MarketMetric.county == r.county, MarketMetric.created_at.between(two_weeks_ago - timedelta(days=30), two_weeks_ago))
-                old_avg = session.exec(old_stmt).first()
-            except Exception:
-                _rollback(session)
-                old_avg = None
-            old_f = _safe_float(old_avg)
-            if old_f is not None and avg_price is not None and old_f > 0:
-                price_change = round(((avg_price - old_f) / old_f) * 100, 1)
-            trend = None
-            if price_change is not None:
-                trend = "up" if price_change > 0 else "down" if price_change < 0 else "stable"
-            fetched = None
-            try:
-                latest = session.exec(select(MarketMetric).where(MarketMetric.product == r.product, MarketMetric.county == r.county).order_by(desc(MarketMetric.created_at)).limit(1)).first()
-                if latest is not None:
-                    fetched = getattr(latest, "fetched_at", None) or getattr(latest, "updated_at", None) or getattr(latest, "created_at", None)
-            except Exception:
-                _rollback(session)
-            trending_list.append({"product": product, "county": county, "sector": r.sector or "", "demand_score": avg_demand, "current_price_kes": avg_price, "avg_price_kes": avg_price, "price": avg_price, "price_change_percent": price_change, "trend": trend, "activity": r.activity_count, "source": "MarketMetric", "fetched_at": str(fetched) if fetched else None, "updated_at": str(fetched) if fetched else None})
+            summary = getattr(n, "summary", "") or getattr(n, "content", "") or ""
+            full_text = f"{title} {summary}"
+            signal_type = classify(full_text)
+            trending_list.append({"title": title, "signal_type": signal_type, "category": signal_type, "sector": getattr(n, "sector", "") or "", "county": getattr(n, "county", "") or "Kenya", "impact": impact_for(signal_type, full_text), "summary": summary[:280] if summary else "", "source": getattr(n, "source", "") or getattr(n, "publisher", "") or "Market Index", "url": getattr(n, "url", "") or getattr(n, "source_url", "") or getattr(n, "link", "") or "", "published_at": str(getattr(n, "published_at", "") or ""), "fetched_at": str(getattr(n, "published_at", "") or ""), "updated_at": str(getattr(n, "published_at", "") or ""), "source_count": 1, "confidence": "High" if getattr(n, "source", "") else "Medium"})
+            if len(trending_list) >= 20:
+                break
         return {"trending": trending_list}
     except Exception as e:
         print(f"trending failed {e}")
