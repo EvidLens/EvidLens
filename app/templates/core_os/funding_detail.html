@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ funder.name }} — Funding Radar</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#f6f7fb;margin:0;color:#111}
+.wrap{max-width:800px;margin:0 auto;padding:20px 16px 40px}
+.card{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:22px}
+a{color:#0f172a}.badge{display:inline-block;background:#eef2ff;color:#3730a3;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600}
+.apply{display:inline-block;margin-top:16px;background:#16a34a;color:#fff;padding:11px 18px;border-radius:10px;text-decoration:none;font-weight:700}
+.meta{color:#475569}.box{background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:14px;margin-top:14px;font-size:14px;line-height:1.6}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a href="/reports/funding">← Back to Funding Radar</a>
+  <div class="card" style="margin-top:12px">
+    <span class="badge">{{ funder.type }}</span> <span class="badge">⭐ {{ funder.rating }}</span>
+    <h1 style="margin:10px 0 6px">{{ funder.name }}</h1>
+    <div class="meta">{{ funder.sector }} • {{ funder.county }}</div>
+    <h2 style="margin:18px 0 4px">{{ funder.rate_display }}</h2>
+    <div class="meta">Amount: KES {{ "{:,.0f}".format(funder.min_amount) }} — KES {{ "{:,.0f}".format(funder.max_amount) }}</div>
+    <div class="box"><b>Requirements</b><br>{{ funder.requirements }}</div>
+    <div class="box"><b>Status:</b> {{ funder.verification_status }}<br><b>Source:</b> {{ funder.source_url }}</div>
+    <div class="box" style="font-size:12px;color:#475569">{{ funder.disclaimer }}</div>
+    <a class="apply" href="{{ funder.apply_link }}" target="_blank" rel="noopener">Apply on official site →</a>
+  </div>
+</div>
+</body>
+</html>
