@@ -1,31 +1,323 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ funder.name }} — Funding Radar</title>
 <style>
-body{font-family:system-ui,sans-serif;background:#f6f7fb;margin:0;color:#111}
-.wrap{max-width:800px;margin:0 auto;padding:20px 16px 40px}
-.card{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:22px}
-a{color:#0f172a}.badge{display:inline-block;background:#eef2ff;color:#3730a3;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600}
-.apply{display:inline-block;margin-top:16px;background:#16a34a;color:#fff;padding:11px 18px;border-radius:10px;text-decoration:none;font-weight:700}
-.meta{color:#475569}.box{background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:14px;margin-top:14px;font-size:14px;line-height:1.6}
+  :root {
+    --navy: #0b1220;
+    --navy-2: #111827;
+    --slate: #1e293b;
+    --border: #e2e8f0;
+    --bg: #f8fafc;
+    --white: #ffffff;
+    --text: #0f172a;
+    --muted: #64748b;
+    --accent: #0f766e;
+    --green: #059669;
+    --green-hover: #047857;
+    --radius: 12px;
+    --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+    --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  a { text-decoration: none; color: inherit; }
+
+  /* ── Header ── */
+  .header {
+    background: var(--navy);
+    color: #fff;
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+  }
+
+  .header-inner {
+    max-width: 800px;
+    margin: 0 auto;
+    padding: 18px 24px 22px;
+  }
+
+  .back-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: rgba(255,255,255,0.65);
+    margin-bottom: 16px;
+    transition: color 0.15s;
+  }
+
+  .back-link:hover { color: #fff; }
+
+  .header h1 {
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    margin-bottom: 8px;
+    line-height: 1.25;
+  }
+
+  .header-meta {
+    font-size: 14px;
+    color: rgba(255,255,255,0.7);
+  }
+
+  /* ── Layout ── */
+  .container {
+    max-width: 800px;
+    margin: 0 auto;
+    padding: 28px 24px 56px;
+  }
+
+  /* ── Main Card ── */
+  .detail-card {
+    background: var(--white);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+  }
+
+  .card-top {
+    padding: 24px 28px 20px;
+    border-bottom: 1px solid #f1f5f9;
+  }
+
+  .badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+  }
+
+  .badge-type {
+    background: #f0f9ff;
+    color: #0369a1;
+  }
+
+  .badge-rating {
+    background: #fefce8;
+    color: #a16207;
+  }
+
+  .rate-block {
+    margin-top: 4px;
+  }
+
+  .rate-value {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--navy);
+    margin-bottom: 4px;
+  }
+
+  .amount {
+    font-size: 14px;
+    color: var(--muted);
+  }
+
+  /* ── Sections ── */
+  .card-body {
+    padding: 8px 28px 28px;
+  }
+
+  .section {
+    padding: 18px 0;
+    border-bottom: 1px solid #f1f5f9;
+  }
+
+  .section:last-of-type {
+    border-bottom: none;
+  }
+
+  .section-label {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+
+  .section-content {
+    font-size: 14.5px;
+    color: #334155;
+    line-height: 1.65;
+  }
+
+  .section-content a {
+    color: var(--accent);
+    font-weight: 500;
+  }
+
+  .section-content a:hover {
+    text-decoration: underline;
+  }
+
+  .info-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+
+  .info-item .section-label {
+    margin-bottom: 4px;
+  }
+
+  /* ── Disclaimer ── */
+  .disclaimer-box {
+    background: #f8fafc;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    font-size: 12.5px;
+    color: var(--muted);
+    line-height: 1.55;
+    margin-top: 8px;
+  }
+
+  /* ── Actions ── */
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 24px;
+    padding-top: 20px;
+    border-top: 1px solid #f1f5f9;
+  }
+
+  .btn-apply {
+    display: inline-flex;
+    align-items: center;
+    height: 42px;
+    padding: 0 22px;
+    background: var(--green);
+    color: #fff;
+    border-radius: 9px;
+    font-size: 14px;
+    font-weight: 600;
+    transition: background 0.15s;
+  }
+
+  .btn-apply:hover { background: var(--green-hover); }
+
+  .btn-back {
+    display: inline-flex;
+    align-items: center;
+    height: 42px;
+    padding: 0 18px;
+    background: transparent;
+    color: var(--navy);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    font-size: 14px;
+    font-weight: 600;
+    transition: border-color 0.15s, background 0.15s;
+  }
+
+  .btn-back:hover {
+    background: #f8fafc;
+    border-color: #cbd5e1;
+  }
+
+  /* ── Responsive ── */
+  @media (max-width: 640px) {
+    .header-inner { padding: 16px 16px 18px; }
+    .header h1 { font-size: 22px; }
+    .container { padding: 20px 16px 40px; }
+    .card-top, .card-body { padding-left: 20px; padding-right: 20px; }
+    .info-grid { grid-template-columns: 1fr; }
+    .actions { flex-direction: column; }
+    .btn-apply, .btn-back { width: 100%; justify-content: center; }
+  }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <a href="/reports/funding">← Back to Funding Radar</a>
-  <div class="card" style="margin-top:12px">
-    <span class="badge">{{ funder.type }}</span> <span class="badge">⭐ {{ funder.rating }}</span>
-    <h1 style="margin:10px 0 6px">{{ funder.name }}</h1>
-    <div class="meta">{{ funder.sector }} • {{ funder.county }}</div>
-    <h2 style="margin:18px 0 4px">{{ funder.rate_display }}</h2>
-    <div class="meta">Amount: KES {{ "{:,.0f}".format(funder.min_amount) }} — KES {{ "{:,.0f}".format(funder.max_amount) }}</div>
-    <div class="box"><b>Requirements</b><br>{{ funder.requirements }}</div>
-    <div class="box"><b>Status:</b> {{ funder.verification_status }}<br><b>Source:</b> {{ funder.source_url }}</div>
-    <div class="box" style="font-size:12px;color:#475569">{{ funder.disclaimer }}</div>
-    <a class="apply" href="{{ funder.apply_link }}" target="_blank" rel="noopener">Apply on official site →</a>
+
+<header class="header">
+  <div class="header-inner">
+    <a class="back-link" href="/reports/funding">← Back to Funding Radar</a>
+    <h1>{{ funder.name }}</h1>
+    <div class="header-meta">{{ funder.sector }} · {{ funder.county }}</div>
   </div>
-</div>
+</header>
+
+<main class="container">
+  <article class="detail-card">
+
+    <div class="card-top">
+      <div class="badges">
+        <span class="badge badge-type">{{ funder.type }}</span>
+        <span class="badge badge-rating">★ {{ funder.rating }}</span>
+      </div>
+      <div class="rate-block">
+        <div class="rate-value">{{ funder.rate_display }}</div>
+        <div class="amount">KES {{ "{:,.0f}".format(funder.min_amount) }} — KES {{ "{:,.0f}".format(funder.max_amount) }}</div>
+      </div>
+    </div>
+
+    <div class="card-body">
+
+      <div class="section">
+        <div class="section-label">Requirements</div>
+        <div class="section-content">{{ funder.requirements }}</div>
+      </div>
+
+      <div class="section">
+        <div class="info-grid">
+          <div class="info-item">
+            <div class="section-label">Status</div>
+            <div class="section-content">{{ funder.verification_status }}</div>
+          </div>
+          <div class="info-item">
+            <div class="section-label">Source</div>
+            <div class="section-content">
+              {% if funder.source_url %}
+                <a href="{{ funder.source_url }}" target="_blank" rel="noopener">{{ funder.source_url }}</a>
+              {% else %}
+                —
+              {% endif %}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {% if funder.disclaimer %}
+      <div class="section">
+        <div class="section-label">Disclaimer</div>
+        <div class="disclaimer-box">{{ funder.disclaimer }}</div>
+      </div>
+      {% endif %}
+
+      <div class="actions">
+        <a class="btn-apply" href="{{ funder.apply_link }}" target="_blank" rel="noopener">Apply on official site →</a>
+        <a class="btn-back" href="/reports/funding">← All Funders</a>
+      </div>
+
+    </div>
+  </article>
+</main>
+
 </body>
 </html>
