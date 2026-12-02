@@ -45,7 +45,6 @@ def _median(vals):
     vals = [v for v in vals if v is not None]
     return round(statistics.median(vals), 2) if vals else None
 
-# --- UNIT CONVERSION: all prices normalized to per-kg ---
 UNIT_TO_KG = {
     "kg": 1.0, "kgs": 1.0, "kilogram": 1.0,
     "g": 0.001, "gram": 0.001,
@@ -78,7 +77,20 @@ def get_seasonality(history):
         return "Off Season - prices falling"
     return "Stable Season"
 
-# --- PLAN GATING ---
+def _freshness_for(dt, now):
+    if not dt:
+        return "unknown"
+    try:
+        d = dt.replace(tzinfo=None) if getattr(dt, "tzinfo", None) else dt
+        age = (now.replace(tzinfo=None) - d).days
+    except Exception:
+        return "unknown"
+    if age <= 1:
+        return "live"
+    if age <= 7:
+        return "stale"
+    return "old"
+
 PLAN_RULES = {
     "TRIAL": {"price_checks": 3, "can_forecast": False, "can_compare": False, "can_margin": False, "can_alert": False},
     "BASIC": {"price_checks": 999, "can_forecast": False, "can_compare": False, "can_margin": False, "can_alert": False},
@@ -107,12 +119,13 @@ def search_market(db: Session, q: str, sector: str, county: str) -> Dict[str, An
     metrics = db.exec(stmt).all()
     competitors = db.exec(select(Competitor).where(Competitor.sector.ilike(f"%{sector}%"), Competitor.county.ilike(f"%{county}%")).limit(10)).all()
     prices = _remove_outliers([to_per_kg(_safe(m.avg_price_kes), "kg", None) for m in metrics])
+    # NO FAKE DEMAND: only return demand if source actually has it, else None
     demand_scores = [_safe(m.demand_score) for m in metrics if _safe(m.demand_score) is not None]
     avg_demand = round(sum(demand_scores) / len(demand_scores), 2) if demand_scores else None
     return {
         "query": q, "sector": sector, "county": county, "currency": "KES",
         "demand_level": "High" if avg_demand and avg_demand > 7 else "Medium" if avg_demand and avg_demand > 4 else "Low" if avg_demand is not None else None,
-        "demand_score": avg_demand,
+        "demand_score": avg_demand,  # None = no real demand data, do NOT show 72
         "price_range": {"min": round(min(prices), 2) if prices else None, "max": round(max(prices), 2) if prices else None, "avg": _mean(prices)},
         "data_points": len(metrics),
         "competitors": [{"name": c.name, "lat": c.lat, "lng": c.lng} for c in competitors],
@@ -131,21 +144,30 @@ def get_price_oracle_data(db: Session, product: str, county: Optional[str] = Non
         q = q.where(ProductPrice.county.ilike(f"%{county_norm}%"))
     if subcounty:
         q = q.where(ProductPrice.subcounty.ilike(f"%{subcounty}%"))
-    points = db.exec(q.order_by(desc(ProductPrice.created_at)).limit(200)).all()
+    points = db.exec(q.order_by(desc(ProductPrice.observed_date)).limit(200)).all()
     history = []
     prices_90, prices_30, prices_7 = [], [], []
     source = "ProductPrice"
     last_updated = None
     source_url = None
     original_unit = "kg"
+    market = None
+    wholesale_kes = None
+    retail_kes = None
+    freshness = "unknown"
     if points:
         original_unit = getattr(points[0], "unit", "kg") or "kg"
         source_url = getattr(points[0], "source_url", None)
+        market = getattr(points[0], "market", None)
+        wholesale_kes = getattr(points[0], "wholesale_kes", None)
+        retail_kes = getattr(points[0], "retail_kes", None)
+        source = getattr(points[0], "source", "ProductPrice") or "ProductPrice"
         for pt in points:
             pr = to_per_kg(_safe(pt.price_kes), getattr(pt, "unit", "kg"), getattr(pt, "unit_qty_kg", None))
             if pr is None:
                 continue
-            dt = pt.created_at
+            # FIX: use observed_date, NOT created_at
+            dt = getattr(pt, "observed_date", None) or pt.created_at
             if dt:
                 try:
                     dt_naive = dt.replace(tzinfo=None) if getattr(dt, "tzinfo", None) else dt
@@ -159,9 +181,11 @@ def get_price_oracle_data(db: Session, product: str, county: Optional[str] = Non
                     prices_30.append(pr)
                     prices_7.append(pr)
             prices_90.append(pr)
-            history.append({"price": pr, "county": pt.county, "subcounty": pt.subcounty, "brand": pt.brand, "unit": pt.unit, "source": getattr(pt, "source", "ProductPrice"), "source_url": getattr(pt, "source_url", None), "date": pt.created_at.isoformat() if pt.created_at else None})
-        if points and points[0].created_at:
-            last_updated = points[0].created_at.isoformat()
+            history.append({"price": pr, "county": pt.county, "subcounty": pt.subcounty, "market": getattr(pt, "market", None), "brand": pt.brand, "unit": pt.unit, "source": getattr(pt, "source", "ProductPrice"), "source_url": getattr(pt, "source_url", None), "date": dt.isoformat() if dt else None, "observed_date": dt.isoformat() if dt else None, "wholesale_kes": getattr(pt, "wholesale_kes", None), "retail_kes": getattr(pt, "retail_kes", None), "freshness": getattr(pt, "freshness", "unknown")})
+        if points and (getattr(points[0], "observed_date", None) or points[0].created_at):
+            last_dt = getattr(points[0], "observed_date", None) or points[0].created_at
+            last_updated = last_dt.isoformat()
+            freshness = _freshness_for(last_dt, now)
         history = list(reversed(history[-30:]))
     if not prices_90:
         source = "MarketMetric"
@@ -190,6 +214,7 @@ def get_price_oracle_data(db: Session, product: str, county: Optional[str] = Non
             history.append({"price": pr, "county": m.county, "source": "MarketMetric", "source_url": getattr(m, "source_url", None) or getattr(m, "url", None), "date": dt.isoformat() if dt else None})
         if metrics and getattr(metrics[-1], "created_at", None):
             last_updated = metrics[-1].created_at.isoformat()
+            freshness = _freshness_for(metrics[-1].created_at, now)
         history = history[-30:]
         if metrics:
             source_url = getattr(metrics[-1], "source_url", None) or getattr(metrics[-1], "url", None)
@@ -203,6 +228,7 @@ def get_price_oracle_data(db: Session, product: str, county: Optional[str] = Non
             "today_price_kes": None, "avg_7d_kes": None, "avg_30d_kes": None, "avg_90d_kes": None,
             "trend": None, "trend_pct_30d": None, "volatility": None, "seasonality": None,
             "confidence": "None", "source": source, "source_url": None, "last_updated": None,
+            "observed_date": None, "freshness": "unknown", "market": None,
             "unit": "kg (normalized)", "original_unit": original_unit,
             "history": [],
             "recommended_price": None,
@@ -241,6 +267,8 @@ def get_price_oracle_data(db: Session, product: str, county: Optional[str] = Non
         "today_price_kes": today, "avg_7d_kes": avg_7, "avg_30d_kes": avg_30, "avg_90d_kes": avg_90,
         "trend": trend, "trend_pct_30d": trend_pct, "volatility": vol, "seasonality": get_seasonality(history),
         "confidence": confidence, "source": source, "source_url": source_url, "last_updated": last_updated,
+        "observed_date": last_updated, "freshness": freshness, "market": market,
+        "wholesale_kes": wholesale_kes, "retail_kes": retail_kes,
         "unit": "kg (normalized)", "original_unit": original_unit,
         "history": history,
         "recommended_price": round(avg_90 * 1.2, 2) if avg_90 else None,
@@ -270,7 +298,7 @@ def get_compare(db: Session, product: str, counties: str) -> Dict[str, Any]:
     out = []
     for c in [x.strip() for x in (counties or "").split(",") if x.strip()]:
         r = get_price_oracle_data(db, product, c)
-        out.append({"county": c, "today_price_kes": r.get("today_price_kes"), "avg_30d_kes": r.get("avg_30d_kes"), "trend": r.get("trend"), "records": r.get("count"), "status": r.get("status")})
+        out.append({"county": c, "today_price_kes": r.get("today_price_kes"), "avg_30d_kes": r.get("avg_30d_kes"), "trend": r.get("trend"), "records": r.get("count"), "status": r.get("status"), "freshness": r.get("freshness"), "observed_date": r.get("observed_date"), "source": r.get("source")})
     return {"product": lock_product(product), "comparison": out}
 
 def calc_margin(product: str, county: str, buy_price_kes: float, sell_price_kes: float, quantity: float, transport_kes: float = 0, other_cost_kes: float = 0) -> Dict[str, Any]:
@@ -317,8 +345,17 @@ def get_dashboard_stats(db: Session) -> Dict[str, Any]:
     comp_count = db.exec(select(func.count(Competitor.id))).first() or 0
     search_count = db.exec(select(func.count(MarketSearch.id))).first() or 0
     metric_count = db.exec(select(func.count(MarketMetric.id))).first() or 0
+    # Real live counts: only prices with observed_date in last 7 days
+    try:
+        from datetime import datetime as _dt
+        live_count = db.exec(select(func.count(ProductPrice.id)).where(ProductPrice.observed_date >= _dt.now(UTC) - timedelta(days=7))).first() or 0
+        live_counties = db.exec(select(func.count(func.distinct(ProductPrice.county))).where(ProductPrice.observed_date >= _dt.now(UTC) - timedelta(days=7))).first() or 0
+        live_products = db.exec(select(func.count(func.distinct(ProductPrice.product_name))).where(ProductPrice.observed_date >= _dt.now(UTC) - timedelta(days=7))).first() or 0
+    except Exception:
+        live_count = live_counties = live_products = 0
     return {
         "price_count": price_count, "outlet_count": outlet_count,
         "competitor_count": comp_count, "search_count": search_count,
         "metric_count": metric_count, "total_records": price_count + metric_count,
+        "live_price_count": live_count, "live_counties": live_counties, "live_products": live_products,
     }
