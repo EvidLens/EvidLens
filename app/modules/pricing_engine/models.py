@@ -20,9 +20,20 @@ class ProductPrice(SQLModel, table=True):
     outlet_id: Optional[int] = Field(default=None, foreign_key="retail_outlet.id")
     county: str = Field(index=True, max_length=100)
     subcounty: Optional[str] = Field(default=None, max_length=100)
-    source: str = Field(default="MarketMetric", max_length=100)
+
+    # --- REAL LIVE FIELDS ---
+    market: Optional[str] = Field(default=None, max_length=255)
+    wholesale_kes: Optional[float] = Field(default=None)
+    retail_kes: Optional[float] = Field(default=None)
+    observed_date: Optional[datetime] = Field(default=None, index=True)
+    supply_volume: Optional[float] = Field(default=None)
+    freshness: str = Field(default="unknown", max_length=20)
+    is_verified: bool = Field(default=False)
+
+    source: str = Field(default="KAMIS", max_length=100)
     source_url: Optional[str] = Field(default=None, max_length=500)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC), index=True)
+    fetched_at: Optional[datetime] = Field(default=None)
 
 class RetailOutlet(SQLModel, table=True):
     __tablename__ = "retail_outlet"
