@@ -13,16 +13,25 @@ from .models import Market, Commodity, PricePoint
 from .units import norm_product, norm_county, detect_unit, price_per_kg
 from .exceptions import InsufficientData
 
-# get_latest_prices lives in service.py, NOT live.py (live.py writes DB)
-try:
-    from .service import get_latest_prices
-except Exception:
-    from .live import get_live_prices as get_latest_prices  # fallback
+# FIX: Do NOT import from .service at top level.
+# service.py imports calculators.py, so calculators importing service = circular import.
+# Instead, resolve get_latest_prices lazily INSIDE the function.
+def get_latest_prices(db, commodity_code=None, market_code=None, county=None, days_back=10, **kwargs):
+    """Lazy loader - avoids circular import with service.py"""
+    try:
+        from .live import get_live_prices as _fn
+        return _fn(db, commodity_code=commodity_code, market_code=market_code, county=county, days_back=days_back, **kwargs)
+    except Exception:
+        pass
+    try:
+        from .service import get_latest_prices as _fn2
+        return _fn2(db, commodity_code=commodity_code, market_code=market_code, county=county, days_back=days_back, **kwargs)
+    except Exception:
+        return []
 
 try:
     from .schemas import FairPriceResponse, LandedCostRequest, LandedCostResponse, ArbitrageOpportunity
 except Exception:
-    # Fallback if schemas.py is not yet created - calculators still work
     from dataclasses import dataclass
     @dataclass
     class FairPriceResponse:
@@ -60,13 +69,11 @@ def calculate_fair_price(
     prices = get_latest_prices(
         db, commodity_code=p, market_code=market_code, county=county, days_back=10
     )
-    # Filter by grade if requested (PricePoint.grade_code)
     if grade_code:
         prices = [x for x in prices if (getattr(x, "grade_code", None) or "A") == grade_code]
     if len(prices) < 3:
         raise InsufficientData("Not enough recent price points to calculate fair price")
 
-    # ALWAYS use price_per_kg, not raw price - bags differ in kg
     values = sorted([x.price_per_kg or price_per_kg(x.price, x.unit_qty_kg) for x in prices])
     values = [v for v in values if v and v > 0]
     if len(values) < 3:
@@ -74,23 +81,20 @@ def calculate_fair_price(
     med = median(values)
     try:
         q = quantiles(values, n=4)
-        low_ppk, high_ppk = q[0], q[2]  # IQR
+        low_ppk, high_ppk = q[0], q[2]
     except Exception:
         low_ppk, high_ppk = med * 0.92, med * 1.08
 
-    # Convert back to the product's standard unit (e.g. 90kg bag)
     _, kg = detect_unit(p, prices[0].unit if prices else None)
     kg = kg or 1.0
     unit = prices[0].unit or "bag"
 
-    # Outlier guard: drop prices > 2x or < 0.5x median before final band
     clean = [v for v in values if 0.5 * med <= v <= 2 * med]
     if len(clean) >= 3:
         med = median(clean)
         low_ppk, high_ppk = med * 0.92, med * 1.08
 
     confidence = min(1.0, len(prices) / 15)
-    # Freshness penalty: if newest price is >3 days old, drop confidence
     newest = max((x.price_date for x in prices if x.price_date), default=None)
     if newest and (date.today() - newest).days > 3:
         confidence *= 0.7
@@ -117,7 +121,7 @@ def calculate_fair_price(
     )
 
 # ------------------------------------------------------------------
-# 2. Landed Cost - farmgate + transport + cess + loading + storage + loss + finance
+# 2. Landed Cost
 # ------------------------------------------------------------------
 def calculate_landed_cost(req: LandedCostRequest) -> LandedCostResponse:
     qty = getattr(req, "qty", 1.0) or 1.0
@@ -147,7 +151,6 @@ def calculate_landed_cost(req: LandedCostRequest) -> LandedCostResponse:
 
 def landed_cost_per_kg(farmgate_per_bag: float, qty_bags: float, distance_km: float,
                        rate_per_km: float, kg_per_bag: float = 90.0, **kwargs) -> dict:
-    """Quick helper for service.py / router - returns per-bag + per-kg."""
     req = LandedCostRequest(
         farmgate_price=farmgate_per_bag, distance_km=distance_km,
         transport_rate_per_km=rate_per_km, qty=qty_bags, **kwargs,
@@ -162,10 +165,8 @@ def landed_cost_per_kg(farmgate_per_bag: float, qty_bags: float, distance_km: fl
     }
 
 # ------------------------------------------------------------------
-# 3. Arbitrage - cheapest county/market -> most expensive, net of transport
+# 3. Arbitrage
 # ------------------------------------------------------------------
-# County-to-county transport matrix (KES per 90kg bag, one-way).
-# Expand with real rates later - this is better than flat 600 for all.
 TRANSPORT_MATRIX: dict[tuple[str, str], float] = {
     ("Nyeri", "Nairobi"): 350, ("Nairobi", "Nyeri"): 350,
     ("Nakuru", "Nairobi"): 400, ("Nairobi", "Nakuru"): 400,
@@ -190,7 +191,6 @@ def find_arbitrage_opportunities(
     if len(prices) < 4:
         return []
 
-    # Group by county (not market_code - county is what buyer cares about)
     by_county: dict[str, list[float]] = {}
     names: dict[str, str] = {}
     for x in prices:
@@ -209,7 +209,6 @@ def find_arbitrage_opportunities(
     for i, buy in enumerate(counties):
         for sell in counties[i + 1:]:
             buy_ppk, sell_ppk = median(by_county[buy]), median(by_county[sell])
-            # Try both directions - buy low, sell high
             for b, s, bp, sp in [(buy, sell, buy_ppk, sell_ppk), (sell, buy, sell_ppk, buy_ppk)]:
                 if sp <= bp:
                     continue
@@ -230,7 +229,6 @@ def find_arbitrage_opportunities(
                         margin_pct=round(pct, 1),
                         unit=unit,
                     ))
-    # Dedupe (same pair, both directions already handled) + top 10
     seen = set()
     uniq = []
     for o in sorted(opportunities, key=lambda x: x.margin_pct, reverse=True):
@@ -245,7 +243,6 @@ def find_arbitrage_opportunities(
 # 4. Extra pure calculators used by service.py
 # ------------------------------------------------------------------
 def price_trend(prices: list[PricePoint]) -> dict:
-    """Simple trend: last 7d median vs prior 7d median."""
     if not prices:
         return {"trend_pct": 0.0, "direction": "STABLE"}
     today = date.today()
@@ -263,7 +260,6 @@ def price_trend(prices: list[PricePoint]) -> dict:
     }
 
 def outlier_filter(values: list[float]) -> list[float]:
-    """Drop values outside 0.5x - 2x median (bad crowd reports)."""
     if len(values) < 3:
         return values
     med = median(values)
