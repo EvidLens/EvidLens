@@ -14,6 +14,13 @@ except ImportError:
     def get_current_user():  # dev fallback - replace in prod
         class U: id = 1; role = "admin"
         return U()
+try:
+    from app.core.database import get_db
+except ImportError:
+    try:
+        from app.db.session import get_db
+    except ImportError:
+        from app.db.database import get_db
 
 from .service import PriceOracleService
 from .schemas import (
