@@ -1,166 +1,175 @@
-from fastapi import APIRouter, Depends, Query, Request
-from fastapi.templating import Jinja2Templates
-from fastapi.responses import HTMLResponse
-from sqlmodel import Session, select
+from fastapi import APIRouter, Depends, Query, HTTPException
+from sqlalchemy.orm import Session
 from typing import Optional
 
-from app.modules.database import get_session
-from app.modules.pricing_engine.service import (
-    get_price_oracle_data, search_market, get_dashboard_stats,
-    get_forecast, get_compare, calc_margin, check_plan, create_alert, check_alerts,
+# --- Adjust these 2 to your project ---
+# If you don't have them, use the fallbacks below:
+try:
+    from app.db.session import get_db
+except ImportError:
+    from app.core.database import get_db  # fallback
+try:
+    from app.core.security import get_current_user
+except ImportError:
+    def get_current_user():  # dev fallback - replace in prod
+        class U: id = 1; role = "admin"
+        return U()
+
+from .service import PriceOracleService
+from .schemas import (
+    FairPriceRequest, FairPriceResponse,
+    LandedCostRequest, LandedCostResponse,
+    ArbitrageOpportunity, AlertRuleCreate,
 )
-from app.modules.pricing_engine.models import ProductPrice
+from .permissions import require_role, PriceOracleRole
+from .exports import export_prices_csv, export_prices_excel, export_decisions_csv
+from .live import get_latest_prices
+from . import seed
 
-router = APIRouter(prefix="/market/prices", tags=["Price Oracle"])
-templates = Jinja2Templates(directory="app/templates")
+router = APIRouter(prefix="/pricing", tags=["Price Oracle"])
 
-# Dashboard links to /market/prices, not /market/prices/page
-@router.get("", response_class=HTMLResponse)
-@router.get("/", response_class=HTMLResponse)
-def price_oracle_home(request: Request):
-    return templates.TemplateResponse("price_oracle.html", {"request": request, "current_plan": "TRIAL"})
+def get_service(
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+) -> PriceOracleService:
+    return PriceOracleService(db, user_id=getattr(current_user, "id", None),
+                              tenant_id=getattr(current_user, "tenant_id", "public"))
 
-@router.get("/page", response_class=HTMLResponse)
-def price_oracle_page(request: Request):
-    return templates.TemplateResponse("price_oracle.html", {"request": request, "current_plan": "TRIAL"})
+@router.get("/health")
+def health():
+    return {"status": "ok", "module": "price_oracle"}
 
-@router.get("/api/search")
-def api_search(q: str = Query(""), sector: str = Query(""), county: str = Query(""), db: Session = Depends(get_session)):
-    return search_market(db, q, sector, county)
-
-@router.get("/api/oracle")
-def api_oracle(product: str, county: Optional[str] = None, subcounty: Optional[str] = None, db: Session = Depends(get_session)):
-    # NEVER return HTML 500. Auto-migrate + retry once, else return JSON no_live_data
-    try:
-        return get_price_oracle_data(db, product, county, subcounty)
-    except Exception as e:
-        err = str(e)
-        if "does not exist" in err or "UndefinedColumn" in err or "column" in err.lower():
-            try:
-                from app.modules.pricing_engine.live import migrate_product_price_table
-                migrate_product_price_table()
-                db2 = next(get_session())
-                try:
-                    return get_price_oracle_data(db2, product, county, subcounty)
-                finally:
-                    try: db2.close()
-                    except Exception: pass
-            except Exception as e2:
-                return {"status": "no_live_data", "product": product, "county": county or "Kenya", "warning": f"DB migrating, try again in 10s. ({e2})", "freshness": "none"}
-        return {"status": "no_live_data", "product": product, "county": county or "Kenya", "warning": f"Could not load price: {err}", "freshness": "none"}
-
-@router.get("/api/stats")
-def api_stats(db: Session = Depends(get_session)):
-    return get_dashboard_stats(db)
-
-@router.get("/price")
-def price(product: str = Query(...), county: str = Query("Kenya"), subcounty: Optional[str] = Query(None), db: Session = Depends(get_session)):
-    try:
-        return get_price_oracle_data(db, product, county, subcounty)
-    except Exception as e:
-        return {"status": "no_live_data", "product": product, "county": county, "warning": str(e), "freshness": "none"}
-
-@router.get("/price-gated")
-def price_gated(product: str = Query(...), county: str = Query("Kenya"), plan: str = Query("TRIAL"), db: Session = Depends(get_session)):
-    try:
-        base = get_price_oracle_data(db, product, county)
-    except Exception as e:
-        return {"status": "no_live_data", "product": product, "county": county, "warning": str(e)}
-    if plan.upper() == "TRIAL":
-        return {"product": base.get("product"), "county": base.get("county"), "today_price_kes": base.get("today_price_kes"), "status": base.get("status"), "warning": base.get("warning"), "freshness": base.get("freshness"), "observed_date": base.get("observed_date"), "source": base.get("source"), "upgrade": "BASIC for 30-day avg, PRO for forecast + compare + margin"}
-    return base
-
-@router.get("/forecast")
-def forecast(product: str = Query(...), county: str = Query("Kenya"), plan: str = Query("TRIAL"), db: Session = Depends(get_session)):
-    if not check_plan(plan, "can_forecast"):
-        return {"error": "Forecast needs PRO", "required_plan": "PRO", "your_plan": plan}
-    return get_forecast(db, product, county)
-
-@router.get("/compare")
-def compare(product: str = Query(...), counties: str = Query("Nairobi,Kiambu,Kirinyaga,Nyeri,Kenya"), plan: str = Query("TRIAL"), db: Session = Depends(get_session)):
-    if not check_plan(plan, "can_compare"):
-        return {"error": "Compare needs PRO", "required_plan": "PRO", "your_plan": plan}
-    return get_compare(db, product, counties)
-
-@router.get("/margin")
-def margin(
-    product: str = Query(...),
-    county: str = Query("Kenya"),
-    buy_price_kes: float = Query(...),
-    sell_price_kes: float = Query(...),
-    quantity: float = Query(1),
-    transport_kes: float = Query(0),
-    other_cost_kes: float = Query(0),
-    plan: str = Query("TRIAL"),
-    db: Session = Depends(get_session),
+# --- Core ---
+@router.post("/fair-price", response_model=FairPriceResponse)
+def fair_price(
+    req: FairPriceRequest,
+    service: PriceOracleService = Depends(get_service),
+    _=Depends(require_role(PriceOracleRole.VIEWER, PriceOracleRole.BUYER, PriceOracleRole.ADMIN)),
 ):
-    if not check_plan(plan, "can_margin"):
-        return {"error": "Margin calculator needs PRO", "required_plan": "PRO", "your_plan": plan}
-    return calc_margin(product, county, buy_price_kes, sell_price_kes, quantity, transport_kes, other_cost_kes)
+    return service.fair_price(req)
 
-@router.post("/alert")
-def create_price_alert(product: str = Query(...), county: str = Query("Kenya"), target_price_kes: float = Query(...), direction: str = Query("below"), plan: str = Query("TRIAL"), db: Session = Depends(get_session)):
-    if not check_plan(plan, "can_alert"):
-        return {"error": "Price Alerts need ENTERPRISE", "required_plan": "ENTERPRISE", "your_plan": plan}
-    return create_alert(db, product, county, target_price_kes, direction)
+@router.post("/landed-cost", response_model=LandedCostResponse)
+def landed_cost(req: LandedCostRequest, service: PriceOracleService = Depends(get_service)):
+    return service.landed_cost(req)
+
+@router.get("/quote")
+def quote(product: str, county: str, offer_price: float | None = None,
+          service: PriceOracleService = Depends(get_service)):
+    return service.get_price_decision(product, county, offer_price)
+
+@router.get("/answer")
+def answer(product: str, county: str, offer_price: float | None = None,
+           service: PriceOracleService = Depends(get_service)):
+    return service.answer(product, county, offer_price)
+
+# --- Arbitrage / Forecast / Basket ---
+@router.get("/arbitrage/{commodity_code}", response_model=list[ArbitrageOpportunity])
+def arbitrage(
+    commodity_code: str,
+    min_margin_pct: float = Query(8.0, ge=0),
+    service: PriceOracleService = Depends(get_service),
+):
+    res = service.arbitrage(commodity_code, min_margin_pct)
+    opps = res.get("opportunities", []) if isinstance(res, dict) else res
+    # Normalise to ArbitrageOpportunity shape
+    out = []
+    for o in opps:
+        out.append({
+            "commodity_code": commodity_code,
+            "buy_market": o.get("buy_county", ""), "sell_market": o.get("sell_county", ""),
+            "buy_price": o.get("buy_price_per_kg", 0), "sell_price": o.get("sell_price_per_kg", 0),
+            "margin_pct": o.get("margin_pct", 0), "margin_per_unit": round((o.get("sell_price_per_kg", 0) - o.get("buy_price_per_kg", 0)), 2),
+        })
+    return out
+
+@router.get("/forecast/{commodity_code}")
+def get_forecast(
+    commodity_code: str,
+    days: int = Query(30, ge=7, le=90),
+    county: str | None = None,
+    service: PriceOracleService = Depends(get_service),
+):
+    return service.forecast_full(commodity_code, county or "", days)
+
+@router.get("/basket-index")
+def basket_index(service: PriceOracleService = Depends(get_service)):
+    return service.basket_index()
+
+@router.get("/basket")
+def basket(county: str | None = None, service: PriceOracleService = Depends(get_service)):
+    return service.basket(county)
+
+# --- Live / Export ---
+@router.get("/live/{commodity_code}")
+def live_prices(
+    commodity_code: str,
+    market_code: Optional[str] = None,
+    county: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    prices = get_latest_prices(db, commodity_code, county=county, market=market_code)
+    return [{
+        "id": p.id, "product": p.product, "market": p.market_name, "county": p.county,
+        "price": p.price, "price_per_kg": p.price_per_kg, "unit": p.unit,
+        "price_date": p.price_date.isoformat() if p.price_date else "", "source": p.source_name or p.source,
+        "verified": p.is_verified, "confidence": p.confidence,
+    } for p in prices]
+
+@router.get("/export/csv/{commodity_code}")
+def export_csv(
+    commodity_code: str,
+    db: Session = Depends(get_db),
+    _=Depends(require_role(PriceOracleRole.BUYER, PriceOracleRole.ADMIN)),
+):
+    prices = get_latest_prices(db, commodity_code, days_back=30)
+    return export_prices_csv(prices)
+
+@router.get("/export/excel/{commodity_code}")
+def export_excel(commodity_code: str, db: Session = Depends(get_db),
+                 _=Depends(require_role(PriceOracleRole.BUYER, PriceOracleRole.ADMIN))):
+    prices = get_latest_prices(db, commodity_code, days_back=30)
+    return export_prices_excel(prices)
+
+# --- Alerts / Decisions / Suppliers / Guides ---
+@router.post("/alerts")
+def create_alert(payload: AlertRuleCreate, service: PriceOracleService = Depends(get_service)):
+    return service.create_alert(payload.product, payload.county, payload.condition, payload.threshold)
+
+@router.get("/alerts")
+def list_alerts(service: PriceOracleService = Depends(get_service)):
+    return service.list_alerts()
 
 @router.get("/alerts/check")
-def check_price_alerts(product: str = Query(...), county: str = Query("Kenya"), db: Session = Depends(get_session)):
-    return {"triggered": check_alerts(db, product, county)}
+def check_alerts(service: PriceOracleService = Depends(get_service)):
+    return service.check_alerts()
 
-@router.get("/sync-kamis")
-def sync_kamis_route():
-    from app.modules.pricing_engine.live import sync_kamis, migrate_product_price_table
-    migrate_product_price_table()
-    return sync_kamis()
+@router.get("/decisions")
+def list_decisions(product: str | None = None, service: PriceOracleService = Depends(get_service)):
+    return service.list_decisions(product)
 
-@router.get("/delete-fake")
-def delete_fake_route():
-    from app.modules.pricing_engine.live import delete_fake_seed
-    return delete_fake_seed()
+@router.get("/decisions/export")
+def export_decisions(service: PriceOracleService = Depends(get_service)):
+    return export_decisions_csv(service.list_decisions())
 
-@router.get("/migrate")
-def migrate_route():
-    from app.modules.pricing_engine.live import migrate_product_price_table
-    return migrate_product_price_table()
+@router.get("/suppliers")
+def rank_suppliers(county: str, product: str | None = None, service: PriceOracleService = Depends(get_service)):
+    return service.rank_suppliers(county, product)
 
-@router.get("/refresh-freshness")
-def refresh_freshness_route():
-    from app.modules.pricing_engine.live import refresh_freshness
-    return refresh_freshness()
+@router.get("/guide/{product}")
+def guide(product: str, service: PriceOracleService = Depends(get_service)):
+    return service.guide(product)
 
-@router.get("/sync-real")
-def sync_real(db: Session = Depends(get_session)):
-    from app.core.models import MarketMetric, KenyaLensBusiness
-    from app.modules.pricing_engine.models import Competitor
-    metrics = db.exec(select(MarketMetric).limit(500)).all()
-    businesses = db.exec(select(KenyaLensBusiness).limit(500)).all()
-    inserted_price = 0
-    for m in metrics:
-        if not m.product or not m.avg_price_kes:
-            continue
-        exists = db.exec(select(ProductPrice).where(ProductPrice.product_name == m.product, ProductPrice.county == (m.county or "Nairobi"))).first()
-        if not exists:
-            obs = getattr(m, "created_at", None)
-            db.add(ProductPrice(
-                product_name=m.product, price_kes=float(m.avg_price_kes),
-                county=m.county or "Nairobi", unit="kg", unit_qty_kg=1.0,
-                source="MarketMetric", source_url=getattr(m, "source_url", None) or getattr(m, "url", None),
-                observed_date=obs, freshness="old",
-            ))
-            inserted_price += 1
-    inserted_comp = 0
-    for b in businesses:
-        exists = db.exec(select(Competitor).where(Competitor.name == b.name)).first()
-        if not exists:
-            db.add(Competitor(name=b.name, sector=getattr(b, "sector", None) or "General", county=getattr(b, "county", None) or "Nairobi", lat=getattr(b, "lat", None) or 0, lng=getattr(b, "lng", None) or 0))
-            inserted_comp += 1
-    try:
-        db.commit()
-    except Exception as e:
-        try:
-            db.rollback()
-        except Exception:
-            pass
-        return {"error": str(e), "product_price_inserted": 0, "competitor_inserted": 0}
-    return {"product_price_inserted": inserted_price, "competitor_inserted": inserted_comp}
+@router.get("/peer")
+def peer(product: str, county: str, your_price: float, service: PriceOracleService = Depends(get_service)):
+    return service.peer_benchmark(product, county, your_price)
+
+@router.get("/consortium")
+def consortium(product: str, county: str, member_prices: str, service: PriceOracleService = Depends(get_service)):
+    prices = [float(x) for x in member_prices.split(",") if x.strip()]
+    return service.consortium_benchmark(product, county, prices)
+
+# --- Seed ---
+@router.post("/seed", include_in_schema=False)
+def run_seed(db: Session = Depends(get_db)):
+    seed.seed_core_data(db)
+    return {"status": "seeded"}
