@@ -44,8 +44,6 @@ def _parse_kamis(html: str):
         if "Commodity" in tds[0] or "Market" in tds[0]:
             continue
         try:
-            # KAMIS layout: Commodity | Market | Wholesale | Retail | County | Date
-            # Some pages: Commodity | Classification | Market | Wholesale | Retail | County | Date
             if len(tds) >= 7:
                 commodity, market, wholesale, retail, county, date_s = tds[0], tds[2], tds[3], tds[4], tds[5], tds[6]
             else:
@@ -80,20 +78,15 @@ def _freshness(obs, now):
 
 def sync_kamis() -> dict:
     try:
-        # FIX: 30s -> 12s, was hanging the button forever
         resp = requests.get(KAMIS_URL, headers=HEADERS, timeout=12)
         resp.raise_for_status()
         html_len = len(resp.text or "")
         rows = _parse_kamis(resp.text)
-        # FIX: never try to insert 5000 rows in one request
         rows = rows[:500]
     except Exception as e:
         return {"status": "fetch_failed", "source": "KAMIS", "error": str(e), "inserted": 0, "updated": 0, "html_len": 0}
-
     if not rows:
-        # Return html_len so we can tell if KAMIS returned empty / blocked / JS page
         return {"status": "fetch_failed", "source": "KAMIS", "error": "No rows parsed - KAMIS layout may have changed or page needs JS", "inserted": 0, "updated": 0, "html_len": html_len}
-
     inserted = updated = 0
     now = datetime.now(timezone.utc)
     with Session(engine) as db:
@@ -133,10 +126,18 @@ def sync_kamis() -> dict:
     return {"status": "ok", "source": "KAMIS", "inserted": inserted, "updated": updated, "total_rows": len(rows), "html_len": html_len}
 
 def migrate_product_price_table():
-    """Add new columns to old table. Safe to run every deploy."""
+    """Add ALL columns the ProductPrice model expects. Safe to run every deploy."""
     from sqlalchemy import text
     with engine.connect() as conn:
         for col in [
+            "ADD COLUMN IF NOT EXISTS product_name VARCHAR",
+            "ADD COLUMN IF NOT EXISTS brand VARCHAR",
+            "ADD COLUMN IF NOT EXISTS price_kes FLOAT",
+            "ADD COLUMN IF NOT EXISTS unit VARCHAR",
+            "ADD COLUMN IF NOT EXISTS unit_qty_kg FLOAT DEFAULT 1.0",
+            "ADD COLUMN IF NOT EXISTS outlet_id INTEGER",
+            "ADD COLUMN IF NOT EXISTS county VARCHAR",
+            "ADD COLUMN IF NOT EXISTS subcounty VARCHAR",
             "ADD COLUMN IF NOT EXISTS market VARCHAR",
             "ADD COLUMN IF NOT EXISTS wholesale_kes FLOAT",
             "ADD COLUMN IF NOT EXISTS retail_kes FLOAT",
@@ -144,6 +145,9 @@ def migrate_product_price_table():
             "ADD COLUMN IF NOT EXISTS supply_volume FLOAT",
             "ADD COLUMN IF NOT EXISTS freshness VARCHAR DEFAULT 'unknown'",
             "ADD COLUMN IF NOT EXISTS is_verified BOOLEAN DEFAULT FALSE",
+            "ADD COLUMN IF NOT EXISTS source VARCHAR",
+            "ADD COLUMN IF NOT EXISTS source_url TEXT",
+            "ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT NOW()",
             "ADD COLUMN IF NOT EXISTS fetched_at TIMESTAMP",
         ]:
             try:
@@ -154,7 +158,6 @@ def migrate_product_price_table():
     return {"migrated": True}
 
 def delete_fake_seed():
-    """Delete rows with no observed_date and no market - i.e. fake seed rows."""
     with Session(engine) as db:
         fake = db.exec(select(ProductPrice).where(ProductPrice.observed_date == None)).all()
         for f in fake:
@@ -163,7 +166,6 @@ def delete_fake_seed():
         return {"deleted_fake": len(fake)}
 
 def refresh_freshness():
-    """Recompute freshness for all rows based on observed_date."""
     now = datetime.now(timezone.utc)
     with Session(engine) as db:
         rows = db.exec(select(ProductPrice)).all()
