@@ -14,6 +14,13 @@ from app.modules.pricing_engine.models import ProductPrice
 router = APIRouter(prefix="/market/prices", tags=["Price Oracle"])
 templates = Jinja2Templates(directory="app/templates")
 
+# --- FIX: Dashboard links to /market/prices, not /market/prices/page ---
+# Without this, pages_router served the OLD 72/100 page.
+@router.get("", response_class=HTMLResponse)
+@router.get("/", response_class=HTMLResponse)
+def price_oracle_home(request: Request):
+    return templates.TemplateResponse("price_oracle.html", {"request": request, "current_plan": "TRIAL"})
+
 @router.get("/page", response_class=HTMLResponse)
 def price_oracle_page(request: Request):
     return templates.TemplateResponse("price_oracle.html", {"request": request, "current_plan": "TRIAL"})
