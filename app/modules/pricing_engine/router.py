@@ -14,8 +14,7 @@ from app.modules.pricing_engine.models import ProductPrice
 router = APIRouter(prefix="/market/prices", tags=["Price Oracle"])
 templates = Jinja2Templates(directory="app/templates")
 
-# --- FIX: Dashboard links to /market/prices, not /market/prices/page ---
-# Without this, pages_router served the OLD 72/100 page.
+# Dashboard links to /market/prices, not /market/prices/page
 @router.get("", response_class=HTMLResponse)
 @router.get("/", response_class=HTMLResponse)
 def price_oracle_home(request: Request):
@@ -31,7 +30,24 @@ def api_search(q: str = Query(""), sector: str = Query(""), county: str = Query(
 
 @router.get("/api/oracle")
 def api_oracle(product: str, county: Optional[str] = None, subcounty: Optional[str] = None, db: Session = Depends(get_session)):
-    return get_price_oracle_data(db, product, county, subcounty)
+    # NEVER return HTML 500. Auto-migrate + retry once, else return JSON no_live_data
+    try:
+        return get_price_oracle_data(db, product, county, subcounty)
+    except Exception as e:
+        err = str(e)
+        if "does not exist" in err or "UndefinedColumn" in err or "column" in err.lower():
+            try:
+                from app.modules.pricing_engine.live import migrate_product_price_table
+                migrate_product_price_table()
+                db2 = next(get_session())
+                try:
+                    return get_price_oracle_data(db2, product, county, subcounty)
+                finally:
+                    try: db2.close()
+                    except Exception: pass
+            except Exception as e2:
+                return {"status": "no_live_data", "product": product, "county": county or "Kenya", "warning": f"DB migrating, try again in 10s. ({e2})", "freshness": "none"}
+        return {"status": "no_live_data", "product": product, "county": county or "Kenya", "warning": f"Could not load price: {err}", "freshness": "none"}
 
 @router.get("/api/stats")
 def api_stats(db: Session = Depends(get_session)):
@@ -39,11 +55,17 @@ def api_stats(db: Session = Depends(get_session)):
 
 @router.get("/price")
 def price(product: str = Query(...), county: str = Query("Kenya"), subcounty: Optional[str] = Query(None), db: Session = Depends(get_session)):
-    return get_price_oracle_data(db, product, county, subcounty)
+    try:
+        return get_price_oracle_data(db, product, county, subcounty)
+    except Exception as e:
+        return {"status": "no_live_data", "product": product, "county": county, "warning": str(e), "freshness": "none"}
 
 @router.get("/price-gated")
 def price_gated(product: str = Query(...), county: str = Query("Kenya"), plan: str = Query("TRIAL"), db: Session = Depends(get_session)):
-    base = get_price_oracle_data(db, product, county)
+    try:
+        base = get_price_oracle_data(db, product, county)
+    except Exception as e:
+        return {"status": "no_live_data", "product": product, "county": county, "warning": str(e)}
     if plan.upper() == "TRIAL":
         return {"product": base.get("product"), "county": base.get("county"), "today_price_kes": base.get("today_price_kes"), "status": base.get("status"), "warning": base.get("warning"), "freshness": base.get("freshness"), "observed_date": base.get("observed_date"), "source": base.get("source"), "upgrade": "BASIC for 30-day avg, PRO for forecast + compare + margin"}
     return base
@@ -55,7 +77,7 @@ def forecast(product: str = Query(...), county: str = Query("Kenya"), plan: str 
     return get_forecast(db, product, county)
 
 @router.get("/compare")
-def compare(product: str = Query(...), counties: str = Query("Nyeri,Kirinyaga,Kiambu,Nairobi,Kenya"), plan: str = Query("TRIAL"), db: Session = Depends(get_session)):
+def compare(product: str = Query(...), counties: str = Query("Nairobi,Kiambu,Kirinyaga,Nyeri,Kenya"), plan: str = Query("TRIAL"), db: Session = Depends(get_session)):
     if not check_plan(plan, "can_compare"):
         return {"error": "Compare needs PRO", "required_plan": "PRO", "your_plan": plan}
     return get_compare(db, product, counties)
@@ -86,7 +108,6 @@ def create_price_alert(product: str = Query(...), county: str = Query("Kenya"), 
 def check_price_alerts(product: str = Query(...), county: str = Query("Kenya"), db: Session = Depends(get_session)):
     return {"triggered": check_alerts(db, product, county)}
 
-# --- REAL LIVE ENDPOINTS ---
 @router.get("/sync-kamis")
 def sync_kamis_route():
     from app.modules.pricing_engine.live import sync_kamis, migrate_product_price_table
@@ -108,7 +129,6 @@ def refresh_freshness_route():
     from app.modules.pricing_engine.live import refresh_freshness
     return refresh_freshness()
 
-# --- LEGACY sync-real: FIXED - no longer stamps created_at as price date ---
 @router.get("/sync-real")
 def sync_real(db: Session = Depends(get_session)):
     from app.core.models import MarketMetric, KenyaLensBusiness
@@ -121,7 +141,6 @@ def sync_real(db: Session = Depends(get_session)):
             continue
         exists = db.exec(select(ProductPrice).where(ProductPrice.product_name == m.product, ProductPrice.county == (m.county or "Nairobi"))).first()
         if not exists:
-            # Use MarketMetric.created_at as observed_date, NOT now()
             obs = getattr(m, "created_at", None)
             db.add(ProductPrice(
                 product_name=m.product, price_kes=float(m.avg_price_kes),
