@@ -722,6 +722,12 @@ def on_startup():
         fix_workspace_tables()
     except Exception as e:
         print(f"Workspace tables migrate error: {e}")
+        try:
+        _seed = seed_all()
+        print(f"✅ SEED DONE: {_seed}")
+    except Exception as e:
+        print(f"⚠️ SEED FAILED: {e}")
+        traceback.print_exc()
     try:
         from app.modules.cron.jobs import scrape_kpin_prices
         from app.modules.cron.jobs import fetch_real_news
