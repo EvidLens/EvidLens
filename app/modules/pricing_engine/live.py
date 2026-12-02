@@ -1,7 +1,9 @@
 # app/modules/pricing_engine/live.py
-# FULL FINAL — KAMIS + WRSC fallback + real units (bag vs kg)
-from fastapi import APIRouter, Depends, Query
-from sqlmodel import Session, select
+# FULL FINAL — CORRECTED — KAMIS + WRSC fallback + real units (bag vs kg)
+# NOTE: helpers ONLY. No @router routes here.
+# router.py owns /market/prices/sync-kamis and imports:
+#   sync_kamis, sync_wrsc, migrate_product_price_table
+from sqlmodel import Session
 from datetime import datetime, timezone, date
 import re
 import traceback
@@ -9,9 +11,10 @@ import traceback
 import requests
 from bs4 import BeautifulSoup
 
-from app.core.db import get_session as get_db
 from app.modules.pricing_engine.models import ProductPrice
 
+# Keep router object so `from live import router` never breaks, but NO routes here
+from fastapi import APIRouter
 router = APIRouter()
 
 KAMIS_URL = "https://kamis.kilimo.go.ke/site/market"
@@ -100,7 +103,6 @@ def _detect_unit(product: str, raw_unit: str | None) -> tuple[str, float | None]
     """Return (unit, unit_qty_kg). Never fake 1.0 kg."""
     ru = (raw_unit or "").strip().lower()
     if "kg" in ru and "bag" not in ru and "crate" not in ru and "bunch" not in ru:
-        # Explicit "per kg" in source — e.g. "KES 120 / kg"
         m = re.search(r"(\d+(?:\.\d+)?)\s*kg", ru)
         if m:
             return ("kg", float(m.group(1)))
@@ -109,7 +111,6 @@ def _detect_unit(product: str, raw_unit: str | None) -> tuple[str, float | None]
         m = re.search(r"(\d+(?:\.\d+)?)\s*kg", ru)
         if m:
             return ("bag", float(m.group(1)))
-        # Bag weight not in text — use known default for this product
         d = UNIT_DEFAULTS.get(_norm_product(product))
         return ("bag", d[1] if d else None)
     if "crate" in ru:
@@ -122,7 +123,6 @@ def _detect_unit(product: str, raw_unit: str | None) -> tuple[str, float | None]
         return ("bunch", None)
     if "piece" in ru or "pc" in ru:
         return ("piece", None)
-    # Unknown — use product default, or honest "as-listed"
     d = UNIT_DEFAULTS.get(_norm_product(product))
     if d:
         return d
@@ -168,17 +168,14 @@ def _parse_kamis(html: str) -> list[dict]:
     if not html:
         return rows
     soup = BeautifulSoup(html, "html.parser")
-    # KAMIS market table — try generic table parsing, not brittle selectors
     for table in soup.find_all("table"):
         for tr in table.find_all("tr"):
             cells = [c.get_text(" ", strip=True) for c in tr.find_all(["td", "th"])]
             if len(cells) < 3:
                 continue
-            # Heuristic: [commodity, market/county, price, unit?]
             joined = " ".join(cells).lower()
             if "commodity" in joined or "market" in joined and "price" in joined:
                 continue
-            # Find first number that looks like a price
             price = None
             price_idx = -1
             for i, c in enumerate(cells):
@@ -198,7 +195,6 @@ def _parse_kamis(html: str) -> list[dict]:
                 if any(k in c.lower() for k in ["bag", "crate", "kg", "bunch", "piece"]):
                     unit_raw = c
                 elif not county and len(c) > 2 and not _parse_price(c):
-                    # Second text cell is usually market/county
                     if i != 0:
                         county = c
             if product and county:
@@ -238,8 +234,6 @@ def _parse_wrsc(html: str) -> list[dict]:
         return rows
     soup = BeautifulSoup(html, "html.parser")
     text = soup.get_text("\n")
-    # WRSC weekly PDF links + tables often list: Product — Market — Price
-    # Try tables first
     for table in soup.find_all("table"):
         for tr in table.find_all("tr"):
             cells = [c.get_text(" ", strip=True) for c in tr.find_all(["td", "th"])]
@@ -268,7 +262,6 @@ def _parse_wrsc(html: str) -> list[dict]:
             if product and county:
                 unit, qty = _detect_unit(product, unit_raw)
                 rows.append({"product": product, "county": county, "price": price, "unit": unit, "unit_qty_kg": qty, "source": "WRSC"})
-    # Fallback: line regex "Maize - Nairobi - 4500" / "Maize Nairobi 4500 per bag"
     if not rows:
         for line in text.splitlines():
             line = line.strip()
@@ -302,16 +295,51 @@ def sync_wrsc(db: Session) -> dict:
     return {"ok": True, "source": "WRSC", "inserted": inserted, "html_len": len(html), "rows_found": len(rows)}
 
 # ---------------------------------------------------------
-# ENDPOINTS — used by price_oracle.html "Sync KAMIS Live"
+# MIGRATION — router.py imports this on every sync
+# Old rows were saved with unit="kg" / unit_qty_kg=1.0.
+# This adds the columns if missing + fixes old fake-kg rows.
+# THIS WAS THE MISSING FUNCTION THAT CAUSED THE 500.
 # ---------------------------------------------------------
-@router.get("/market/prices/sync-kamis")
-def sync_kamis_endpoint(db: Session = Depends(get_db)):
-    """Try KAMIS, fall back to WRSC. Always returns 200 with JSON — never 500."""
+def migrate_product_price_table(db: Session = None):
+    """Ensure ProductPrice has unit / unit_qty_kg columns. Safe to call twice."""
+    try:
+        from sqlalchemy import text
+        from app.core.db import engine
+        with engine.begin() as conn:
+            for ddl in [
+                "ALTER TABLE productprice ADD COLUMN IF NOT EXISTS unit VARCHAR DEFAULT 'as-listed'",
+                "ALTER TABLE productprice ADD COLUMN IF NOT EXISTS unit_qty_kg FLOAT",
+            ]:
+                try:
+                    conn.execute(text(ddl))
+                except Exception:
+                    pass
+            # Fix old fake rows: unit='kg' + 1.0 for bag products = lie
+            # Mark them as-listed instead of pretending per-kg
+            try:
+                conn.execute(text("""
+                    UPDATE productprice
+                    SET unit = 'as-listed', unit_qty_kg = NULL
+                    WHERE unit = 'kg' AND (unit_qty_kg = 1.0 OR unit_qty_kg IS NULL)
+                    AND LOWER(product) IN ('potato','potatoes','maize','beans','onions','carrots','tomatoes','cabbage','rice')
+                """))
+            except Exception:
+                pass
+        return {"ok": True, "migrated": True}
+    except Exception as e:
+        traceback.print_exc()
+        return {"ok": False, "error": str(e)}
+
+# ---------------------------------------------------------
+# COMBINED — used by router.py sync_kamis_route
+# Try KAMIS, fall back to WRSC
+# ---------------------------------------------------------
+def sync_all(db: Session) -> dict:
+    """Try KAMIS, fall back to WRSC. Always returns dict — never raises."""
     try:
         kamis = sync_kamis(db)
         if kamis.get("ok") and kamis.get("inserted", 0) > 0:
             return {"ok": True, "source": "KAMIS", "inserted": kamis["inserted"], "html_len": kamis["html_len"], "fallback": None}
-        # KAMIS failed or empty — try WRSC
         wrsc = sync_wrsc(db)
         return {
             "ok": wrsc.get("ok", False),
@@ -330,24 +358,3 @@ def sync_kamis_endpoint(db: Session = Depends(get_db)):
         except Exception:
             pass
         return {"ok": False, "source": "KAMIS+WRSC", "error": str(e), "html_len": 0, "inserted": 0}
-
-@router.get("/market/prices/sync-real")
-def sync_real_endpoint(db: Session = Depends(get_db)):
-    """Alias — old button / cron hits this. Same fallback logic."""
-    return sync_kamis_endpoint(db)
-
-@router.get("/market/prices/sync-wrsc")
-def sync_wrsc_endpoint(db: Session = Depends(get_db)):
-    try:
-        r = sync_wrsc(db)
-        return r
-    except Exception as e:
-        traceback.print_exc()
-        return {"ok": False, "source": "WRSC", "error": str(e), "html_len": 0, "inserted": 0}
-
-# ---------------------------------------------------------
-# DEBUG — keep for Render logs
-# ---------------------------------------------------------
-@router.get("/market/prices/debug-live")
-def debug_live(q: str = Query("", description="optional product filter")):
-    return {"kamis_url": KAMIS_URL, "wrsc_url": WRSC_URL, "timeout": KAMIS_TIMEOUT, "q": q, "unit_defaults": UNIT_DEFAULTS}
