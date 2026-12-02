@@ -1,8 +1,8 @@
 # app/modules/pricing_engine/live.py
-# FULL FINAL — CORRECTED — KAMIS + WRSC fallback + real units (bag vs kg)
+# FULL FINAL — CORRECTED v3 — KAMIS + WRSC fallback + real units (bag vs kg)
 # NOTE: helpers ONLY. No @router routes here.
 # router.py owns /market/prices/sync-kamis and imports:
-#   sync_kamis, sync_wrsc, migrate_product_price_table
+#   sync_kamis, sync_wrsc, migrate_product_price_table, sync_all
 from sqlmodel import Session
 from datetime import datetime, timezone, date
 import re
@@ -34,7 +34,6 @@ HEADERS = {
 # Never assume kg. If we know the bag weight, store it.
 # unit_qty_kg = how many kg in 1 unit. None = unknown.
 # ---------------------------------------------------------
-# product -> (default unit, kg per unit)
 UNIT_DEFAULTS = {
     "maize": ("bag", 90.0),
     "maize flour": ("bag", 90.0),
@@ -161,6 +160,18 @@ def _fetch_html(url: str) -> tuple[str, str | None]:
     return "", last_err
 
 # ---------------------------------------------------------
+# DB HELPER — FIX FOR router.py calling sync_kamis() with no arg
+# router.py: sync_kamis()  -> we open our own session
+# other code: sync_kamis(db) -> we use caller's session, don't close it
+# Returns (session, own_bool)
+# ---------------------------------------------------------
+def _get_db_or_open(db):
+    if db is not None:
+        return db, False
+    from app.core.db import engine
+    return Session(engine), True
+
+# ---------------------------------------------------------
 # KAMIS
 # ---------------------------------------------------------
 def _parse_kamis(html: str) -> list[dict]:
@@ -209,21 +220,26 @@ def _parse_kamis(html: str) -> list[dict]:
                 })
     return rows
 
-def sync_kamis(db: Session) -> dict:
-    html, err = _fetch_html(KAMIS_URL)
-    if err:
-        return {"ok": False, "source": "KAMIS", "error": err, "html_len": 0, "inserted": 0}
-    rows = _parse_kamis(html)
-    inserted = 0
-    for r in rows:
-        if _upsert_price(db, r["product"], r["county"], r["price"], r["unit"], r["unit_qty_kg"], "KAMIS"):
-            inserted += 1
+def sync_kamis(db: Session = None) -> dict:
+    db, _own = _get_db_or_open(db)
     try:
-        db.commit()
-    except Exception as e:
-        db.rollback()
-        return {"ok": False, "source": "KAMIS", "error": f"DB commit: {e}", "html_len": len(html), "inserted": 0}
-    return {"ok": True, "source": "KAMIS", "inserted": inserted, "html_len": len(html), "rows_found": len(rows)}
+        html, err = _fetch_html(KAMIS_URL)
+        if err:
+            return {"ok": False, "source": "KAMIS", "error": err, "html_len": 0, "inserted": 0}
+        rows = _parse_kamis(html)
+        inserted = 0
+        for r in rows:
+            if _upsert_price(db, r["product"], r["county"], r["price"], r["unit"], r["unit_qty_kg"], "KAMIS"):
+                inserted += 1
+        try:
+            db.commit()
+        except Exception as e:
+            db.rollback()
+            return {"ok": False, "source": "KAMIS", "error": f"DB commit: {e}", "html_len": len(html), "inserted": 0}
+        return {"ok": True, "source": "KAMIS", "inserted": inserted, "html_len": len(html), "rows_found": len(rows)}
+    finally:
+        if _own:
+            db.close()
 
 # ---------------------------------------------------------
 # WRSC — FALLBACK when KAMIS times out / blocks Render
@@ -278,27 +294,29 @@ def _parse_wrsc(html: str) -> list[dict]:
             rows.append({"product": product.strip(), "county": county.strip(), "price": price, "unit": unit, "unit_qty_kg": qty, "source": "WRSC"})
     return rows
 
-def sync_wrsc(db: Session) -> dict:
-    html, err = _fetch_html(WRSC_URL)
-    if err:
-        return {"ok": False, "source": "WRSC", "error": err, "html_len": 0, "inserted": 0}
-    rows = _parse_wrsc(html)
-    inserted = 0
-    for r in rows:
-        if _upsert_price(db, r["product"], r["county"], r["price"], r["unit"], r["unit_qty_kg"], "WRSC"):
-            inserted += 1
+def sync_wrsc(db: Session = None) -> dict:
+    db, _own = _get_db_or_open(db)
     try:
-        db.commit()
-    except Exception as e:
-        db.rollback()
-        return {"ok": False, "source": "WRSC", "error": f"DB commit: {e}", "html_len": len(html), "inserted": 0}
-    return {"ok": True, "source": "WRSC", "inserted": inserted, "html_len": len(html), "rows_found": len(rows)}
+        html, err = _fetch_html(WRSC_URL)
+        if err:
+            return {"ok": False, "source": "WRSC", "error": err, "html_len": 0, "inserted": 0}
+        rows = _parse_wrsc(html)
+        inserted = 0
+        for r in rows:
+            if _upsert_price(db, r["product"], r["county"], r["price"], r["unit"], r["unit_qty_kg"], "WRSC"):
+                inserted += 1
+        try:
+            db.commit()
+        except Exception as e:
+            db.rollback()
+            return {"ok": False, "source": "WRSC", "error": f"DB commit: {e}", "html_len": len(html), "inserted": 0}
+        return {"ok": True, "source": "WRSC", "inserted": inserted, "html_len": len(html), "rows_found": len(rows)}
+    finally:
+        if _own:
+            db.close()
 
 # ---------------------------------------------------------
 # MIGRATION — router.py imports this on every sync
-# Old rows were saved with unit="kg" / unit_qty_kg=1.0.
-# This adds the columns if missing + fixes old fake-kg rows.
-# THIS WAS THE MISSING FUNCTION THAT CAUSED THE 500.
 # ---------------------------------------------------------
 def migrate_product_price_table(db: Session = None):
     """Ensure ProductPrice has unit / unit_qty_kg columns. Safe to call twice."""
@@ -314,8 +332,6 @@ def migrate_product_price_table(db: Session = None):
                     conn.execute(text(ddl))
                 except Exception:
                     pass
-            # Fix old fake rows: unit='kg' + 1.0 for bag products = lie
-            # Mark them as-listed instead of pretending per-kg
             try:
                 conn.execute(text("""
                     UPDATE productprice
@@ -334,8 +350,9 @@ def migrate_product_price_table(db: Session = None):
 # COMBINED — used by router.py sync_kamis_route
 # Try KAMIS, fall back to WRSC
 # ---------------------------------------------------------
-def sync_all(db: Session) -> dict:
+def sync_all(db: Session = None) -> dict:
     """Try KAMIS, fall back to WRSC. Always returns dict — never raises."""
+    db, _own = _get_db_or_open(db)
     try:
         kamis = sync_kamis(db)
         if kamis.get("ok") and kamis.get("inserted", 0) > 0:
@@ -358,3 +375,6 @@ def sync_all(db: Session) -> dict:
         except Exception:
             pass
         return {"ok": False, "source": "KAMIS+WRSC", "error": str(e), "html_len": 0, "inserted": 0}
+    finally:
+        if _own:
+            db.close()
