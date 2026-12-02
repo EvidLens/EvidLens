@@ -47,6 +47,13 @@ class ValueChainStage(str, enum.Enum):
     RETAIL = "retail"
     SUPERMARKET = "supermarket"
 
+# Aliases - seed.py and other files use old names
+PriceStage = ValueChainStage
+Stage = ValueChainStage
+PriceSource = PriceSourceType
+SourceType = PriceSourceType
+Category = CommodityCategory
+
 # ------------------------------------------------------------------
 # Commodity / Market / Grade
 # ------------------------------------------------------------------
@@ -331,3 +338,7 @@ class DataSourceStatus(Base):
     is_ok = Column(Boolean, default=True)
     rows = Column(Integer, default=0)
     updated_at = Column(DateTime, default=now)
+
+# Final aliases for any other old names
+Price = PricePoint
+PriceHistory = PricePoint
