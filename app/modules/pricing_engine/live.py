@@ -80,14 +80,19 @@ def _freshness(obs, now):
 
 def sync_kamis() -> dict:
     try:
-        resp = requests.get(KAMIS_URL, headers=HEADERS, timeout=30)
+        # FIX: 30s -> 12s, was hanging the button forever
+        resp = requests.get(KAMIS_URL, headers=HEADERS, timeout=12)
         resp.raise_for_status()
+        html_len = len(resp.text or "")
         rows = _parse_kamis(resp.text)
+        # FIX: never try to insert 5000 rows in one request
+        rows = rows[:500]
     except Exception as e:
-        return {"status": "fetch_failed", "source": "KAMIS", "error": str(e), "inserted": 0, "updated": 0}
+        return {"status": "fetch_failed", "source": "KAMIS", "error": str(e), "inserted": 0, "updated": 0, "html_len": 0}
 
     if not rows:
-        return {"status": "fetch_failed", "source": "KAMIS", "error": "No rows parsed - KAMIS layout may have changed", "inserted": 0, "updated": 0}
+        # Return html_len so we can tell if KAMIS returned empty / blocked / JS page
+        return {"status": "fetch_failed", "source": "KAMIS", "error": "No rows parsed - KAMIS layout may have changed or page needs JS", "inserted": 0, "updated": 0, "html_len": html_len}
 
     inserted = updated = 0
     now = datetime.now(timezone.utc)
@@ -125,7 +130,7 @@ def sync_kamis() -> dict:
                 ))
                 inserted += 1
         db.commit()
-    return {"status": "ok", "source": "KAMIS", "inserted": inserted, "updated": updated, "total_rows": len(rows)}
+    return {"status": "ok", "source": "KAMIS", "inserted": inserted, "updated": updated, "total_rows": len(rows), "html_len": html_len}
 
 def migrate_product_price_table():
     """Add new columns to old table. Safe to run every deploy."""
