@@ -325,3 +325,16 @@ class DataSourceStatus(Base):
     is_ok = Column(Boolean, default=True)
     rows = Column(Integer, default=0)
     updated_at = Column(DateTime, default=now)
+
+class DecisionLog(SQLModel, table=True):
+    __tablename__ = "decisionlog"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    tenant_id: str = "public"
+    user_id: str = ""
+    product: str = ""
+    county: str = ""
+    question: str = ""
+    recommendation: str = ""
+    data_used: str = ""
+    reasoning: str = ""
+    created_at: datetime = Field(default_factory=_now)
