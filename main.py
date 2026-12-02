@@ -52,6 +52,8 @@ from app.modules.location_intel.router import router as location_router
 from app.modules.consumer_voice.router import router as voice_router
 from app.modules.knowledge_base.router import router as kb_router
 from app.modules.report_builder.router import router as reports_router
+from app.modules.core_os.router import router as core_os_router
+from app.modules.core_os.seed import ensure_core_os_seed
 from app.modules.ai_insights.router import router as ai_insights_router
 from app.modules.ai_insights.router import router_api as ai_api_router
 from app.modules.business_os.router import router as business_os_router
@@ -723,11 +725,9 @@ def on_startup():
     except Exception as e:
         print(f"Workspace tables migrate error: {e}")
     try:
-        _seed = seed_all()
-        print(f"SEED DONE: {_seed}")
+        ensure_core_os_seed()
     except Exception as e:
-        print(f"SEED FAILED: {e}")
-        traceback.print_exc()
+        print(f"CORE_OS SEED FAILED: {e}")
     try:
         from app.modules.cron.jobs import scrape_kpin_prices
         from app.modules.cron.jobs import fetch_real_news
@@ -770,6 +770,7 @@ app.include_router(market_router)
 app.include_router(location_router)
 app.include_router(voice_router)
 app.include_router(kb_router)
+app.include_router(core_os_router)
 app.include_router(reports_router)
 app.include_router(ai_insights_router)
 app.include_router(ai_api_router)
