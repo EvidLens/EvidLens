@@ -72,6 +72,7 @@ from app.modules.risk_sentinel.router import router as risk_router
 from app.modules.risk_sentinel.models import Risk, RiskAudit  # noqa: F401
 from app.modules.competitive_engine.settings_router import router as competitive_settings_router
 from app.core.plans import get_plan as get_plan_for_user
+from app.modules.pricing_engine.whatsapp import router as whatsapp_router
 from app.core.seed_master import seed_all
 
 HARDCODED_ADMINS = {"kijjoo98@gmail.com"}
@@ -794,6 +795,7 @@ app.include_router(data.router)
 app.include_router(meta.router)
 app.include_router(pulse_enterprise_router)
 app.include_router(competitive_settings_router)
+app.include_router(whatsapp_router)
 
 def _competitive_page(request: Request, template_name: str, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     if current_user is None:
