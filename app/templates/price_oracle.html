@@ -71,39 +71,57 @@ table{width:100%;border-collapse:collapse;margin-top:16px;font-size:13px}th{text
 async function lookup(){
   const product=document.getElementById('qProduct').value||'Maize';
   const county=document.getElementById('qCounty').value||'Kenya';
-  const res=await fetch(`/market/prices/api/oracle?product=${encodeURIComponent(product)}&county=${encodeURIComponent(county)}`);
-  const d=await res.json();
   const box=document.getElementById('result'); box.style.display='block';
-  if(d.status!=='success'){
-    document.getElementById('rTitle').textContent=`No live data — ${d.product} in ${d.county}`;
-    document.getElementById('rMeta').textContent=d.warning||'';
-    document.getElementById('freshBadge').innerHTML='<span class="badge badge-none">NO LIVE DATA</span>';
-    document.getElementById('rToday').textContent='—';document.getElementById('rAvg30').textContent='—';document.getElementById('rAvg7').textContent='—';document.getElementById('rRange').textContent='—';
-    document.getElementById('rHist').innerHTML='';return;
+  document.getElementById('rTitle').textContent='Loading...';
+  document.getElementById('rMeta').textContent='';
+  try{
+    const res=await fetch(`/market/prices/api/oracle?product=${encodeURIComponent(product)}&county=${encodeURIComponent(county)}`);
+    const d=await res.json();
+    if(d.status!=='success'){
+      document.getElementById('rTitle').textContent=`No live data — ${d.product} in ${d.county}`;
+      document.getElementById('rMeta').textContent=d.warning||'No live price in last 90 days.';
+      document.getElementById('freshBadge').innerHTML='<span class="badge badge-none">NO LIVE DATA</span>';
+      document.getElementById('rToday').textContent='—';document.getElementById('rAvg30').textContent='—';document.getElementById('rAvg7').textContent='—';document.getElementById('rRange').textContent='—';
+      document.getElementById('rWholesale').textContent='—';document.getElementById('rRetail').textContent='—';
+      document.getElementById('rTrend').textContent='—';document.getElementById('rConf').textContent='—';document.getElementById('rCount').textContent='0';
+      document.getElementById('rSource').textContent='—';
+      document.getElementById('rHist').innerHTML='<tr><td colspan="5">No history — click Sync KAMIS Live, then Check Price again</td></tr>';
+      return;
+    }
+    const f=d.freshness||'unknown';
+    const badge=f==='live'?'<span class="badge badge-live">🟢 LIVE — Today / Yesterday</span>':f==='stale'?'<span class="badge badge-stale">🟡 STALE — 2-7 days ago</span>':'<span class="badge badge-old">🔴 OLD — 7+ days ago</span>';
+    document.getElementById('freshBadge').innerHTML=badge;
+    document.getElementById('rTitle').textContent=`${d.product} — ${d.county}`;
+    document.getElementById('rMeta').textContent=`Market: ${d.market||'—'} • Observed: ${d.observed_date?d.observed_date.slice(0,10):'—'} • Source: ${d.source||'—'}`;
+    document.getElementById('rToday').textContent=d.today_price_kes!=null?'KES '+d.today_price_kes:'—';
+    document.getElementById('rAvg30').textContent=d.avg_30d_kes!=null?'KES '+d.avg_30d_kes:'—';
+    document.getElementById('rAvg7').textContent=d.avg_7d_kes!=null?'KES '+d.avg_7d_kes:'—';
+    document.getElementById('rRange').textContent=(d.min_kes!=null&&d.max_kes!=null)?`KES ${d.min_kes} — ${d.max_kes}`:'—';
+    document.getElementById('rWholesale').textContent=d.wholesale_kes!=null?'KES '+d.wholesale_kes:'—';
+    document.getElementById('rRetail').textContent=d.retail_kes!=null?'KES '+d.retail_kes:'—';
+    document.getElementById('rTrend').textContent=`${d.trend||'—'} (${d.trend_pct_30d!=null?d.trend_pct_30d+'%':''})`;
+    document.getElementById('rConf').textContent=d.confidence||'—';
+    document.getElementById('rCount').textContent=d.count||0;
+    document.getElementById('rSource').textContent=d.source||'—';
+    const lu=document.getElementById('rSourceUrl'); if(d.source_url){lu.href=d.source_url;lu.style.display='inline';}else{lu.style.display='none';}
+    const warn=document.getElementById('rWarn'); if(d.warning){warn.style.display='block';warn.textContent=d.warning;}else{warn.style.display='none';}
+    document.getElementById('rHist').innerHTML=(d.history||[]).map(h=>`<tr><td>${(h.observed_date||h.date||'').slice(0,10)}</td><td>${h.market||'—'}</td><td>${h.county||''}</td><td>KES ${h.price}</td><td>${h.freshness||''}</td></tr>`).join('')||'<tr><td colspan="5">No history</td></tr>';
+  }catch(e){
+    document.getElementById('rTitle').textContent='Could not load price';
+    document.getElementById('rMeta').textContent='API error: '+e.message+' — try again, or open /market/prices/api/oracle?product=Maize&county=Nyeri directly';
   }
-  const f=d.freshness||'unknown';
-  const badge=f==='live'?'<span class="badge badge-live">🟢 LIVE — Today / Yesterday</span>':f==='stale'?'<span class="badge badge-stale">🟡 STALE — 2-7 days ago</span>':'<span class="badge badge-old">🔴 OLD — 7+ days ago</span>';
-  document.getElementById('freshBadge').innerHTML=badge;
-  document.getElementById('rTitle').textContent=`${d.product} — ${d.county}`;
-  document.getElementById('rMeta').textContent=`Market: ${d.market||'—'} • Observed: ${d.observed_date?d.observed_date.slice(0,10):'—'} • Source: ${d.source||'—'}`;
-  document.getElementById('rToday').textContent=d.today_price_kes!=null?'KES '+d.today_price_kes:'—';
-  document.getElementById('rAvg30').textContent=d.avg_30d_kes!=null?'KES '+d.avg_30d_kes:'—';
-  document.getElementById('rAvg7').textContent=d.avg_7d_kes!=null?'KES '+d.avg_7d_kes:'—';
-  document.getElementById('rRange').textContent=(d.min_kes!=null&&d.max_kes!=null)?`KES ${d.min_kes} — ${d.max_kes}`:'—';
-  document.getElementById('rWholesale').textContent=d.wholesale_kes!=null?'KES '+d.wholesale_kes:'—';
-  document.getElementById('rRetail').textContent=d.retail_kes!=null?'KES '+d.retail_kes:'—';
-  document.getElementById('rTrend').textContent=`${d.trend||'—'} (${d.trend_pct_30d!=null?d.trend_pct_30d+'%':''})`;
-  document.getElementById('rConf').textContent=d.confidence||'—';
-  document.getElementById('rCount').textContent=d.count||0;
-  document.getElementById('rSource').textContent=d.source||'—';
-  const lu=document.getElementById('rSourceUrl'); if(d.source_url){lu.href=d.source_url;lu.style.display='inline';}else{lu.style.display='none';}
-  const warn=document.getElementById('rWarn'); if(d.warning){warn.style.display='block';warn.textContent=d.warning;}else{warn.style.display='none';}
-  document.getElementById('rHist').innerHTML=(d.history||[]).map(h=>`<tr><td>${(h.observed_date||h.date||'').slice(0,10)}</td><td>${h.market||'—'}</td><td>${h.county||''}</td><td>KES ${h.price}</td><td>${h.freshness||''}</td></tr>`).join('')||'<tr><td colspan="5">No history</td></tr>';
 }
 async function syncKamis(){
-  document.getElementById('syncMsg').textContent='Syncing KAMIS... please wait...';
-  const r=await fetch('/market/prices/sync-kamis'); const d=await r.json();
-  document.getElementById('syncMsg').textContent=d.status==='ok'?`✅ KAMIS synced: +${d.inserted} new, ${d.updated} updated, ${d.total_rows} rows parsed.`:`❌ Sync failed: ${d.error||''} — showing last real prices only.`;
+  document.getElementById('syncMsg').textContent='Syncing KAMIS... please wait max 15s...';
+  try{
+    const ctrl=new AbortController(); const t=setTimeout(()=>ctrl.abort(), 20000);
+    const r=await fetch('/market/prices/sync-kamis', {signal: ctrl.signal}); clearTimeout(t);
+    const d=await r.json();
+    document.getElementById('syncMsg').textContent=d.status==='ok'?`✅ KAMIS synced: +${d.inserted} new, ${d.updated} updated, ${d.total_rows} rows parsed.`:`❌ Sync failed: ${d.error||''} — showing last real prices only. (html_len=${d.html_len||0})`;
+    lookup();
+  }catch(e){
+    document.getElementById('syncMsg').textContent='❌ Sync timed out (KAMIS site slow). Try again in 1 min, or check /market/prices/sync-kamis directly.';
+  }
 }
 lookup();
 </script>
