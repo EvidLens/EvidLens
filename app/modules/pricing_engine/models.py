@@ -14,6 +14,11 @@ from sqlalchemy.orm import relationship
 from app.core.database import Base
 import enum
 
+try:
+    from sqlmodel import SQLModel
+except ImportError:
+    SQLModel = Base
+
 def now():
     return datetime.utcnow()
 
