@@ -15,7 +15,8 @@ from app.modules.risk_sentinel.models import Risk
 
 router = APIRouter()
 templates = Jinja2Templates(directory="app/templates")
-TEMPLATE_ALIASES = {"demand.html": "market_demand.html", "prices.html": "market_prices.html", "counties.html": "location_counties.html", "risk.html": "market_risk.html", "voice.html": "voice.html", "voices.html": "voice.html"}
+# FIX: removed "prices.html": "market_prices.html" — old Price Oracle template must never be used as fallback
+TEMPLATE_ALIASES = {"demand.html": "market_demand.html", "counties.html": "location_counties.html", "risk.html": "market_risk.html", "voice.html": "voice.html", "voices.html": "voice.html"}
 
 PUBLIC_PAGES = {"/login", "/signup", "/forgot-password", "/reset-password", "/privacy", "/terms", "/pricing", "/about", "/contact", "/help", "/changelog"}
 
@@ -173,6 +174,12 @@ def _risk_data(request: Request, db: Session, user):
 # NOTE: /security below is DIFFERENT — it renders security.html,
 # not market_risk.html, so it stays here.
 # ---------------------------------------------------------
+# ---------------------------------------------------------
+# PRICE ORACLE - DELETED from pages.py
+# /market/prices is now ONLY in app/modules/pricing_engine/router.py
+# Do NOT re-add it here - it served old market_prices.html
+# from MarketMetric and fought with price_oracle.html.
+# ---------------------------------------------------------
 
 @router.get("/market/export", response_class=HTMLResponse)
 def export_navigator_page(request: Request, db: Session = Depends(get_db), user: AuthUser = Depends(get_current_user_optional)):
@@ -261,22 +268,6 @@ def counties_page(request: Request, db: Session = Depends(get_db), user: AuthUse
         counties = []
         count_map = {}
     return safe_template(request, "location_counties.html", {"request": request, "current_user": user, "counties": counties, "count_map": count_map}, "Counties")
-
-@router.get("/market/prices", response_class=HTMLResponse)
-def prices_page(request: Request, db: Session = Depends(get_db), user: AuthUser = Depends(get_current_user_optional)):
-    redir = _needs_login(request, user)
-    if redir is not None:
-        return redir
-    try:
-        prices = list(db.exec(select(MarketMetric).order_by(desc(MarketMetric.created_at)).limit(500)))
-    except Exception as e:
-        print(f"prices query error: {e}")
-        try:
-            db.rollback()
-        except Exception:
-            pass
-        prices = []
-    return safe_template(request, "market_prices.html", {"request": request, "current_user": user, "prices": prices}, "Price Oracle")
 
 @router.get("/market/demand", response_class=HTMLResponse)
 def demand_page(request: Request, db: Session = Depends(get_db), user: AuthUser = Depends(get_current_user_optional)):
@@ -489,12 +480,3 @@ def forgot_page(request: Request):
 @router.get("/reset-password", response_class=HTMLResponse)
 def reset_page(request: Request, token: str = ""):
     return safe_template(request, "reset.html", {"request": request, "token": token}, "Reset Password")
-
-@router.get("/about", response_class=HTMLResponse)
-def about(request: Request, db: Session = Depends(get_db)):
-    try:
-        real_count = db.exec(select(func.count()).select_from(MarketMetric).where(MarketMetric.created_at >= datetime.now() - timedelta(hours=48))).first() or 0
-    except Exception:
-        real_count = 0
-    data = {"current_version": "2.6.4", "last_updated": str(datetime.now().date()), "stats": {"counties_covered": 47, "lanes": 9, "modules": 12, "real_records": real_count}, "company": {"name": "EvidLens Ltd", "address": "Kimathi House, 2nd Floor, Nyeri, 10100, Kenya"}}
-    return safe_template(request, "about.html", {"request": request, "data": data}, "About EvidLens")
