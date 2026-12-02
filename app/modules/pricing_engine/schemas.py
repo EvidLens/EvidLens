@@ -460,6 +460,38 @@ class EsgAppendixResponse(BaseModel):
     note: str
     disclaimer: str
 
+class FairPriceResponse(BaseModel):
+    product: str
+    county: str = ""
+    fair_price: float | None = None
+    fair_price_per_kg: float | None = None
+    unit: str = "bag"
+    price_range: list[float] = []
+    n_prices: int = 0
+    confidence: str = "LOW"
+    verdict: str = "NO_DATA"
+
+class LandedCostResponse(BaseModel):
+    product: str
+    qty: float = 1.0
+    landed_cost_per_unit: float = 0.0
+    total_landed_cost: float = 0.0
+
+class ArbitrageOpportunity(BaseModel):
+    commodity_code: str
+    buy_market: str = ""
+    sell_market: str = ""
+    buy_price: float = 0.0
+    sell_price: float = 0.0
+    margin_pct: float = 0.0
+    margin_per_unit: float = 0.0
+
+class AlertRuleCreate(BaseModel):
+    product: str
+    county: str
+    condition: str = "below"
+    threshold: float = 0.0
+
 # ------------------------------------------------------------------
 # Oracle Full / External API
 # ------------------------------------------------------------------
