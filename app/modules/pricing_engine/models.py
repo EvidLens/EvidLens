@@ -15,9 +15,11 @@ from app.core.database import Base
 import enum
 
 try:
-    from sqlmodel import SQLModel
+    from sqlmodel import SQLModel, Field
 except ImportError:
     SQLModel = Base
+    def Field(default=None, primary_key=False, **kwargs):
+        return default
 
 def now():
     return datetime.utcnow()
@@ -56,7 +58,7 @@ class Commodity(Base):
     name = Column(String(120), nullable=False)
     category = Column(SAEnum(CommodityCategory), nullable=False, default=CommodityCategory.CROPS)
     default_unit = Column(String(30), nullable=False, default="bag")
-    unit_qty_kg = Column(Float, nullable=True)  # kg per default unit, e.g. 90 for maize bag
+    unit_qty_kg = Column(Float, nullable=True)
     description = Column(Text, nullable=True)
     is_active = Column(Boolean, default=True)
     meta = Column(JSON, default=dict)
@@ -80,7 +82,7 @@ class QualityGrade(Base):
 
     id = Column(Integer, primary_key=True)
     commodity_id = Column(Integer, ForeignKey("po_commodities.id"), nullable=False)
-    code = Column(String(30), nullable=False)          # e.g. GRADE_1, MOISTURE_13
+    code = Column(String(30), nullable=False)
     name = Column(String(80), nullable=False)
     description = Column(Text)
     sort_order = Column(Integer, default=0)
@@ -102,7 +104,6 @@ class PricePoint(Base):
     market_id = Column(Integer, ForeignKey("po_markets.id"), nullable=True)
     grade_id = Column(Integer, ForeignKey("po_quality_grades.id"), nullable=True)
 
-    # Denormalised for fast API (no joins needed in oracle response)
     commodity_code = Column(String(50), index=True)
     commodity_name = Column(String(120))
     market_code = Column(String(50), index=True)
@@ -114,13 +115,13 @@ class PricePoint(Base):
     price_date = Column(Date, nullable=False, index=True)
     unit = Column(String(30), nullable=False, default="bag")
     unit_qty_kg = Column(Float, nullable=True)
-    price = Column(Float, nullable=False)              # KES per unit, as listed
+    price = Column(Float, nullable=False)
     price_per_kg = Column(Float, nullable=True)
     source_type = Column(SAEnum(PriceSourceType), nullable=False, default=PriceSourceType.OFFICIAL)
-    source_name = Column(String(100))                  # KAMIS, WRSC, TraderXYZ...
+    source_name = Column(String(100))
     is_verified = Column(Boolean, default=False)
-    confidence = Column(Float, default=1.0)            # 0-1
-    freshness = Column(String(20), default="STALE")    # FRESH / 1-3 DAYS / STALE
+    confidence = Column(Float, default=1.0)
+    freshness = Column(String(20), default="STALE")
     collected_at = Column(DateTime, default=now)
     raw_payload = Column(JSON, nullable=True)
 
@@ -190,7 +191,7 @@ class Supplier(Base):
     on_time_pct = Column(Float, default=100.0)
     rating_quality = Column(Float, default=0.0)
     quality = Column(Float, default=5.0)
-    avg_price_delta_pct = Column(Float, default=0.0)   # vs fair price
+    avg_price_delta_pct = Column(Float, default=0.0)
     is_active = Column(Boolean, default=True)
     meta = Column(JSON, default=dict)
 
@@ -246,7 +247,7 @@ class AlertRule(Base):
     product = Column(String(120), default="")
     market_id = Column(Integer, ForeignKey("po_markets.id"), nullable=True)
     county = Column(String(80), default="")
-    condition = Column(String(30))          # above, below, change_pct
+    condition = Column(String(30))
     threshold = Column(Float)
     channel = Column(String(30), default="in-app")
     is_active = Column(Boolean, default=True)
@@ -302,7 +303,7 @@ class Consortium(Base):
     tenant_id = Column(String(80), nullable=False, index=True)
     name = Column(String(150), nullable=False)
     county = Column(String(80), default="")
-    type = Column(String(30), default="livestock")  # livestock, crops, mixed
+    type = Column(String(30), default="livestock")
     members = Column(Integer, default=0)
     created_at = Column(DateTime, default=now)
 
@@ -330,16 +331,3 @@ class DataSourceStatus(Base):
     is_ok = Column(Boolean, default=True)
     rows = Column(Integer, default=0)
     updated_at = Column(DateTime, default=now)
-
-class DecisionLog(SQLModel, table=True):
-    __tablename__ = "decisionlog"
-    id: Optional[int] = Field(default=None, primary_key=True)
-    tenant_id: str = "public"
-    user_id: str = ""
-    product: str = ""
-    county: str = ""
-    question: str = ""
-    recommendation: str = ""
-    data_used: str = ""
-    reasoning: str = ""
-    created_at: datetime = Field(default_factory=_now)
