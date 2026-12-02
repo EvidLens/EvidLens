@@ -34,8 +34,8 @@ table{width:100%;border-collapse:collapse;margin-top:16px;font-size:13px}th{text
 <main class="container">
 <div class="card">
 <div class="search">
-<input id="qProduct" placeholder="Product — e.g. Maize, Beans, Potatoes" value="Maize">
-<input id="qCounty" placeholder="County — e.g. Nyeri, Nairobi" value="Nyeri">
+<input id="qProduct" placeholder="Product — e.g. Maize, Beans, Potatoes">
+<input id="qCounty" placeholder="County — e.g. Nyeri, Nairobi, Kiambu, Mombasa">
 <button onclick="lookup()">Check Price</button>
 <button onclick="syncKamis()" style="background:#059669">🔄 Sync KAMIS Live</button>
 </div>
@@ -63,15 +63,21 @@ table{width:100%;border-collapse:collapse;margin-top:16px;font-size:13px}th{text
 
 <div class="card" style="margin-top:20px">
 <h3 style="margin-bottom:8px">How to use</h3>
-<p style="font-size:13px;color:#475569;line-height:1.6">1. Click <b>Sync KAMIS Live</b> to fetch real Ministry of Agriculture prices.<br>2. Search a product + county. If it says <b>No live data</b>, do NOT spend money on an estimated price.<br>3. Always check <b>Observed Date</b> — a price from 7+ days ago is stale.</p>
+<p style="font-size:13px;color:#475569;line-height:1.6">1. Click <b>Sync KAMIS Live</b> to fetch real Ministry of Agriculture prices.<br>2. Search any product + any county. If it says <b>No live data</b>, do NOT spend money on an estimated price.<br>3. Always check <b>Observed Date</b> — a price from 7+ days ago is stale.</p>
 </div>
 <p class="note">Source: KAMIS — Ministry of Agriculture, Kenya (kamis.kilimo.go.ke) + WRSC Weekly. EvidLens does not invent prices.</p>
 </main>
 <script>
 async function lookup(){
-  const product=document.getElementById('qProduct').value||'Maize';
-  const county=document.getElementById('qCounty').value||'Kenya';
+  const product=(document.getElementById('qProduct').value||'').trim();
+  const county=(document.getElementById('qCounty').value||'').trim();
   const box=document.getElementById('result'); box.style.display='block';
+  if(!product || !county){
+    document.getElementById('rTitle').textContent='Type a product and county, then Check Price';
+    document.getElementById('rMeta').textContent='Example: Beans + Nairobi, Maize + Kiambu, Potatoes + Nyeri — any product, any county.';
+    document.getElementById('freshBadge').innerHTML='<span class="badge badge-none">ENTER PRODUCT + COUNTY</span>';
+    return;
+  }
   document.getElementById('rTitle').textContent='Loading...';
   document.getElementById('rMeta').textContent='';
   try{
@@ -108,7 +114,7 @@ async function lookup(){
     document.getElementById('rHist').innerHTML=(d.history||[]).map(h=>`<tr><td>${(h.observed_date||h.date||'').slice(0,10)}</td><td>${h.market||'—'}</td><td>${h.county||''}</td><td>KES ${h.price}</td><td>${h.freshness||''}</td></tr>`).join('')||'<tr><td colspan="5">No history</td></tr>';
   }catch(e){
     document.getElementById('rTitle').textContent='Could not load price';
-    document.getElementById('rMeta').textContent='API error: '+e.message+' — try again, or open /market/prices/api/oracle?product=Maize&county=Nyeri directly';
+    document.getElementById('rMeta').textContent='API error: '+e.message;
   }
 }
 async function syncKamis(){
