@@ -11,7 +11,7 @@ from sqlalchemy import (
     ForeignKey, Text, JSON, Enum as SAEnum, UniqueConstraint, Index
 )
 from sqlalchemy.orm import relationship
-from app.db.base import Base
+from app.core.database import Base
 import enum
 
 def now():
