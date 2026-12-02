@@ -739,6 +739,13 @@ def on_startup():
         print("Weekly Pulse scheduler started - Monday 8am Africa/Nairobi")
         scheduler.add_job(lambda: safe_job(reset_workspace_credits, "CREDITS_RESET"), CronTrigger(day=1, hour=0, minute=0), id="credits_reset", replace_existing=True)
         print("Workspace credits reset scheduler started - 1st of month 00:00")
+        # --- PRICE ORACLE: KAMIS LIVE SYNC (added, no other job touched) ---
+        try:
+            from app.modules.pricing_engine.live import sync_kamis
+            scheduler.add_job(lambda: safe_job(sync_kamis, "KAMIS"), CronTrigger(hour=6, minute=0), id="kamis_sync", replace_existing=True)
+            print("Price Oracle scheduler started - Daily 6am Africa/Nairobi")
+        except Exception as e:
+            print(f"Price Oracle scheduler SKIPPED: {e}")
         scheduler.start()
         print("✓ Scheduler ON - PRODUCTION ONLY, NO SEED")
     except Exception as e:
