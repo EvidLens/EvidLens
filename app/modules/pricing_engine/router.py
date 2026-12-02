@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.templating import Jinja2Templates
 from fastapi.responses import HTMLResponse
-from sqlmodel import Session
+from sqlmodel import Session, select
 from typing import Optional
 
 from app.modules.database import get_session
@@ -13,8 +13,6 @@ from app.modules.pricing_engine.models import ProductPrice
 
 router = APIRouter(prefix="/market/prices", tags=["Price Oracle"])
 templates = Jinja2Templates(directory="app/templates")
-
-# REMOVED: GET "" page route - it conflicted with market_engine GET /market/prices
 
 @router.get("/page", response_class=HTMLResponse)
 def price_oracle_page(request: Request):
@@ -40,7 +38,7 @@ def price(product: str = Query(...), county: str = Query("Kenya"), subcounty: Op
 def price_gated(product: str = Query(...), county: str = Query("Kenya"), plan: str = Query("TRIAL"), db: Session = Depends(get_session)):
     base = get_price_oracle_data(db, product, county)
     if plan.upper() == "TRIAL":
-        return {"product": base.get("product"), "county": base.get("county"), "today_price_kes": base.get("today_price_kes"), "status": base.get("status"), "warning": base.get("warning"), "upgrade": "BASIC for 30-day avg, PRO for forecast + compare + margin"}
+        return {"product": base.get("product"), "county": base.get("county"), "today_price_kes": base.get("today_price_kes"), "status": base.get("status"), "warning": base.get("warning"), "freshness": base.get("freshness"), "observed_date": base.get("observed_date"), "source": base.get("source"), "upgrade": "BASIC for 30-day avg, PRO for forecast + compare + margin"}
     return base
 
 @router.get("/forecast")
@@ -81,39 +79,56 @@ def create_price_alert(product: str = Query(...), county: str = Query("Kenya"), 
 def check_price_alerts(product: str = Query(...), county: str = Query("Kenya"), db: Session = Depends(get_session)):
     return {"triggered": check_alerts(db, product, county)}
 
+# --- REAL LIVE ENDPOINTS ---
+@router.get("/sync-kamis")
+def sync_kamis_route():
+    from app.modules.pricing_engine.live import sync_kamis, migrate_product_price_table
+    migrate_product_price_table()
+    return sync_kamis()
+
+@router.get("/delete-fake")
+def delete_fake_route():
+    from app.modules.pricing_engine.live import delete_fake_seed
+    return delete_fake_seed()
+
+@router.get("/migrate")
+def migrate_route():
+    from app.modules.pricing_engine.live import migrate_product_price_table
+    return migrate_product_price_table()
+
+@router.get("/refresh-freshness")
+def refresh_freshness_route():
+    from app.modules.pricing_engine.live import refresh_freshness
+    return refresh_freshness()
+
+# --- LEGACY sync-real: FIXED - no longer stamps created_at as price date ---
 @router.get("/sync-real")
 def sync_real(db: Session = Depends(get_session)):
-    from sqlmodel import select
     from app.core.models import MarketMetric, KenyaLensBusiness
+    from app.modules.pricing_engine.models import Competitor
     metrics = db.exec(select(MarketMetric).limit(500)).all()
     businesses = db.exec(select(KenyaLensBusiness).limit(500)).all()
     inserted_price = 0
     for m in metrics:
         if not m.product or not m.avg_price_kes:
             continue
-        try:
-            exists = db.exec(select(ProductPrice).where(ProductPrice.product_name == m.product, ProductPrice.county == (m.county or "Nairobi"))).first()
-        except Exception:
-            exists = None
+        exists = db.exec(select(ProductPrice).where(ProductPrice.product_name == m.product, ProductPrice.county == (m.county or "Nairobi"))).first()
         if not exists:
-            try:
-                db.add(ProductPrice(product_name=m.product, price_kes=float(m.avg_price_kes), county=m.county or "Nairobi", unit="kg", unit_qty_kg=1.0, source="MarketMetric", source_url=getattr(m, "source_url", None) or getattr(m, "url", None)))
-                inserted_price += 1
-            except Exception:
-                continue
+            # Use MarketMetric.created_at as observed_date, NOT now()
+            obs = getattr(m, "created_at", None)
+            db.add(ProductPrice(
+                product_name=m.product, price_kes=float(m.avg_price_kes),
+                county=m.county or "Nairobi", unit="kg", unit_qty_kg=1.0,
+                source="MarketMetric", source_url=getattr(m, "source_url", None) or getattr(m, "url", None),
+                observed_date=obs, freshness="old",
+            ))
+            inserted_price += 1
     inserted_comp = 0
     for b in businesses:
-        from app.modules.pricing_engine.models import Competitor
-        try:
-            exists = db.exec(select(Competitor).where(Competitor.name == b.name)).first()
-        except Exception:
-            exists = None
+        exists = db.exec(select(Competitor).where(Competitor.name == b.name)).first()
         if not exists:
-            try:
-                db.add(Competitor(name=b.name, sector=getattr(b, "sector", None) or "General", county=getattr(b, "county", None) or "Nairobi", lat=getattr(b, "lat", None) or 0, lng=getattr(b, "lng", None) or 0))
-                inserted_comp += 1
-            except Exception:
-                continue
+            db.add(Competitor(name=b.name, sector=getattr(b, "sector", None) or "General", county=getattr(b, "county", None) or "Nairobi", lat=getattr(b, "lat", None) or 0, lng=getattr(b, "lng", None) or 0))
+            inserted_comp += 1
     try:
         db.commit()
     except Exception as e:
