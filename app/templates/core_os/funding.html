@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Funding Radar — EvidLens</title>
+<style>
+body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f6f7fb;margin:0;color:#111}
+.top{background:#0f172a;color:#fff;padding:22px 20px}
+.top h1{margin:0 0 4px;font-size:26px}.top p{margin:0;opacity:.85}
+.wrap{max-width:1100px;margin:0 auto;padding:18px 16px 40px}
+.stats{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.card{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:16px}
+.stat b{font-size:28px;display:block}.stat span{color:#64748b;font-size:13px}
+form.filters{display:flex;gap:10px;flex-wrap:wrap}
+form.filters input,form.filters select{padding:11px 12px;border:1px solid #d1d5db;border-radius:10px;font-size:14px;flex:1;min-width:160px}
+form.filters button{background:#0f172a;color:#fff;border:0;border-radius:10px;padding:11px 18px;cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px;margin-top:16px}
+.funder h3{margin:0 0 6px;font-size:17px}.funder h3 a{color:#0f172a;text-decoration:none}
+.badge{display:inline-block;background:#eef2ff;color:#3730a3;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;margin-right:6px}
+.meta{color:#475569;font-size:13px;margin:8px 0}.rate{font-weight:700;font-size:15px}
+.req{font-size:13px;color:#334155;line-height:1.5}.apply{display:inline-block;margin-top:12px;background:#16a34a;color:#fff;padding:9px 14px;border-radius:9px;text-decoration:none;font-weight:600;font-size:14px}
+.detail{display:inline-block;margin-top:12px;margin-left:8px;color:#0f172a;font-weight:600;font-size:14px}
+.empty{text-align:center;padding:40px;color:#64748b}
+a.back{color:#fff}
+</style>
+</head>
+<body>
+<div class="top">
+  <div style="max-width:1100px;margin:0 auto">
+    <div><a class="back" href="/dashboard">← Dashboard</a> &nbsp; <a class="back" href="/reports">← Reports</a></div>
+    <h1>💰 Funding Radar</h1>
+    <p>{{ total or funders|length }} funders in Kenya — Banks, SACCOs, VC, Angels, DFI, Grants. Indicative rates only.</p>
+  </div>
+</div>
+<div class="wrap">
+  <div class="stats">
+    <div class="card stat"><b>{{ total or funders|length }}</b><span>Total funders</span></div>
+    {% for t,c in (stats.by_type or {}).items() %}
+    <div class="card stat"><b>{{ c }}</b><span>{{ t }}</span></div>
+    {% endfor %}
+  </div>
+
+  <div class="card">
+    <form class="filters" method="get" action="/reports/funding">
+      <input name="q" value="{{ q or '' }}" placeholder="Search — e.g. Equity, VC, Grant">
+      <select name="type">
+        <option value="">All Types</option>
+        {% for t in (options.types or []) %}
+        <option value="{{ t }}" {% if type==t %}selected{% endif %}>{{ t }}</option>
+        {% endfor %}
+      </select>
+      <input name="sector" value="{{ sector or '' }}" placeholder="Sector">
+      <input name="county" value="{{ county or '' }}" placeholder="County">
+      <button type="submit">Filter</button>
+    </form>
+  </div>
+
+  {% if error %}<div class="card" style="margin-top:14px;color:#b91c1c">{{ error }}</div>{% endif %}
+
+  <div class="grid">
+    {% for f in funders %}
+    <div class="card funder">
+      <span class="badge">{{ f.type }}</span>
+      <span class="badge">⭐ {{ f.rating }}</span>
+      <h3><a href="/reports/funding/{{ f.id }}">{{ f.name }}</a></h3>
+      <div class="meta">{{ f.sector }} • {{ f.county }}</div>
+      <div class="rate">{{ f.rate_display }}</div>
+      <div class="meta">KES {{ "{:,.0f}".format(f.min_amount) }} — KES {{ "{:,.0f}".format(f.max_amount) }}</div>
+      <div class="req">{{ f.requirements[:220] }}{% if f.requirements|length > 220 %}…{% endif %}</div>
+      <a class="apply" href="{{ f.apply_link }}" target="_blank" rel="noopener">Apply →</a>
+      <a class="detail" href="/reports/funding/{{ f.id }}">Details →</a>
+    </div>
+    {% else %}
+    <div class="card empty">No funders found. Try clearing filters.</div>
+    {% endfor %}
+  </div>
+
+  <p style="color:#64748b;font-size:12px;margin-top:20px">Indicative rate only. Confirm full cost in writing before signing. EvidLens does not lend.</p>
+</div>
+</body>
+</html>
