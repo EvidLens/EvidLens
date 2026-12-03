@@ -254,3 +254,17 @@ async def sync_all_products(db: Session, products: list[str] | None = None) -> d
         except Exception:
             continue
     return {"products": len(prods), "rows_synced": total, "at": datetime.utcnow().isoformat()}
+
+# ------------------------------------------------------------------
+# Scheduler entry points - main.py / scheduler expects these names
+# ------------------------------------------------------------------
+async def sync_kamis(db: Session, product: str | None = None, county: str = "") -> dict:
+    """Scheduler calls this. KAMIS is one collector inside collect_all()."""
+    if product:
+        return await sync_live(db, product, county)
+    return await sync_all_products(db)
+
+# Aliases - scheduler / other code may use any of these names
+sync_prices = sync_kamis
+sync_all = sync_all_products
+run_sync = sync_kamis
