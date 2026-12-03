@@ -15,6 +15,7 @@ from fastapi.templating import Jinja2Templates
 from fastapi.responses import HTMLResponse
 from fastapi.responses import RedirectResponse
 from starlette.middleware.sessions import SessionMiddleware
+from flask import request, jsonify
 from sqlmodel import Session
 from sqlmodel import select
 from sqlmodel import func
@@ -75,6 +76,7 @@ from app.core.plans import get_plan as get_plan_for_user
 from app.modules.pricing_engine.whatsapp import router as whatsapp_router
 from app.core.seed_master import seed_all
 from app.modules.pricing_engine.oracle_api import router as oracle_api_router
+from app.modules.pricing_engine.production import get_guide_with_county
 
 HARDCODED_ADMINS = {"kijjoo98@gmail.com"}
 
@@ -1127,6 +1129,12 @@ def price_production_oracle_page(request: Request, current_user: Optional[AuthUs
 @app.get("/oracle", response_class=HTMLResponse)
 def oracle_alias(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     return _price_oracle_page(request, current_user, db)
+
+@app.route("/api/production/guide")
+def api_production_guide():
+    product = request.args.get("commodity") or request.args.get("product")
+    county = request.args.get("county") or ""
+    return jsonify(get_guide_with_county(product, county))
 if __name__ == "__main__":
     import uvicorn
     port = int(os.getenv("PORT", 8000))
