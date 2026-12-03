@@ -1098,6 +1098,35 @@ def debug_whoami(request: Request, current_user: Optional[AuthUser] = Depends(ge
     ws = _get_active_workspace(db, current_user, request=request)
     plan = _effective_plan(ws, current_user, db=db)
     return {"email_in_db": getattr(current_user, "email", None), "is_admin_plans_py": _plans_is_admin(current_user), "is_admin_main_py_hardcoded": _is_admin(current_user), "admin_emails_loaded": sorted(list(ADMIN_EMAILS)), "admin_email_env_raw": os.getenv("ADMIN_EMAIL"), "active_workspace_id": str(ws.id) if ws else None, "active_workspace_found": ws is not None, "active_workspace_plan_in_db": getattr(ws, "plan", None) if ws else None, "effective_plan": plan["code"], "effective_engines": plan["engines"], "module_count_should_be": len(plan["engines"])}
+# ============================================================
+# PRICE & PRODUCTION ORACLE — Added only, nothing else touched
+# Serves app/templates/price_oracle.html
+# Does NOT override /market/prices (that stays in pricing_engine_router)
+# New entry point: /price-oracle
+# ============================================================
+def _price_oracle_page(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
+    if current_user is None:
+        return RedirectResponse(url="/login", status_code=302)
+    _ws = _get_active_workspace(db, current_user, request=request)
+    _plan = _effective_plan(_ws, current_user, db=db)
+    ctx = {"request": request, "current_user": current_user, "workspaces": _get_workspaces_for_user(db, current_user.id), "current_workspace_id": str(_ws.id) if _ws else None, "is_admin": _is_admin(current_user), "plan_code": _plan["code"]}
+    try:
+        return templates.TemplateResponse("price_oracle.html", ctx)
+    except Exception as e:
+        print(f"TemplateNotFound: price_oracle.html - falling back to dashboard.html - {e}")
+        return templates.TemplateResponse("dashboard.html", {**ctx, "missing_template": "price_oracle.html"})
+
+@app.get("/price-oracle", response_class=HTMLResponse)
+def price_oracle_page(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
+    return _price_oracle_page(request, current_user, db)
+
+@app.get("/price-production-oracle", response_class=HTMLResponse)
+def price_production_oracle_page(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
+    return _price_oracle_page(request, current_user, db)
+
+@app.get("/oracle", response_class=HTMLResponse)
+def oracle_alias(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
+    return _price_oracle_page(request, current_user, db)
 if __name__ == "__main__":
     import uvicorn
     port = int(os.getenv("PORT", 8000))
