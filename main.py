@@ -9,13 +9,13 @@ load_dotenv()
 from fastapi import FastAPI
 from fastapi import Request
 from fastapi import Depends
+from fastapi import Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from fastapi.responses import HTMLResponse
 from fastapi.responses import RedirectResponse
 from starlette.middleware.sessions import SessionMiddleware
-from flask import request, jsonify
 from sqlmodel import Session
 from sqlmodel import select
 from sqlmodel import func
@@ -1130,11 +1130,14 @@ def price_production_oracle_page(request: Request, current_user: Optional[AuthUs
 def oracle_alias(request: Request, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     return _price_oracle_page(request, current_user, db)
 
-@app.route("/api/production/guide")
-def api_production_guide():
-    product = request.args.get("commodity") or request.args.get("product")
-    county = request.args.get("county") or ""
-    return jsonify(get_guide_with_county(product, county))
+@app.get("/api/production/guide")
+def api_production_guide(
+    commodity: str = Query("", description="Commodity e.g. Pigs"),
+    product: str = Query("", description="Alias for commodity"),
+    county: str = Query("", description="County e.g. Turkana")
+):
+    prod = commodity or product
+    return get_guide_with_county(prod, county)
 if __name__ == "__main__":
     import uvicorn
     port = int(os.getenv("PORT", 8000))
