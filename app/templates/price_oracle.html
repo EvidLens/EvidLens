@@ -6,11 +6,12 @@
 <title>EvidLens Price Oracle — Full Production + 20 Engines</title>
 <style>
 *{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,Arial,sans-serif;background:#f6f8f7;color:#0f1e1a}
-header{position:sticky;top:0;z-index:10;background:#0f3d2e;color:#fff;padding:14px 16px}
-header h1{margin:0;font-size:22px}header p{margin:4px 0 0;opacity:.85;font-size:13px}
-.tabs{position:sticky;top:68px;z-index:9;background:#fff;border-bottom:1px solid #e2e8e6;display:flex;flex-wrap:wrap;gap:6px;padding:8px}
-.tabs button{flex:1 1 auto;white-space:normal;text-align:center;border:1px solid #dbe4df;background:#f1f5f3;padding:8px 6px;border-radius:999px;cursor:pointer;font-weight:600;font-size:12px;line-height:1.2}
+header{position:sticky;top:0;z-index:10;background:#0f3d2e;color:#fff;padding:14px 16px;overflow:hidden}
+header h1{margin:0;font-size:20px;white-space:normal;word-break:break-word}header p{margin:4px 0 0;opacity:.85;font-size:12px;white-space:normal}
+.tabs{position:sticky;top:68px;z-index:9;background:#fff;border-bottom:1px solid #e2e8e6;display:grid;grid-template-columns:repeat(5,1fr);gap:6px;padding:8px;overflow:visible}
+.tabs button{white-space:normal;text-align:center;border:1px solid #dbe4df;background:#f1f5f3;padding:8px 4px;border-radius:999px;cursor:pointer;font-weight:600;font-size:11px;line-height:1.2;min-width:0}
 .tabs button.active{background:#0f3d2e;color:#fff}
+@media(max-width:700px){.tabs{grid-template-columns:repeat(2,1fr)}}
 .wrap{max-width:1100px;margin:0 auto;padding:14px}
 .card{background:#fff;border:1px solid #e2e8e6;border-radius:12px;padding:14px;margin-bottom:12px}
 h2{margin:0 0 8px;font-size:18px}h3{margin:12px 0 6px;font-size:16px}h4{margin:10px 0 6px}
@@ -67,9 +68,9 @@ table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border-bottom:1px
 <section id="tab-production" class="tab hidden">
 <div class="card"><h2>Crop Production — Deep Guide</h2><p class="muted">All crops from <b>production.py</b>. Pick crop + variety + YOUR county.</p>
 <label>Crop</label><input id="prodSelect" list="list-crops" placeholder="Type crop — e.g. Maize, Tomato, Avocado">
-<label>Breed / Variety</label><input id="prodBreed" list="list-breed" placeholder="Type breed — e.g. Hampshire, Cobb 500, Shangi">
+<label>Variety</label><input id="prodBreed" list="list-crop-breeds" placeholder="Type variety — e.g. Shangi, Anna F1, Hass">
 <label>YOUR County</label><input id="prodCounty" list="list-county" placeholder="Type YOUR county">
-<label>Scale (birds / animals / acres)</label><input id="prodScale" type="number" placeholder="e.g. 100">
+<label>Scale (acres)</label><input id="prodScale" type="number" placeholder="e.g. 2">
 <button class="btn" onclick="loadProduction()">Load Deep Guide</button>
 <button class="btn2 mt" onclick="loadInputCalc()">Calculate Inputs for My Scale</button>
 <div id="prodOut"></div><div id="inputCalc"></div><div id="timelineAlerts"></div></div>
@@ -77,7 +78,7 @@ table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border-bottom:1px
 <section id="tab-livestock" class="tab hidden">
 <div class="card"><h2>Livestock Production</h2><p class="muted">All livestock from production.py — Cattle, Goats, Sheep, Pigs, Poultry, Bees, Fish, Rabbits.</p>
 <label>Livestock Type</label><input id="lProd" list="list-livestock" placeholder="e.g. Pigs, Dairy Cattle, Broilers">
-<label>Breed</label><input id="lBreed" list="list-breed" placeholder="e.g. Hampshire">
+<label>Breed</label><input id="lBreed" list="list-livestock-breeds" placeholder="Type breed for that animal — e.g. Friesian for Dairy Cattle, Boer for Meat Goats">
 <label>County</label><input id="lCounty" list="list-county" placeholder="Type county">
 <button class="btn" onclick="loadLivestock()">Load Livestock Guide</button><div id="lOut"></div></div>
 </section>
@@ -119,6 +120,8 @@ table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border-bottom:1px
 <datalist id="list-county"></datalist>
 <datalist id="list-market"></datalist>
 <datalist id="list-breed"></datalist>
+<datalist id="list-crop-breeds"></datalist>
+<datalist id="list-livestock-breeds"></datalist>
 <datalist id="list-livestock"></datalist>
 <script>
 const COUNTIES=["Mombasa","Kwale","Kilifi","Tana River","Lamu","Taita-Taveta","Garissa","Wajir","Mandera","Marsabit","Isiolo","Meru","Tharaka-Nithi","Embu","Kitui","Machakos","Makueni","Nyandarua","Nyeri","Kirinyaga","Murang'a","Kiambu","Turkana","West Pokot","Samburu","Trans Nzoia","Uasin Gishu","Elgeyo-Marakwet","Nandi","Baringo","Laikipia","Nakuru","Narok","Kajiado","Kericho","Bomet","Kakamega","Vihiga","Bungoma","Busia","Siaya","Kisumu","Homa Bay","Migori","Kisii","Nyamira","Nairobi"];
@@ -143,6 +146,17 @@ const ALL_BREEDS=[...new Set(Object.values(BREEDS_MAP).flat())];
 const LIVESTOCK_LIST=["Pigs","Dairy Cattle","Beef Cattle","Dual Purpose Cattle","Indigenous Zebu","Dairy Goats","Meat Goats","Dual / Indigenous Goats","Wool Sheep","Meat / Hair Sheep","Indigenous Sheep","Layers","Broilers","Kienyeji Chicken","Improved Kienyeji","Ducks","Turkeys","Geese","Guinea Fowl","Quails","Pigeons","Honey Bees","Stingless Bees","Tilapia","Catfish","Rainbow Trout","Common Carp","Mudfish","Nile Perch","Dagaa","Ornamental Fish","Rabbits"];
 function fill(id,arr){document.getElementById(id).innerHTML=arr.map(x=>`<option value="${x}">`).join('')}
 fill('list-all',ALL_PRODS);fill('list-crops',CROPS_LIST);fill('list-county',COUNTIES);fill('list-market',MARKETS);fill('list-breed',ALL_BREEDS);fill('list-livestock',LIVESTOCK_LIST);
+function updateBreedLists(){
+  let crop=document.getElementById('prodSelect').value.trim();
+  let live=document.getElementById('lProd').value.trim();
+  let cropBreeds=BREEDS_MAP[crop]||[];
+  let liveBreeds=BREEDS_MAP[live]||[];
+  fill('list-crop-breeds',cropBreeds.length?cropBreeds:["No varieties listed - type your own"]);
+  fill('list-livestock-breeds',liveBreeds.length?liveBreeds:["No breeds listed - type your own"]);
+}
+document.getElementById('prodSelect').addEventListener('input',updateBreedLists);
+document.getElementById('lProd').addEventListener('input',updateBreedLists);
+updateBreedLists();
 const TABS=[["decision","Monday Decision Pack"],["prices","Prices & Markets"],["engines","20 Engines"],["production","Crop Production"],["livestock","Livestock Production"],["suppliers","Suppliers & Contracts"],["consortium","Consortium & Portfolio"],["exports","Exports & Parity"],["alerts","Alerts & Watchlist"],["trust","Trust • Audit • Decision Log"]];
 document.getElementById('tabs').innerHTML=TABS.map(([k,l],i)=>`<button class="${i===0?'active':''}" onclick="showTab('${k}',this)">${l}</button>`).join('');
 function showTab(k,btn){document.querySelectorAll('.tab').forEach(s=>s.classList.add('hidden'));document.getElementById('tab-'+k).classList.remove('hidden');document.querySelectorAll('.tabs button').forEach(b=>b.classList.remove('active'));if(btn)btn.classList.add('active');window.scrollTo({top:0,behavior:'smooth'})}
