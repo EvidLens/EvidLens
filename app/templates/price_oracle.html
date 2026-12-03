@@ -66,9 +66,9 @@ table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border-bottom:1px
 <button class="btn" onclick="runEngine()">Run Engine</button><div id="eOut"></div></div>
 </section>
 <section id="tab-production" class="tab hidden">
-<div class="card"><h2>Crop Production — Deep Guide</h2><p class="muted">All crops from <b>production.py</b>. Pick crop + variety + YOUR county.</p>
+<div class="card"><h2>Crop Production — Deep Guide</h2><p class="muted">All crops from <b>production.py</b>. Pick crop + variety + YOUR county. Varieties come live from production.py.</p>
 <label>Crop</label><input id="prodSelect" list="list-crops" placeholder="Type crop — e.g. Maize, Tomato, Avocado">
-<label>Variety</label><input id="prodBreed" list="list-crop-breeds" placeholder="Type variety — e.g. Shangi, Anna F1, Hass">
+<label>Variety</label><input id="prodBreed" list="list-crop-breeds" placeholder="Pick crop first — varieties load from production.py">
 <label>YOUR County</label><input id="prodCounty" list="list-county" placeholder="Type YOUR county">
 <label>Scale (acres)</label><input id="prodScale" type="number" placeholder="e.g. 2">
 <button class="btn" onclick="loadProduction()">Load Deep Guide</button>
@@ -76,9 +76,9 @@ table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border-bottom:1px
 <div id="prodOut"></div><div id="inputCalc"></div><div id="timelineAlerts"></div></div>
 </section>
 <section id="tab-livestock" class="tab hidden">
-<div class="card"><h2>Livestock Production</h2><p class="muted">All livestock from production.py — Cattle, Goats, Sheep, Pigs, Poultry, Bees, Fish, Rabbits.</p>
+<div class="card"><h2>Livestock Production</h2><p class="muted">All livestock from production.py — Cattle, Goats, Sheep, Pigs, Poultry, Bees, Fish, Rabbits. Breeds come live from production.py.</p>
 <label>Livestock Type</label><input id="lProd" list="list-livestock" placeholder="e.g. Pigs, Dairy Cattle, Broilers">
-<label>Breed</label><input id="lBreed" list="list-livestock-breeds" placeholder="Type breed for that animal — e.g. Friesian for Dairy Cattle, Boer for Meat Goats">
+<label>Breed</label><input id="lBreed" list="list-livestock-breeds" placeholder="Pick animal first — breeds load from production.py">
 <label>County</label><input id="lCounty" list="list-county" placeholder="Type county">
 <button class="btn" onclick="loadLivestock()">Load Livestock Guide</button><div id="lOut"></div></div>
 </section>
@@ -119,7 +119,6 @@ table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border-bottom:1px
 <datalist id="list-crops"></datalist>
 <datalist id="list-county"></datalist>
 <datalist id="list-market"></datalist>
-<datalist id="list-breed"></datalist>
 <datalist id="list-crop-breeds"></datalist>
 <datalist id="list-livestock-breeds"></datalist>
 <datalist id="list-livestock"></datalist>
@@ -127,36 +126,26 @@ table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border-bottom:1px
 const COUNTIES=["Mombasa","Kwale","Kilifi","Tana River","Lamu","Taita-Taveta","Garissa","Wajir","Mandera","Marsabit","Isiolo","Meru","Tharaka-Nithi","Embu","Kitui","Machakos","Makueni","Nyandarua","Nyeri","Kirinyaga","Murang'a","Kiambu","Turkana","West Pokot","Samburu","Trans Nzoia","Uasin Gishu","Elgeyo-Marakwet","Nandi","Baringo","Laikipia","Nakuru","Narok","Kajiado","Kericho","Bomet","Kakamega","Vihiga","Bungoma","Busia","Siaya","Kisumu","Homa Bay","Migori","Kisii","Nyamira","Nairobi"];
 const MARKETS=["Karatina","Marikiti","Gikomba","Kongowea","Eldoret Main","Kisumu Kibuye","Nakuru Wakulima","Mombasa Kongowea","Nyeri Open Air","Meru Gakoromone","Thika","Kitale","Kakamega","Machakos","Garissa","Mwea","Mumias","Kisii Daraja Mbili","Kericho","Narok"];
 const ALL_PRODS=["Pigs","Dairy Cattle","Beef Cattle","Dual Purpose Cattle","Indigenous Zebu","Dairy Goats","Meat Goats","Dual / Indigenous Goats","Wool Sheep","Meat / Hair Sheep","Indigenous Sheep","Layers","Broilers","Kienyeji Chicken","Improved Kienyeji","Ducks","Turkeys","Geese","Guinea Fowl","Quails","Pigeons","Honey Bees","Stingless Bees","Tilapia","Catfish","Rainbow Trout","Common Carp","Mudfish","Nile Perch","Dagaa","Ornamental Fish","Rabbits","Maize","Beans","Rice","Tomato","Onion","Potato","Tea","Coffee","Avocado","Macadamia","Mango","Banana","Passion Fruit","French Beans","Cabbages","Kales","Capsicum","Mango","Sugarcane","Cotton","Sunflower","Soybeans","Milk","Eggs"];
-const CROPS_LIST=["Maize","Beans","Rice","Tomato","Onion","Potato","Tea","Coffee","Avocado","Macadamia","Mango","Banana","Pineapple","Passion Fruit","Papaya","Citrus","Dragon Fruit","Guava","Strawberries","Grapes","Apples","Pears","Plums","Peaches","Watermelon","Cantaloupe","Tamarind","Jackfruit","Custard Apple","Pomegranate","Sugarcane","Cotton","Tobacco","Sisal","Pyrethrum","Cashew Nuts","Coconut","Bixa Annatto","Wattle","Kenaf"];
-const BREEDS_MAP={
-"Pigs":["Large White","Landrace","Duroc","Hampshire","Large Black","Indigenous / Local pigs"],
-"Dairy Cattle":["Friesian","Ayrshire","Jersey","Guernsey","Sahiwal","Boran crosses"],
-"Beef Cattle":["Boran","Sahiwal","Zebu","Charolais","Hereford","Angus","Brahman"],
-"Dual Purpose Cattle":["Sahiwal","Red Poll"],"Indigenous Zebu":["East African Zebu"],
-"Dairy Goats":["Toggenburg","Saanen","Alpine","German Alpine"],"Meat Goats":["Boer","Galla","Small East African Goat"],"Dual / Indigenous Goats":["Small East African","Galla"],
-"Wool Sheep":["Merino","Corriedale"],"Meat / Hair Sheep":["Dorper","Red Maasai","Blackhead Persian","Dorper crosses"],"Indigenous Sheep":["Red Maasai Sheep"],
-"Layers":["ISA Brown","Hyline","Lohmann"],"Broilers":["Cobb 500","Ross 308","Hubbard"],"Kienyeji Chicken":["Kienyeji / Indigenous Chicken"],"Improved Kienyeji":["Kenbro","Kuroiler","Rainbow Rooster"],
-"Ducks":["Pekin","Muscovy","Khaki Campbell"],"Turkeys":["Turkeys"],"Geese":["Geese"],"Guinea Fowl":["Guinea Fowl"],"Quails":["Quails"],"Pigeons":["Pigeons / Doves"],
-"Honey Bees":["Apis mellifera scutellata"],"Stingless Bees":["Stingless Bees"],
-"Tilapia":["Nile Tilapia"],"Catfish":["African Catfish / Clarias"],"Rainbow Trout":["Rainbow Trout"],"Common Carp":["Common Carp"],"Mudfish":["Mudfish / Lungfish"],"Nile Perch":["Nile Perch"],"Dagaa":["Dagaa / Omena"],"Ornamental Fish":["Ornamental Fish"],
-"Rabbits":["New Zealand White","California White","Chinchilla","Flemish Giant","Angora"],
-"Maize":["DK 8031","H614","H6213","Pioneer","Local / Other"],"Beans":["Rosecoco","Nyota","Mwitemania","Red Haricot","Other"],"Rice":["Basmati","IR 2793","NERICA","Other"],"Tomato":["Anna F1","Rambo F1","Maya F1","Other"],"Onion":["Red Creole","Bombay Red","Texas Grano","Other"],"Potato":["Shangi","Dutch Robijn","Tigoni","Asante","Other"],"Tea":["Tea"],"Coffee":["Arabica","Robusta"],"Avocado":["Hass","Fuerte"],"Macadamia":["Macadamia"]
-};
-const ALL_BREEDS=[...new Set(Object.values(BREEDS_MAP).flat())];
+const CROPS_LIST=["Maize","Beans","Rice","Tomato","Onion","Potato","Tea","Coffee","Avocado","Macadamia","Mango","Banana","Pineapple","Passion Fruit","Papaya","Citrus","Dragon Fruit","Guava","Strawberries","Grapes","Apples","Pears","Plums","Peaches","Watermelon","Cantaloupe","Tamarind","Jackfruit","Custard Apple","Pomegranate","Sugarcane","Cotton","Tobacco","Sisal","Pyrethrum","Cashew Nuts","Coconut","Bixa Annatto","Wattle","Kenaf","French Beans","Cabbages","Kales","Capsicum","Sunflower","Soybeans"];
 const LIVESTOCK_LIST=["Pigs","Dairy Cattle","Beef Cattle","Dual Purpose Cattle","Indigenous Zebu","Dairy Goats","Meat Goats","Dual / Indigenous Goats","Wool Sheep","Meat / Hair Sheep","Indigenous Sheep","Layers","Broilers","Kienyeji Chicken","Improved Kienyeji","Ducks","Turkeys","Geese","Guinea Fowl","Quails","Pigeons","Honey Bees","Stingless Bees","Tilapia","Catfish","Rainbow Trout","Common Carp","Mudfish","Nile Perch","Dagaa","Ornamental Fish","Rabbits"];
 function fill(id,arr){document.getElementById(id).innerHTML=arr.map(x=>`<option value="${x}">`).join('')}
-fill('list-all',ALL_PRODS);fill('list-crops',CROPS_LIST);fill('list-county',COUNTIES);fill('list-market',MARKETS);fill('list-breed',ALL_BREEDS);fill('list-livestock',LIVESTOCK_LIST);
-function updateBreedLists(){
+fill('list-all',ALL_PRODS);fill('list-crops',CROPS_LIST);fill('list-county',COUNTIES);fill('list-market',MARKETS);fill('list-livestock',LIVESTOCK_LIST);
+async function apiGet(url){try{let r=await fetch(url);if(!r.ok)throw new Error('API '+r.status);return await r.json()}catch(e){return null}}
+async function fetchBreedsFor(product, datalistId){
+  if(!product){fill(datalistId,[]);return}
+  let g=await apiGet(`/api/production/guide?commodity=${encodeURIComponent(product)}`);
+  let breeds=(g && g.breeds && g.breeds.length)?g.breeds:[];
+  if(!breeds.length && g && g.breed_notes){breeds=Object.keys(g.breed_notes)}
+  fill(datalistId, breeds.length?breeds:["No varieties listed in production.py - type your own"]);
+}
+async function updateBreedLists(){
   let crop=document.getElementById('prodSelect').value.trim();
   let live=document.getElementById('lProd').value.trim();
-  let cropBreeds=BREEDS_MAP[crop]||[];
-  let liveBreeds=BREEDS_MAP[live]||[];
-  fill('list-crop-breeds',cropBreeds.length?cropBreeds:["No varieties listed - type your own"]);
-  fill('list-livestock-breeds',liveBreeds.length?liveBreeds:["No breeds listed - type your own"]);
+  if(crop) await fetchBreedsFor(crop,'list-crop-breeds');
+  if(live) await fetchBreedsFor(live,'list-livestock-breeds');
 }
-document.getElementById('prodSelect').addEventListener('input',updateBreedLists);
-document.getElementById('lProd').addEventListener('input',updateBreedLists);
-updateBreedLists();
+document.getElementById('prodSelect').addEventListener('input',()=>{document.getElementById('prodBreed').value=''; updateBreedLists();});
+document.getElementById('lProd').addEventListener('input',()=>{document.getElementById('lBreed').value=''; updateBreedLists();});
 const TABS=[["decision","Monday Decision Pack"],["prices","Prices & Markets"],["engines","20 Engines"],["production","Crop Production"],["livestock","Livestock Production"],["suppliers","Suppliers & Contracts"],["consortium","Consortium & Portfolio"],["exports","Exports & Parity"],["alerts","Alerts & Watchlist"],["trust","Trust • Audit • Decision Log"]];
 document.getElementById('tabs').innerHTML=TABS.map(([k,l],i)=>`<button class="${i===0?'active':''}" onclick="showTab('${k}',this)">${l}</button>`).join('');
 function showTab(k,btn){document.querySelectorAll('.tab').forEach(s=>s.classList.add('hidden'));document.getElementById('tab-'+k).classList.remove('hidden');document.querySelectorAll('.tabs button').forEach(b=>b.classList.remove('active'));if(btn)btn.classList.add('active');window.scrollTo({top:0,behavior:'smooth'})}
@@ -165,7 +154,6 @@ function log(action,detail){decisionLog.push({time:new Date().toLocaleString(),a
 function renderLog(){document.getElementById('logOut').innerHTML=decisionLog.length?`<table><tr><th>Time</th><th>Action</th><th>Detail</th></tr>${decisionLog.map(d=>`<tr><td>${d.time}</td><td>${d.action}</td><td>${d.detail}</td></tr>`).join('')}</table>`:'<p class="muted">No decisions yet. Run an engine or check prices — it will be logged here.</p>'}
 function fmt(n){return Number(n||0).toLocaleString('en-KE',{maximumFractionDigits:2})}
 function fmtKg(n){return 'KES '+fmt(n)+' / kg'}
-async function apiGet(url){try{let r=await fetch(url);if(!r.ok)throw new Error('API '+r.status);return await r.json()}catch(e){return null}}
 function gradeFactor(g){return g==='A'?1.05:g==='C'?0.90:1.0}
 async function getOracle(prod,county,market,grade){
   let q=`/market/prices/api/oracle?commodity=${encodeURIComponent(prod||'')}&county=${encodeURIComponent(county||'')}&market=${encodeURIComponent(market||'')}`;
