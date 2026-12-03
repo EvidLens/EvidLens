@@ -339,6 +339,9 @@ class DataSourceStatus(Base):
     rows = Column(Integer, default=0)
     updated_at = Column(DateTime, default=now)
 
-# Final aliases for any other old names
+# Final aliases for any other old names - main.py uses ProductPrice
 Price = PricePoint
 PriceHistory = PricePoint
+ProductPrice = PricePoint
+CommodityPrice = PricePoint
+MarketPrice = PricePoint
