@@ -10,10 +10,22 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from statistics import mean, median, stdev
 
-try:
-    from .service import get_latest_prices
-except Exception:
-    from .live import get_live_prices as get_latest_prices
+# FIX: Do NOT import from .service at top level - circular import
+# service.py imports forecast.py, so forecast importing service = crash
+# Lazy loader instead - imports only when called
+def get_latest_prices(db, commodity_code=None, market_code=None, county=None, days_back=10, **kwargs):
+    """Lazy loader - avoids circular import with service.py"""
+    try:
+        from .live import get_live_prices as _fn
+        return _fn(db, commodity_code=commodity_code, market_code=market_code, county=county, days_back=days_back, **kwargs)
+    except Exception:
+        pass
+    try:
+        from .service import get_latest_prices as _fn2
+        return _fn2(db, commodity_code=commodity_code, market_code=market_code, county=county, days_back=days_back, **kwargs)
+    except Exception:
+        return []
+
 from .units import norm_product, norm_county, detect_unit, price_per_kg, SEASONALITY
 from .exceptions import InsufficientData
 
@@ -75,7 +87,7 @@ def simple_seasonal_forecast(
         vol = stdev(daily) if len(daily) > 5 else (max(daily) - min(daily)) * 0.25
     except Exception:
         vol = (max(daily) - min(daily)) * 0.25
-    vol = max(vol, last * 0.02)  # at least 2% band
+    vol = max(vol, last * 0.02)
 
     # Seasonality: if forecast lands in cheap/expensive month, adjust
     _, kg = detect_unit(p, prices[0].unit if prices else None)
@@ -92,15 +104,15 @@ def simple_seasonal_forecast(
                 predicted_ppk *= 0.95
             elif fdate.month == exp_m:
                 predicted_ppk *= 1.05
-        predicted_ppk = max(predicted_ppk, last * 0.5)  # floor at -50%
-        band = vol * (0.5 + 0.02 * i)  # band widens with horizon
+        predicted_ppk = max(predicted_ppk, last * 0.5)
+        band = vol * (0.5 + 0.02 * i)
         # Confidence decays with horizon + low sample
         conf = max(0.35, 0.85 - (i / max(days_ahead, 1)) * 0.5)
         if len(daily) < 20:
             conf *= 0.8
         results.append(ForecastPoint(
             date=fdate,
-            predicted=round(predicted_ppk * kg, 2),  # back to standard unit (bag)
+            predicted=round(predicted_ppk * kg, 2),
             low=round(max((predicted_ppk - band) * kg, 0), 2),
             high=round((predicted_ppk + band) * kg, 2),
             confidence=round(conf, 2),
