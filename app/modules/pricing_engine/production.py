@@ -1232,7 +1232,22 @@ def list_all_products() -> list[str]:
                 out.append(_norm(item))
     return sorted(out)
 
-def profitability(product: str, qty: float, sell_price_per_unit: float, input_cost_per_unit: float, other_cost_per_unit: float = 0```python
+def profitability(product: str, qty: float, sell_price_per_unit: float, input_cost_per_unit: float, other_cost_per_unit: float = 0.0) -> dict:
+    g = get_guide(product)
+    revenue = sell_price_per_unit * qty
+    cost = (input_cost_per_unit + other_cost_per_unit) * qty
+    profit = revenue - cost
+    return {
+        "product": _norm(product),
+        "quantity": qty,
+        "revenue": round(revenue, 2),
+        "total_cost": round(cost, 2),
+        "profit": round(profit, 2),
+        "margin_pct": round((profit / revenue) * 100, 1) if revenue else 0.0,
+        "expected_output": g.get("expected_output", ""),
+        "verdict": "PROFITABLE" if profit > 0 else "LOSS - check sell price / feed cost",
+    }
+
 def profitability(product: str, qty: float, sell_price_per_unit: float, input_cost_per_unit: float, other_cost_per_unit: float = 0.0) -> dict:
     g = get_guide(product)
     revenue = sell_price_per_unit * qty
