@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from typing import Optional
 import asyncio
 
-from .models import PricePoint, Commodity, Market, DataSourceStatus
+from .models import PricePoint, Commodity, Market, DataSourceStatus, ValueChainStage, PriceSourceType
 from .units import norm_product, norm_county, detect_unit, price_per_kg
 from .collectors import collect_all
 from .seed import SEED_PRICES
@@ -76,16 +76,25 @@ def _upsert_price(db: Session, row: dict) -> PricePoint | None:
             db.commit()
             return existing
 
+        # Map source string -> enum
+        src = str(row.get("source", "")).upper()
+        if src in ("KAMIS", "WRSC", "FAO"):
+            src_type = PriceSourceType.OFFICIAL
+        elif src == "SEED":
+            src_type = PriceSourceType.CROWD
+        else:
+            src_type = PriceSourceType.CROWD
+
         pp = PricePoint(
             commodity_code=p, commodity_name=p,
             market_name=row.get("market") or "", market_code="",
             county=c, grade_code=row.get("grade") or "A",
-            stage="wholesale",
+            stage=ValueChainStage.WHOLESALE,
             price_date=pdate, unit=row.get("unit") or unit,
             unit_qty_kg=kg, price=price,
             price_per_kg=price_per_kg(price, kg),
             source_name=row.get("source") or "UNKNOWN",
-            source_type="official" if str(row.get("source", "")).upper() in ("KAMIS", "WRSC") else "crowd",
+            source_type=src_type,
             is_verified=bool(row.get("confidence", 0) and row.get("confidence") >= 0.9),
             confidence=row.get("confidence", 0.7),
             freshness=_freshness(pdate),
@@ -170,26 +179,46 @@ async def sync_live(db: Session, product: str, county: str = "") -> dict:
         "source": source_used, "freshness": _freshness(date.today()),
     }
 
-def get_live_prices(db: Session, product: str, county: str = "") -> list[PricePoint]:
+def get_live_prices(db: Session, product: str | None = None, county: str = "", **kwargs) -> list[PricePoint]:
     """
-    Sync path for router: try cache -> DB (7 days) -> sync_live -> DB.
+    Sync path for router: try cache -> DB (days_back) -> sync_live -> DB.
     Never returns empty if SEED has this product.
+    Accepts all calling styles:
+      get_live_prices(db, "maize", county="Nyeri")
+      get_live_prices(db, commodity_code="maize", county="Nyeri", days_back=10, market_code="...")
     """
-    p = norm_product(product)
-    c = norm_county(county) if county else ""
+    # Normalise all calling styles
+    p_raw = product or kwargs.get("commodity_code") or kwargs.get("product") or kwargs.get("commodity") or ""
+    county_raw = county or kwargs.get("county") or ""
+    days_back = kwargs.get("days_back") or kwargs.get("days") or 7
+    market_code = kwargs.get("market_code") or kwargs.get("market") or ""
+    try:
+        days_back = int(days_back)
+    except Exception:
+        days_back = 7
+
+    p = norm_product(str(p_raw))
+    c = norm_county(county_raw) if county_raw else ""
+    if not p:
+        return []
+
     cached = _cache_get(p, c)
     if cached:
         return cached
+
     q = db.query(PricePoint).filter(
         PricePoint.commodity_code == p,
-        PricePoint.price_date >= date.today() - timedelta(days=7),
+        PricePoint.price_date >= date.today() - timedelta(days=days_back),
     )
     if c:
         q = q.filter(PricePoint.county == c)
+    if market_code:
+        q = q.filter(PricePoint.market_code == market_code)
     rows = q.order_by(PricePoint.price_date.desc()).all()
     if rows:
         _cache_set(p, c, rows)
         return rows
+
     # No fresh DB rows - sync live (collectors or seed)
     try:
         loop = asyncio.get_event_loop()
@@ -204,9 +233,14 @@ def get_live_prices(db: Session, product: str, county: str = "") -> list[PricePo
     q2 = db.query(PricePoint).filter(PricePoint.commodity_code == p)
     if c:
         q2 = q2.filter(PricePoint.county == c)
-    rows2 = q2.order_by(PricePoint.price_date.desc()).limit(20).all()
+    if market_code:
+        q2 = q2.filter(PricePoint.market_code == market_code)
+    rows2 = q2.order_by(PricePoint.price_date.desc()).limit(50).all()
     _cache_set(p, c, rows2)
     return rows2
+
+# Alias - service.py / calculators.py / basket.py all call this name
+get_latest_prices = get_live_prices
 
 async def sync_all_products(db: Session, products: list[str] | None = None) -> dict:
     """Background job: sync every product. Called by scheduler / cron."""
