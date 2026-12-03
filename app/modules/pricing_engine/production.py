@@ -159,11 +159,9 @@ def get_guide_with_county(product: str, county: str = ""):
     return g
 
 # ------------------------------------------------------------------
-# 3. DETAILED GUIDES - DEEP FOR EVERY ITEM IN YOUR LIST
-# Each guide: overview, housing, feeding, health, stages, output, kpis, risks, market_timing, consortium, input_calculator, breeds, breed_notes, checklist
+# 3. DETAILED GUIDES
 # ------------------------------------------------------------------
 GUIDES = {
-    # ===== 1. CATTLE =====
     "dairy_cattle": {
         "overview": "Dairy: Calf to first calving 24 months, lactation 305 days. Daily cash. Profit = (Litres x price) - (Feed + AI + Vet + Labour). Friesian gives most milk but needs most feed. Ayrshire/Jersey cheaper to feed, handle heat better. Sahiwal/Boran crosses best where heat + ticks high.",
         "cycle_days": 730, "group": "cattle",
@@ -250,7 +248,6 @@ GUIDES = {
         "breed_notes": {"East African Zebu": "2-4L/day, 250-300kg at 30 months, very hardy, hump, dewlap."},
         "checklist": "Water? Minerals?",
     },
-    # ===== 2. GOATS =====
     "dairy_goats": {
         "overview": "Dairy goat = small cow. Toggenburg / Saanen give 2-4L/day. Much cheaper to feed than cow. Perfect for small plot. Goat milk sells 3x cow milk.",
         "cycle_days": 420, "group": "goats",
@@ -315,7 +312,6 @@ GUIDES = {
         "breed_notes": {"Small East African": "18-22kg, twins, very hardy, drought tolerant. Same as Small East African Goat.", "Galla": "25-30kg, white, hardy, good mother."},
         "checklist": "Dewormed? Night shelter?",
     },
-    # ===== 3. SHEEP =====
     "wool_sheep": {
         "overview": "Merino for wool, Corriedale for wool + meat. Needs cool highlands, shearing 2x/year. Wool price is low - only do if you have wool buyer. Otherwise choose meat sheep.",
         "cycle_days": 365, "group": "sheep",
@@ -376,7 +372,6 @@ GUIDES = {
         "breed_notes": {"Red Maasai Sheep": "25-30kg, brown/white, worm resistant, hardy."},
         "checklist": "Dewormed if needed?",
     },
-    # ===== 4. PIGS - DEEPEST =====
     "pigs": {
         "overview": "Pigs: Piglet to market 6-7 months, 90-110kg. Feed 70% of cost. African Swine Fever (ASF) has no cure and no vaccine - one outbreak wipes 100% of herd. Never mix new pigs without 30-day quarantine. Profit = (Live weight x price) - (Feed + Piglet + Vet).",
         "cycle_days": 200, "group": "pigs",
@@ -404,7 +399,6 @@ GUIDES = {
         "breed_notes": {"Large White": "Best mother, 10-12 piglets/litter. Fast growth, white - needs shade, sunburns easily.", "Landrace": "Long body, best bacon pig, 11-13 piglets/litter. Check feet weekly.", "Duroc": "Red/brown, fastest growth, best feed conversion (2.8:1). Marbled meat - premium to butcheries.", "Hampshire": "Black with white belt. Lean, muscular, 90-110kg at 6 months. Needs 280kg feed total. Can be aggressive.", "Large Black": "Hardy, good for free-range / semi-intensive, slower (7-8 months), excellent foraging.", "Indigenous / Local pigs": "Very hardy, disease resistant, slow - 60-70kg at 10-12 months. Low feed cost, low output."},
         "checklist": "Pen dry, no draught at pig level? Water clean today? Feed weighed, not guessed? Piglets ironed Day 2? Dewormed this month? Weighed in last 14 days? Buyer booked 10 days before sale? Boots disinfected?",
     },
-    # ===== 5. POULTRY =====
     "broilers": {
         "overview": "Broiler: Day-old to market in 35-42 days. Economics driven by feed (70% of cost), mortality, and market timing. If you miss vaccination or brooding temp, you lose whole batch in 2 days.",
         "cycle_days": 42, "group": "poultry",
@@ -612,7 +606,6 @@ GUIDES = {
         "breed_notes": {"Pigeons / Doves": "Squab 400g at 4 weeks."},
         "checklist": "Nest? Loft clean?",
     },
-    # ===== 6. BEES =====
     "honey_bees": {
         "overview": "Honey Bees: Hive to first harvest 3-6 months. Low labour, high margin. Honey: 15-25kg/hive/year. Langstroth best. Place near trees, water, no pesticides. African bee is aggressive - use smoke + veil always.",
         "cycle_days": 180, "group": "bees",
@@ -655,7 +648,6 @@ GUIDES = {
         "breed_notes": {"Stingless Bees": "Small, no sting, 1-2L/year."},
         "checklist": "Ants controlled?",
     },
-    # ===== 7. FISH =====
     "tilapia": {
         "overview": "Tilapia: Fingerling to market 6-8 months, 300-500g. Pond or cage. Tilapia = most popular fish in Kenya. Pond 300m2 = 1,000 fish. Feed is 70% cost.",
         "cycle_days": 210, "group": "fish",
@@ -815,7 +807,6 @@ GUIDES = {
         "breed_notes": {"Ornamental Fish": "Guppy, Goldfish, etc."},
         "checklist": "Water changed? Quarantine?",
     },
-    # ===== 8. RABBITS =====
     "rabbits": {
         "overview": "Rabbits: Doe to kindling 31 days, kit to market 12-16 weeks, 2-2.5kg. Rabbit = fastest meat. 1 doe = 40 kits/year. Needs clean cages, no wet.",
         "cycle_days": 112, "group": "rabbits",
@@ -838,7 +829,6 @@ GUIDES = {
         "breed_notes": {"New Zealand White": "2.5kg at 90 days, white, best meat.", "California White": "2.5kg, black ears.", "Chinchilla": "2kg, fur + meat.", "Flemish Giant": "4-5kg, slow, pet.", "Angora": "Wool 1kg/year."},
         "checklist": "Cage dry? Water? Kits counted?",
     },
-    # ===== CROPS - CORE + CASH CROPS (DEEP) =====
     "maize": {
         "overview": "Maize: Land prep to harvest 90-120 days. Sell window 2-3 months after harvest for best price. Maize is Kenya's staple. Profit depends on yield + drying to 13.5% (aflatoxin). Use certified seed, soil test, dry properly - wet maize = aflatoxin = rejected by miller.",
         "cycle_days": 120, "group": "grains_pulses",
@@ -1115,7 +1105,6 @@ def _norm(p: str) -> str:
     return aliases.get(p, p)
 
 def _find_in_catalogs(p: str) -> dict | None:
-    """Look up a product in LIVESTOCK / CROPS catalogs - returns group + breeds/varieties."""
     for group, data in LIVESTOCK.items():
         for subtype, breeds in data["types"].items():
             if _norm(subtype) == p:
@@ -1130,7 +1119,6 @@ def _find_in_catalogs(p: str) -> dict | None:
     return None
 
 def _catalog_guide(p: str, found: dict) -> dict:
-    """Auto-guide for any catalog item without a detailed GUIDES entry."""
     is_livestock = found["kind"] == "livestock"
     if is_livestock:
         return {
@@ -1244,53 +1232,7 @@ def list_all_products() -> list[str]:
                 out.append(_norm(item))
     return sorted(out)
 
-def profitability(product: str, qty: float, sell_price_per_unit: float, input_cost_per_unit: float, other_cost_per_unit: float = 0.0) -> dict:
-    g = get_guide(product)
-    revenue = sell_price_per_unit * qty
-    cost = (input_cost_per_unit + other_cost_per_unit) * qty
-    profit = revenue - cost
-    return {
-        "product": _norm(product),
-        "quantity": qty,
-        "revenue": round(revenue, 2),
-        "total_cost": round(cost, 2),
-        "profit": round(profit, 2),
-        "margin_pct": round((profit / revenue) * 100, 1) if revenue else 0.0,
-        "expected_output": g.get("expected_output", ""),
-        "verdict": "PROFITABLE" if profit > 0 else "LOSS - check sell price / feed cost",
-    }
-
-```python
-        "quantity_unit": "birds" if "bird" in str(calc) else "acres" if "acre" in str(calc) else "units",
-        "requirements": out,
-        "note": "Multiply per-bird / per-acre rate by your quantity",
-    }
-
-def timeline_alerts(product: str, start_day: int = 0):
-    g = get_guide(product)
-    return [{"stage": s["name"], "when": s["day"], "action": s["practice"], "inputs": s["inputs"], "why": s.get("why", "")} for s in g["stages"]]
-
-def list_guides() -> list[dict]:
-    return [{"product": k, "overview": v["overview"], "cycle_days": v["cycle_days"], "group": v.get("group", "")} for k, v in GUIDES.items()]
-
-def list_livestock() -> dict:
-    return LIVESTOCK
-
-def list_crops() -> dict:
-    return CROPS
-
-def list_all_products() -> list[str]:
-    out = list(GUIDES.keys())
-    for data in LIVESTOCK.values():
-        for subtype in data["types"]:
-            if _norm(subtype) not in out:
-                out.append(_norm(subtype))
-    for data in CROPS.values():
-        for item in data["items"]:
-            if _norm(item) not in out:
-                out.append(_norm(item))
-    return sorted(out)
-
+def profitability(product: str, qty: float, sell_price_per_unit: float, input_cost_per_unit: float, other_cost_per_unit: float = 0```python
 def profitability(product: str, qty: float, sell_price_per_unit: float, input_cost_per_unit: float, other_cost_per_unit: float = 0.0) -> dict:
     g = get_guide(product)
     revenue = sell_price_per_unit * qty
