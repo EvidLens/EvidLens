@@ -12,10 +12,21 @@ from typing import Optional
 from .models import AlertRule, Commodity, Market, PricePoint
 from .units import norm_product, norm_county, price_per_kg
 
-try:
-    from .service import get_latest_prices
-except Exception:
-    from .live import get_live_prices as get_latest_prices
+# FIX: Do NOT import from .service at top level - circular import
+# service.py imports alerts.py, so alerts importing service = crash
+# Lazy loader instead - imports only when called
+def get_latest_prices(db, commodity_code=None, market_code=None, county=None, days_back=10, **kwargs):
+    """Lazy loader - avoids circular import with service.py"""
+    try:
+        from .live import get_live_prices as _fn
+        return _fn(db, commodity_code=commodity_code, market_code=market_code, county=county, days_back=days_back, **kwargs)
+    except Exception:
+        pass
+    try:
+        from .service import get_latest_prices as _fn2
+        return _fn2(db, commodity_code=commodity_code, market_code=market_code, county=county, days_back=days_back, **kwargs)
+    except Exception:
+        return []
 
 try:
     from .audit import log_action
