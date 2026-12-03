@@ -1057,12 +1057,12 @@ def root(request: Request, current_user: Optional[AuthUser] = Depends(get_curren
     county_count = safe_count(select(func.count()).select_from(func.distinct(MarketMetric.county)))
     policy_count = news_count
     modules = []
-    modules.append({"key": "Competitive Engine", "name": "Competitive Engine", "route": "/competitive", "icon": "🎯", "count": competitor_count})
-    modules.append({"key": "Pricing Engine", "name": "Price Oracle", "route": "/price-oracle", "icon": "💰", "count": price_count})
+    modules.append({"key": "Competitive Engine", "name": "Competitor Watch", "route": "/competitive", "icon": "🎯", "count": competitor_count})
+    modules.append({"key": "Pricing Engine", "name": "Price & Production", "route": "/price-oracle", "icon": "💰", "count": price_count})
     modules.append({"key": "Market Engine", "name": "Demand Radar", "route": "/market/demand", "icon": "📈", "count": metric_count})
     modules.append({"key": "Location Engine", "name": "County Mapper", "route": "/location/counties", "icon": "🗺️", "count": county_count})
     modules.append({"key": "Consumer Engine", "name": "Consumer Pulse", "route": "/voice", "icon": "👥", "count": social_count})
-    modules.append({"key": "Core OS", "name": "Risk Sentinel", "route": "/market/risk", "icon": "⚠️", "count": risk_count})
+    modules.append({"key": "Core OS", "name": "Risk Alerts", "route": "/market/risk", "icon": "⚠️", "count": risk_count})
     modules.append({"key": "Regulatory Engine", "name": "Policy Watch", "route": "/kb/policy", "icon": "📜", "count": policy_count})
     modules.append({"key": "Core OS", "name": "Funding Radar", "route": "/reports/funding", "icon": "🏦", "count": business_count})
     modules.append({"key": "Business OS", "name": "Export Navigator", "route": "/market/export", "icon": "🚢", "count": export_count})
