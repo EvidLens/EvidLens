@@ -1214,7 +1214,51 @@ def input_calc(product: str, qty: float):
     return {
         "product": _norm(product),
         "quantity": qty,
-        "quantity_unitContinue — paste this **after** the truncated `input_calc` line, it completes the file:
+        "quantity_unit": "birds" if "bird" in str(calc) else "acres" if "acre" in str(calc) else "units",
+        "requirements": out,
+        "note": "Multiply per-bird / per-acre rate by your quantity",
+    }
+
+def timeline_alerts(product: str, start_day: int = 0):
+    g = get_guide(product)
+    return [{"stage": s["name"], "when": s["day"], "action": s["practice"], "inputs": s["inputs"], "why": s.get("why", "")} for s in g["stages"]]
+
+def list_guides() -> list[dict]:
+    return [{"product": k, "overview": v["overview"], "cycle_days": v["cycle_days"], "group": v.get("group", "")} for k, v in GUIDES.items()]
+
+def list_livestock() -> dict:
+    return LIVESTOCK
+
+def list_crops() -> dict:
+    return CROPS
+
+def list_all_products() -> list[str]:
+    out = list(GUIDES.keys())
+    for data in LIVESTOCK.values():
+        for subtype in data["types"]:
+            if _norm(subtype) not in out:
+                out.append(_norm(subtype))
+    for data in CROPS.values():
+        for item in data["items"]:
+            if _norm(item) not in out:
+                out.append(_norm(item))
+    return sorted(out)
+
+def profitability(product: str, qty: float, sell_price_per_unit: float, input_cost_per_unit: float, other_cost_per_unit: float = 0.0) -> dict:
+    g = get_guide(product)
+    revenue = sell_price_per_unit * qty
+    cost = (input_cost_per_unit + other_cost_per_unit) * qty
+    profit = revenue - cost
+    return {
+        "product": _norm(product),
+        "quantity": qty,
+        "revenue": round(revenue, 2),
+        "total_cost": round(cost, 2),
+        "profit": round(profit, 2),
+        "margin_pct": round((profit / revenue) * 100, 1) if revenue else 0.0,
+        "expected_output": g.get("expected_output", ""),
+        "verdict": "PROFITABLE" if profit > 0 else "LOSS - check sell price / feed cost",
+    }
 
 ```python
         "quantity_unit": "birds" if "bird" in str(calc) else "acres" if "acre" in str(calc) else "units",
