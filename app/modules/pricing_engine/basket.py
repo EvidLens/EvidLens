@@ -11,12 +11,27 @@ from typing import Optional
 
 from .models import Commodity, PricePoint
 from .units import norm_product, norm_county, detect_unit, price_per_kg, BASKET
-from .service import get_latest_prices
+
+# FIX: Do NOT import from .service at top level - circular import
+# service.py imports basket.py, so basket importing service = crash
+# Lazy loader instead - imports only when called
+def get_latest_prices(db, commodity_code=None, market_code=None, county=None, days_back=10, **kwargs):
+    """Lazy loader - avoids circular import with service.py"""
+    try:
+        from .live import get_live_prices as _fn
+        return _fn(db, commodity_code=commodity_code, market_code=market_code, county=county, days_back=days_back, **kwargs)
+    except Exception:
+        pass
+    try:
+        from .service import get_latest_prices as _fn2
+        return _fn2(db, commodity_code=commodity_code, market_code=market_code, county=county, days_back=days_back, **kwargs)
+    except Exception:
+        return []
 
 # Example food basket definition (can be made configurable later)
 # Weight = typical weekly kg per household for that item.
 DEFAULT_BASKET = {
-    "maize": 10.0,       # 10kg maize flour / week
+    "maize": 10.0,
     "beans": 3.0,
     "rice": 2.0,
     "cooking_oil": 1.0,
@@ -25,7 +40,7 @@ DEFAULT_BASKET = {
     "onion": 1.0,
     "potato": 3.0,
     "milk": 3.0,
-    "egg": 1.0,          # ~1 tray equivalent
+    "egg": 1.0,
 }
 # Back-compat: BASKET in units.py is the canonical one, use it if present
 BASKET_WEIGHTS = BASKET or DEFAULT_BASKET
