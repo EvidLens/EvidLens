@@ -1058,7 +1058,7 @@ def root(request: Request, current_user: Optional[AuthUser] = Depends(get_curren
     policy_count = news_count
     modules = []
     modules.append({"key": "Competitive Engine", "name": "Competitive Engine", "route": "/competitive", "icon": "🎯", "count": competitor_count})
-    modules.append({"key": "Pricing Engine", "name": "Price Oracle", "route": "/market/prices", "icon": "💰", "count": price_count})
+    modules.append({"key": "Pricing Engine", "name": "Price Oracle", "route": "/price-oracle", "icon": "💰", "count": price_count})
     modules.append({"key": "Market Engine", "name": "Demand Radar", "route": "/market/demand", "icon": "📈", "count": metric_count})
     modules.append({"key": "Location Engine", "name": "County Mapper", "route": "/location/counties", "icon": "🗺️", "count": county_count})
     modules.append({"key": "Consumer Engine", "name": "Consumer Pulse", "route": "/voice", "icon": "👥", "count": social_count})
