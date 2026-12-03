@@ -8,8 +8,8 @@
 *{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,Arial,sans-serif;background:#f6f8f7;color:#0f1e1a}
 header{position:sticky;top:0;z-index:10;background:#0f3d2e;color:#fff;padding:14px 16px}
 header h1{margin:0;font-size:22px}header p{margin:4px 0 0;opacity:.85;font-size:13px}
-.tabs{position:sticky;top:68px;z-index:9;background:#fff;border-bottom:1px solid #e2e8e6;display:flex;overflow-x:auto;gap:6px;padding:8px}
-.tabs button{white-space:nowrap;border:1px solid #dbe4df;background:#f1f5f3;padding:8px 12px;border-radius:999px;cursor:pointer;font-weight:600}
+.tabs{position:sticky;top:68px;z-index:9;background:#fff;border-bottom:1px solid #e2e8e6;display:flex;flex-wrap:wrap;gap:6px;padding:8px}
+.tabs button{flex:1 1 auto;white-space:normal;text-align:center;border:1px solid #dbe4df;background:#f1f5f3;padding:8px 6px;border-radius:999px;cursor:pointer;font-weight:600;font-size:12px;line-height:1.2}
 .tabs button.active{background:#0f3d2e;color:#fff}
 .wrap{max-width:1100px;margin:0 auto;padding:14px}
 .card{background:#fff;border:1px solid #e2e8e6;border-radius:12px;padding:14px;margin-bottom:12px}
@@ -33,22 +33,17 @@ table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border-bottom:1px
 </head>
 <body>
 <header><h1>EvidLens Price Oracle</h1><p>When do I sell? When do I start? What do I feed? — Prices + Production + 20 Engines • Kenya • All 47 Counties</p></header>
-
 <div class="tabs" id="tabs"></div>
 <div class="wrap">
-
-<!-- TAB 1 -->
 <section id="tab-decision" class="tab">
-<div class="card"><h2>1. Monday Decision Pack</h2><p class="muted">Your week in one view. Pick a commodity + your county + market. We tell you Buy / Sell / Hold.</p>
+<div class="card"><h2>Monday Decision Pack</h2><p class="muted">Your week in one view. Pick a commodity + your county + market. We tell you Buy / Sell / Hold.</p>
 <label>Commodity</label><input id="dProd" list="list-all" placeholder="Type to search — e.g. Pigs, Maize, Tomato">
 <label>Your County</label><input id="dCounty" list="list-county" placeholder="Type your county">
 <label>Market</label><input id="dMarket" list="list-market" placeholder="e.g. Karatina, Marikiti, Gikomba">
 <button class="btn" onclick="loadDecision()">Get Monday Pack</button><div id="dOut"></div></div>
 </section>
-
-<!-- TAB 2 -->
 <section id="tab-prices" class="tab hidden">
-<div class="card"><h2>2. Prices & Markets</h2>
+<div class="card"><h2>Prices & Markets</h2>
 <label>Commodity</label><input id="pProd" list="list-all" placeholder="Type to search">
 <label>County</label><input id="pCounty" list="list-county" placeholder="Type county">
 <label>Market</label><input id="pMarket" list="list-market" placeholder="Type market">
@@ -57,12 +52,10 @@ table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border-bottom:1px
 <button class="btn2 mt" onclick="syncKamis()">Sync KAMIS (Live Govt Prices)</button>
 <div id="pOut"></div></div>
 </section>
-
-<!-- TAB 3 -->
 <section id="tab-engines" class="tab hidden">
-<div class="card"><h2>3. 20 Engines</h2><p class="muted">One calculator for every decision. Pick an engine, fill inputs, run.</p>
+<div class="card"><h2>20 Engines</h2><p class="muted">One calculator for every decision. Pick an engine, fill inputs, run.</p>
 <label>Engine</label><select id="eName">
-<option value="fair">1. Fair Price</option><option value="forecast">2. Forecast (+3% / +6% / +10%)</option><option value="budget">3. Budget / Cost</option><option value="tender">4. Tender Price</option><option value="consortium">5. Consortium Savings</option><option value="export">6. Export Price</option><option value="import">7. Import Parity</option><option value="quality">8. Quality Check</option><option value="basket">9. Basket Index</option><option value="supplier">10. Supplier Compare</option><option value="contract">11. Contract Price</option><option value="loss">12. Loss / Spoilage</option><option value="portfolio">13. Portfolio Mix</option><option value="peer">14. Peer Benchmark</option><option value="profit">15. Production Profitability</option><option value="season">16. Seasonality</option><option value="risk">17. Risk Score</option><option value="storage">18. Storage Decision</option><option value="transport">19. Transport Cost</option><option value="decision">20. Decision Log</option>
+<option value="fair">Fair Price</option><option value="forecast">Forecast (+3% / +6% / +10%)</option><option value="budget">Budget / Cost</option><option value="tender">Tender Price</option><option value="consortium">Consortium Savings</option><option value="export">Export Price</option><option value="import">Import Parity</option><option value="quality">Quality Check</option><option value="basket">Basket Index</option><option value="supplier">Supplier Compare</option><option value="contract">Contract Price</option><option value="loss">Loss / Spoilage</option><option value="portfolio">Portfolio Mix</option><option value="peer">Peer Benchmark</option><option value="profit">Production Profitability</option><option value="season">Seasonality</option><option value="risk">Risk Score</option><option value="storage">Storage Decision</option><option value="transport">Transport Cost</option><option value="decision">Decision Log</option>
 </select>
 <label>Commodity</label><input id="eProd" list="list-all" placeholder="Type commodity">
 <label>County</label><input id="eCounty" list="list-county" placeholder="Type county">
@@ -71,11 +64,9 @@ table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border-bottom:1px
 <label>Notes / Grade / Buyer</label><input id="eNote" placeholder="e.g. Grade A, Buyer: Marikiti, Transport 5000">
 <button class="btn" onclick="runEngine()">Run Engine</button><div id="eOut"></div></div>
 </section>
-
-<!-- TAB 4 -->
 <section id="tab-production" class="tab hidden">
-<div class="card"><h2>4. Production — Deep Guide</h2><p class="muted">From <b>production.py</b> — not from HTML. Pick commodity + breed/variety + YOUR county.</p>
-<label>Commodity</label><input id="prodSelect" list="list-all" placeholder="Type commodity — e.g. Pigs, Broilers, Maize">
+<div class="card"><h2>Crop Production — Deep Guide</h2><p class="muted">All crops from <b>production.py</b>. Pick crop + variety + YOUR county.</p>
+<label>Crop</label><input id="prodSelect" list="list-crops" placeholder="Type crop — e.g. Maize, Tomato, Avocado">
 <label>Breed / Variety</label><input id="prodBreed" list="list-breed" placeholder="Type breed — e.g. Hampshire, Cobb 500, Shangi">
 <label>YOUR County</label><input id="prodCounty" list="list-county" placeholder="Type YOUR county">
 <label>Scale (birds / animals / acres)</label><input id="prodScale" type="number" placeholder="e.g. 100">
@@ -83,70 +74,57 @@ table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border-bottom:1px
 <button class="btn2 mt" onclick="loadInputCalc()">Calculate Inputs for My Scale</button>
 <div id="prodOut"></div><div id="inputCalc"></div><div id="timelineAlerts"></div></div>
 </section>
-
-<!-- TAB 5 -->
 <section id="tab-livestock" class="tab hidden">
-<div class="card"><h2>5. Livestock</h2><p class="muted">All livestock from production.py — Cattle, Goats, Sheep, Pigs, Poultry, Bees, Fish, Rabbits.</p>
+<div class="card"><h2>Livestock Production</h2><p class="muted">All livestock from production.py — Cattle, Goats, Sheep, Pigs, Poultry, Bees, Fish, Rabbits.</p>
 <label>Livestock Type</label><input id="lProd" list="list-livestock" placeholder="e.g. Pigs, Dairy Cattle, Broilers">
 <label>Breed</label><input id="lBreed" list="list-breed" placeholder="e.g. Hampshire">
 <label>County</label><input id="lCounty" list="list-county" placeholder="Type county">
 <button class="btn" onclick="loadLivestock()">Load Livestock Guide</button><div id="lOut"></div></div>
 </section>
-
-<!-- TAB 6 -->
 <section id="tab-suppliers" class="tab hidden">
-<div class="card"><h2>6. Suppliers & Contracts</h2>
+<div class="card"><h2>Suppliers & Contracts</h2>
 <label>Supplier Name</label><input id="sName" placeholder="e.g. Unga Feed, Kenchic">
 <label>Commodity</label><input id="sProd" list="list-all" placeholder="Type commodity">
 <label>Price Offered (KES)</label><input id="sPrice" type="number" placeholder="e.g. 320">
 <button class="btn" onclick="addSupplier()">Add Supplier</button><div id="sOut"></div>
 <hr><label>Contract — Buyer</label><input id="cBuyer" placeholder="Buyer name"><label>Contract Price (KES)</label><input id="cPrice" type="number" placeholder="e.g. 350"><label>Contract Qty</label><input id="cQty" type="number" placeholder="e.g. 500"><button class="btn" onclick="addContract()">Save Contract</button><div id="cOut"></div></div>
 </section>
-
-<!-- TAB 7 -->
 <section id="tab-consortium" class="tab hidden">
-<div class="card"><h2>7. Consortium & Portfolio</h2><p class="muted">Group buying / group selling. If 10 farmers buy together, feed is 10-15% cheaper.</p>
+<div class="card"><h2>Consortium & Portfolio</h2><p class="muted">Group buying / group selling. If 10 farmers buy together, feed is 10-15% cheaper.</p>
 <label>Commodity</label><input id="coProd" list="list-all" placeholder="Type commodity">
 <label>Your Qty</label><input id="coQty" type="number" placeholder="e.g. 100"><label>Group Total Qty</label><input id="coGroup" type="number" placeholder="e.g. 1000"><label>Single Price (KES)</label><input id="coPrice" type="number" placeholder="e.g. 350">
 <button class="btn" onclick="runConsortium()">Calculate Consortium Saving</button><div id="coOut"></div></div>
 </section>
-
-<!-- TAB 8 -->
 <section id="tab-exports" class="tab hidden">
-<div class="card"><h2>8. Exports & Parity</h2>
+<div class="card"><h2>Exports & Parity</h2>
 <label>Commodity</label><input id="xProd" list="list-all" placeholder="e.g. Avocado, Coffee, French Beans">
 <label>Export Price (USD/kg or KES/kg)</label><input id="xPrice" type="number" placeholder="e.g. 180">
 <label>Freight + Duty (KES/kg)</label><input id="xFreight" type="number" placeholder="e.g. 45">
 <label>Local Price (KES/kg)</label><input id="xLocal" type="number" placeholder="e.g. 120">
 <button class="btn" onclick="runExport()">Compare Export vs Local</button><div id="xOut"></div></div>
 </section>
-
-<!-- TAB 9 -->
 <section id="tab-alerts" class="tab hidden">
-<div class="card"><h2>9. Alerts & Watchlist</h2>
+<div class="card"><h2>Alerts & Watchlist</h2>
 <label>Commodity to Watch</label><input id="wProd" list="list-all" placeholder="e.g. Maize">
 <label>Alert Price — Notify me if price goes ABOVE (KES)</label><input id="wPrice" type="number" placeholder="e.g. 400">
 <button class="btn" onclick="addWatch()">Add to Watchlist</button><button class="btn2 mt" onclick="checkAlerts()">Check My Alerts Now</button><div id="wOut"></div></div>
 </section>
-
-<!-- TAB 10 -->
 <section id="tab-trust" class="tab hidden">
-<div class="card"><h2>10. Trust • Audit • Decision Log</h2><p class="muted">Every decision you make is logged here with time, inputs, outputs — so you can prove what you were told.</p>
+<div class="card"><h2>Trust • Audit • Decision Log</h2><p class="muted">Every decision you make is logged here with time, inputs, outputs — so you can prove what you were told.</p>
 <button class="btn2" onclick="renderLog()">Refresh Log</button><div id="logOut"></div></div>
 </section>
-
 </div>
-
 <datalist id="list-all"></datalist>
+<datalist id="list-crops"></datalist>
 <datalist id="list-county"></datalist>
 <datalist id="list-market"></datalist>
 <datalist id="list-breed"></datalist>
 <datalist id="list-livestock"></datalist>
-
 <script>
 const COUNTIES=["Mombasa","Kwale","Kilifi","Tana River","Lamu","Taita-Taveta","Garissa","Wajir","Mandera","Marsabit","Isiolo","Meru","Tharaka-Nithi","Embu","Kitui","Machakos","Makueni","Nyandarua","Nyeri","Kirinyaga","Murang'a","Kiambu","Turkana","West Pokot","Samburu","Trans Nzoia","Uasin Gishu","Elgeyo-Marakwet","Nandi","Baringo","Laikipia","Nakuru","Narok","Kajiado","Kericho","Bomet","Kakamega","Vihiga","Bungoma","Busia","Siaya","Kisumu","Homa Bay","Migori","Kisii","Nyamira","Nairobi"];
 const MARKETS=["Karatina","Marikiti","Gikomba","Kongowea","Eldoret Main","Kisumu Kibuye","Nakuru Wakulima","Mombasa Kongowea","Nyeri Open Air","Meru Gakoromone","Thika","Kitale","Kakamega","Machakos","Garissa","Mwea","Mumias","Kisii Daraja Mbili","Kericho","Narok"];
 const ALL_PRODS=["Pigs","Dairy Cattle","Beef Cattle","Dual Purpose Cattle","Indigenous Zebu","Dairy Goats","Meat Goats","Dual / Indigenous Goats","Wool Sheep","Meat / Hair Sheep","Indigenous Sheep","Layers","Broilers","Kienyeji Chicken","Improved Kienyeji","Ducks","Turkeys","Geese","Guinea Fowl","Quails","Pigeons","Honey Bees","Stingless Bees","Tilapia","Catfish","Rainbow Trout","Common Carp","Mudfish","Nile Perch","Dagaa","Ornamental Fish","Rabbits","Maize","Beans","Rice","Tomato","Onion","Potato","Tea","Coffee","Avocado","Macadamia","Mango","Banana","Passion Fruit","French Beans","Cabbages","Kales","Capsicum","Mango","Sugarcane","Cotton","Sunflower","Soybeans","Milk","Eggs"];
+const CROPS_LIST=["Maize","Beans","Rice","Tomato","Onion","Potato","Tea","Coffee","Avocado","Macadamia","Mango","Banana","Pineapple","Passion Fruit","Papaya","Citrus","Dragon Fruit","Guava","Strawberries","Grapes","Apples","Pears","Plums","Peaches","Watermelon","Cantaloupe","Tamarind","Jackfruit","Custard Apple","Pomegranate","Sugarcane","Cotton","Tobacco","Sisal","Pyrethrum","Cashew Nuts","Coconut","Bixa Annatto","Wattle","Kenaf"];
 const BREEDS_MAP={
 "Pigs":["Large White","Landrace","Duroc","Hampshire","Large Black","Indigenous / Local pigs"],
 "Dairy Cattle":["Friesian","Ayrshire","Jersey","Guernsey","Sahiwal","Boran crosses"],
@@ -164,13 +142,10 @@ const BREEDS_MAP={
 const ALL_BREEDS=[...new Set(Object.values(BREEDS_MAP).flat())];
 const LIVESTOCK_LIST=["Pigs","Dairy Cattle","Beef Cattle","Dual Purpose Cattle","Indigenous Zebu","Dairy Goats","Meat Goats","Dual / Indigenous Goats","Wool Sheep","Meat / Hair Sheep","Indigenous Sheep","Layers","Broilers","Kienyeji Chicken","Improved Kienyeji","Ducks","Turkeys","Geese","Guinea Fowl","Quails","Pigeons","Honey Bees","Stingless Bees","Tilapia","Catfish","Rainbow Trout","Common Carp","Mudfish","Nile Perch","Dagaa","Ornamental Fish","Rabbits"];
 function fill(id,arr){document.getElementById(id).innerHTML=arr.map(x=>`<option value="${x}">`).join('')}
-fill('list-all',ALL_PRODS);fill('list-county',COUNTIES);fill('list-market',MARKETS);fill('list-breed',ALL_BREEDS);fill('list-livestock',LIVESTOCK_LIST);
-
-// Tabs
-const TABS=[["decision","Monday Decision Pack"],["prices","Prices & Markets"],["engines","20 Engines"],["production","Production"],["livestock","Livestock"],["suppliers","Suppliers & Contracts"],["consortium","Consortium & Portfolio"],["exports","Exports & Parity"],["alerts","Alerts & Watchlist"],["trust","Trust • Audit • Decision Log"]];
-document.getElementById('tabs').innerHTML=TABS.map(([k,l],i)=>`<button class="${i===0?'active':''}" onclick="showTab('${k}',this)">${i+1}. ${l}</button>`).join('');
+fill('list-all',ALL_PRODS);fill('list-crops',CROPS_LIST);fill('list-county',COUNTIES);fill('list-market',MARKETS);fill('list-breed',ALL_BREEDS);fill('list-livestock',LIVESTOCK_LIST);
+const TABS=[["decision","Monday Decision Pack"],["prices","Prices & Markets"],["engines","20 Engines"],["production","Crop Production"],["livestock","Livestock Production"],["suppliers","Suppliers & Contracts"],["consortium","Consortium & Portfolio"],["exports","Exports & Parity"],["alerts","Alerts & Watchlist"],["trust","Trust • Audit • Decision Log"]];
+document.getElementById('tabs').innerHTML=TABS.map(([k,l],i)=>`<button class="${i===0?'active':''}" onclick="showTab('${k}',this)">${l}</button>`).join('');
 function showTab(k,btn){document.querySelectorAll('.tab').forEach(s=>s.classList.add('hidden'));document.getElementById('tab-'+k).classList.remove('hidden');document.querySelectorAll('.tabs button').forEach(b=>b.classList.remove('active'));if(btn)btn.classList.add('active');window.scrollTo({top:0,behavior:'smooth'})}
-
 let decisionLog=[], suppliers=[], contracts=[], watchlist=[];
 function log(action,detail){decisionLog.push({time:new Date().toLocaleString(),action,detail});renderLog()}
 function renderLog(){document.getElementById('logOut').innerHTML=decisionLog.length?`<table><tr><th>Time</th><th>Action</th><th>Detail</th></tr>${decisionLog.map(d=>`<tr><td>${d.time}</td><td>${d.action}</td><td>${d.detail}</td></tr>`).join('')}</table>`:'<p class="muted">No decisions yet. Run an engine or check prices — it will be logged here.</p>'}
@@ -178,8 +153,6 @@ function fmt(n){return Number(n||0).toLocaleString('en-KE',{maximumFractionDigit
 function fmtKg(n){return 'KES '+fmt(n)+' / kg'}
 async function apiGet(url){try{let r=await fetch(url);if(!r.ok)throw new Error('API '+r.status);return await r.json()}catch(e){return null}}
 function gradeFactor(g){return g==='A'?1.05:g==='C'?0.90:1.0}
-
-// TAB 1 + 2 - Prices
 async function getOracle(prod,county,market,grade){
   let q=`/market/prices/api/oracle?commodity=${encodeURIComponent(prod||'')}&county=${encodeURIComponent(county||'')}&market=${encodeURIComponent(market||'')}`;
   let d=await apiGet(q);
@@ -209,8 +182,6 @@ async function loadPrices(){
   log('Prices',`${prod} ${county} Grade ${grade} Fair ${fmt(base)}`);
 }
 async function syncKamis(){let d=await apiGet('/market/prices/sync-kamis');document.getElementById('pOut').innerHTML=`<div class="answer"><b>KAMIS Sync</b><br>${d?JSON.stringify(d).slice(0,500):'Sync started / check server logs.'}</div>`}
-
-// TAB 3 - 20 Engines
 async function runEngine(){
   let eng=document.getElementById('eName').value, prod=document.getElementById('eProd').value.trim(), county=document.getElementById('eCounty').value.trim();
   let price=parseFloat(document.getElementById('ePrice').value||0), qty=parseFloat(document.getElementById('eQty').value||0), cost=parseFloat(document.getElementById('eCost').value||0), moist=parseFloat(document.getElementById('eMoist').value||0), note=document.getElementById('eNote').value||'';
@@ -241,8 +212,6 @@ async function runEngine(){
   else if(eng==='decision'){html=`<div class="answer"><b>Decision Log</b><br>Logged: ${prod} @ ${fmtKg(base)} — ${note||'No note'}<br>See Tab 10 for full log.</div>`}
   out.innerHTML=html; log('Engine '+eng,`${prod} Price ${fmt(base)} Qty ${fmt(qty)}`);
 }
-
-// TAB 4 - Production from production.py
 async function loadProduction(){
   let prod=document.getElementById('prodSelect').value.trim(), breed=document.getElementById('prodBreed').value.trim(), county=document.getElementById('prodCounty').value.trim(), scale=parseFloat(document.getElementById('prodScale').value||0);
   let out=document.getElementById('prodOut');
@@ -251,7 +220,6 @@ async function loadProduction(){
   let g=await apiGet(`/api/production/guide?commodity=${encodeURIComponent(prod)}&county=${encodeURIComponent(county)}`);
   if(!g||!g.overview){out.innerHTML='<div class="warn">No guide returned. Check that /api/production/guide is in main.py and server restarted.</div>';return}
   let breedNote = g.breed_notes && g.breed_notes[breed] ? g.breed_notes[breed] : '';
-  // Try exact breed match, else first breed note that contains breed
   if(!breedNote && g.breed_notes){for(let k in g.breed_notes){if(k.toLowerCase().includes(breed.toLowerCase())||breed.toLowerCase().includes(k.toLowerCase())){breedNote=g.breed_notes[k];break}}}
   out.innerHTML=`
   <div class="answer"><b>${g.product||prod} — ${breed} in ${county} — ${g.cycle_days||''} days</b><br>${g.overview}</div>
@@ -266,7 +234,6 @@ async function loadProduction(){
   <div class="card mt"><h4>Risks</h4><p>${(g.risks||[]).join(' • ')}</p></div>
   <div class="card mt"><h4>Consortium</h4><p>${g.consortium||''}</p></div>
   <div class="card mt"><h4>Checklist</h4><p>${g.checklist||''}</p></div>`;
-  // Timeline alerts + input calc if scale given
   if(scale>0){loadInputCalc();}
   log('Production',`${prod} ${breed} ${county} Scale ${scale}`);
 }
@@ -280,8 +247,6 @@ async function loadInputCalc(){
   document.getElementById('inputCalc').innerHTML=`<div class="card mt"><h4>Input Calculator — ${prod} × ${fmt(scale)}</h4><table><tr><th>Input</th><th>Per Unit</th><th>Total</th></tr>${rows||'<tr><td colspan="3">No input calculator for this product — use stages above.</td></tr>'}</table></div>`;
   document.getElementById('timelineAlerts').innerHTML=`<div class="card mt"><h4>Timeline Alerts</h4>${(g.stages||[]).map(s=>`<p><b>${s.day} — ${s.name}:</b> ${s.practice}</p>`).join('')}</div>`;
 }
-
-// TAB 5 - Livestock
 async function loadLivestock(){
   let prod=document.getElementById('lProd').value.trim(), breed=document.getElementById('lBreed').value.trim(), county=document.getElementById('lCounty').value.trim();
   if(!prod){document.getElementById('lOut').innerHTML='<div class="warn">Select Livestock Type first.</div>';return}
@@ -289,18 +254,10 @@ async function loadLivestock(){
   await loadProduction();
   document.getElementById('lOut').innerHTML=document.getElementById('prodOut').innerHTML;
 }
-
-// TAB 6 - Suppliers & Contracts
 function addSupplier(){let n=document.getElementById('sName').value.trim(), p=document.getElementById('sProd').value.trim(), pr=parseFloat(document.getElementById('sPrice').value||0); if(!n||!p){document.getElementById('sOut').innerHTML='<div class="warn">Enter Supplier + Commodity.</div>';return} suppliers.push({n,p,pr}); document.getElementById('sOut').innerHTML=`<div class="answer"><b>Suppliers:</b><br>${suppliers.map(s=>`${s.n} — ${s.p} — ${fmtKg(s.pr)}`).join('<br>')}</div>`; log('Supplier',`${n} ${p} ${fmt(pr)}`)}
 function addContract(){let b=document.getElementById('cBuyer').value.trim(), pr=parseFloat(document.getElementById('cPrice').value||0), q=parseFloat(document.getElementById('cQty').value||0); if(!b){document.getElementById('cOut').innerHTML='<div class="warn">Enter Buyer.</div>';return} contracts.push({b,pr,q}); document.getElementById('cOut').innerHTML=`<div class="answer"><b>Contracts:</b><br>${contracts.map(c=>`${c.b} — ${fmtKg(c.pr)} × ${fmt(c.q)} = KES ${fmt(c.pr*c.q)}`).join('<br>')}</div>`; log('Contract',`${b} ${fmt(pr)} x ${fmt(q)}`)}
-
-// TAB 7 - Consortium
 function runConsortium(){let prod=document.getElementById('coProd').value.trim(), q=parseFloat(document.getElementById('coQty').value||0), grp=parseFloat(document.getElementById('coGroup').value||0), pr=parseFloat(document.getElementById('coPrice').value||0); let saving=pr*0.12*q, groupPrice=pr*0.88; document.getElementById('coOut').innerHTML=`<div class="answer"><b>Consortium — ${prod}</b><br>Your qty: ${fmt(q)} / Group: ${fmt(grp)}<br>Single price: ${fmtKg(pr)} → Group price: <b>${fmtKg(groupPrice)}</b><br>Your saving: <b>KES ${fmt(saving)}</b></div>`; log('Consortium',`${prod} Saving ${fmt(saving)}`)}
-
-// TAB 8 - Exports
 function runExport(){let prod=document.getElementById('xProd').value.trim(), xp=parseFloat(document.getElementById('xPrice').value||0), fr=parseFloat(document.getElementById('xFreight').value||0), loc=parseFloat(document.getElementById('xLocal').value||0); let net=xp-fr; document.getElementById('xOut').innerHTML=`<div class="answer"><b>Export vs Local — ${prod}</b><br>Export: ${fmtKg(xp)} − Freight/Duty ${fmtKg(fr)} = Net <b>${fmtKg(net)}</b><br>Local: ${fmtKg(loc)}<br><b>${net>loc?'✅ EXPORT WINS by '+fmtKg(net-loc):'❌ LOCAL WINS by '+fmtKg(loc-net)+' — sell local'}</b></div>`; log('Export',`${prod} Net ${fmt(net)} vs Local ${fmt(loc)}`)}
-
-// TAB 9 - Watchlist
 function addWatch(){let p=document.getElementById('wProd').value.trim(), pr=parseFloat(document.getElementById('wPrice').value||0); if(!p){document.getElementById('wOut').innerHTML='<div class="warn">Enter Commodity.</div>';return} watchlist.push({p,pr}); document.getElementById('wOut').innerHTML=`<div class="answer"><b>Watchlist:</b><br>${watchlist.map(w=>`${w.p} — Alert if > ${fmtKg(w.pr)}`).join('<br>')}</div>`; log('Watchlist',`${p} Alert > ${fmt(pr)}`)}
 async function checkAlerts(){if(!watchlist.length){document.getElementById('wOut').innerHTML='<div class="warn">No watchlist yet.</div>';return} let html='<div class="answer"><b>Alert Check</b><br>'; for(let w of watchlist){let d=await getOracle(w.p,'','','B'); let cur=d?d.base:0; html+=`${w.p}: Current ${fmtKg(cur)} vs Alert ${fmtKg(w.pr)} — ${cur>=w.pr?'🔔 ALERT — ABOVE TARGET':'No alert'}<br>`} html+='</div>'; document.getElementById('wOut').innerHTML=html}
 renderLog();
