@@ -36,7 +36,12 @@ table{width:100%; border-collapse:collapse; margin-top:8px}th,td{border-bottom:1
 .hidden{display:none}
 .mt{margin-top:12px}
 /* 10 TABS - TEAL EDGE LIKE DASHBOARD */
-/* PC: SAME SIZE AS BEFORE, only teal edge + more readable wording */
+.tabs{
+  display:grid !important;
+  grid-template-columns:repeat(2,1fr) !important;
+  gap:12px !important;
+  width:100% !important;
+}
 .tabs button{
   white-space:normal; text-align:center;
   border:2px solid #14B8A6 !important;
@@ -47,10 +52,11 @@ table{width:100%; border-collapse:collapse; margin-top:8px}th,td{border-bottom:1
   box-shadow:0 2px 8px rgba(20,184,166,0.12);
   display:flex; align-items:center; justify-content:center;
   touch-action:manipulation;
+  width:100% !important;
 }
 .tabs button.active{background:#0A1F44 !important; color:white !important; border-color:#0A1F44 !important; box-shadow:0 4px 14px rgba(20,184,166,0.22) !important}
 .tabs button:hover{border-color:#0D9488 !important}
-/* MOBILE ONLY: BIGGER FOR VISIBILITY + TAPPING */
+/* MOBILE ONLY: BIGGER + FIT ON SCREEN - 2 PER ROW */
 @media(max-width:700px){
   .tabs{grid-template-columns:repeat(2,1fr) !important; gap:12px !important}
   .tabs button{
@@ -60,6 +66,10 @@ table{width:100%; border-collapse:collapse; margin-top:8px}th,td{border-bottom:1
     min-height:72px !important;
     border-radius:16px !important;
   }
+}
+/* PC ONLY: 5 PER ROW, SAME SIZE AS BEFORE */
+@media(min-width:701px){
+  .tabs{grid-template-columns:repeat(5,1fr) !important}
 }
 @media(max-width:1024px){ p,span,label,div{color:#1E293B} }
 </style>
@@ -99,7 +109,7 @@ table{width:100%; border-collapse:collapse; margin-top:8px}th,td{border-bottom:1
 </div>
 <div class="card mb-6">
   <p class="text-[12px] font-bold tracking-wider uppercase mb-3" style="color:#334155">Choose a tool</p>
-  <div class="tabs grid grid-cols-2 md:grid-cols-5 gap-2" id="tabs"></div>
+  <div class="tabs" id="tabs"></div>
 </div>
 <div class="wrap" style="max-width:1100px; margin:0 auto; padding:0">
 <section id="tab-decision" class="tab">
