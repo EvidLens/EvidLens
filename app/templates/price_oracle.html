@@ -2,59 +2,102 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>EvidLens Price Oracle — Full Production + 20 Engines</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>EvidLens Price Oracle</title>
+<meta name="description" content="EvidLens Price Oracle - Prices + Production + 20 Engines.">
+<script src="https://cdn.tailwindcss.com"></script>
 <style>
-*{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,Arial,sans-serif;background:#f6f8f7;color:#0f1e1a}
-header{position:sticky;top:0;z-index:10;background:#0f3d2e;color:#fff;padding:14px 16px;overflow:hidden}
-header h1{margin:0;font-size:20px;white-space:normal;word-break:break-word}header p{margin:4px 0 0;opacity:.85;font-size:12px;white-space:normal}
-.tabs{position:sticky;top:68px;z-index:9;background:#fff;border-bottom:1px solid #e2e8e6;display:grid;grid-template-columns:repeat(5,1fr);gap:6px;padding:8px;overflow:visible}
-.tabs button{white-space:normal;text-align:center;border:1px solid #dbe4df;background:#f1f5f3;padding:8px 4px;border-radius:999px;cursor:pointer;font-weight:600;font-size:11px;line-height:1.2;min-width:0}
-.tabs button.active{background:#0f3d2e;color:#fff}
-@media(max-width:700px){.tabs{grid-template-columns:repeat(2,1fr)}}
-.wrap{max-width:1100px;margin:0 auto;padding:14px}
-.card{background:#fff;border:1px solid #e2e8e6;border-radius:12px;padding:14px;margin-bottom:12px}
-h2{margin:0 0 8px;font-size:18px}h3{margin:12px 0 6px;font-size:16px}h4{margin:10px 0 6px}
-label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}
-input,select,textarea{width:100%;padding:10px;border:1px solid #cbd5d1;border-radius:8px;font-size:15px}
-button.btn{background:#0f3d2e;color:#fff;border:0;padding:11px 14px;border-radius:8px;font-weight:700;cursor:pointer;width:100%;margin-top:10px}
-button.btn2{background:#e8f0ec;color:#0f3d2e;border:1px solid #cbd5d1;padding:9px 12px;border-radius:8px;font-weight:700;cursor:pointer}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+html,body{ -webkit-text-size-adjust:100%; text-size-adjust:100%; overscroll-behavior-y:contain; }
+body{background:#F5F7FA; font-family:-apple-system,BlinkMacSystemFont,sans-serif}
+html,body{ touch-action:pan-x pan-y !important; }
+input,select,textarea,button,a{ touch-action:manipulation !important; }
+.card{background:white; border-radius:16px; padding:20px; box-shadow:0 1px 4px rgba(16,24,40,0.06); position:relative}
+.footer{background:#0A1F44}
+.footer-link{color:#E2E8F0 !important; font-size:14px !important; font-weight:600}
+.footer-link:hover{color:#14B8A6}
+input::placeholder, textarea::placeholder{color:#475569 !important; opacity:1 !important; font-weight:600 !important}
+select{color:#0A1F44 !important; font-weight:600 !important}
+input, select, textarea{font-size:16px !important; color:#0A1F44 !important}
+label{display:block; font-size:13px; font-weight:700; color:#0A1F44; margin:12px 0 4px}
+input,select,textarea{width:100%; padding:12px; border:1px solid #E2E8F0; border-radius:12px; font-size:16px; background:white}
+button.btn{background:#0A1F44; color:#fff; border:0; padding:12px 14px; border-radius:12px; font-weight:700; cursor:pointer; width:100%; margin-top:12px}
+button.btn:hover{opacity:.9}
+button.btn2{background:#F8FAFC; color:#0A1F44; border:1px solid #E2E8F0; padding:10px 12px; border-radius:12px; font-weight:700; cursor:pointer}
+button.btn2:hover{border-color:#0A1F44}
+.grid{display:grid; grid-template-columns:1fr 1fr; gap:12px}
 @media(max-width:700px){.grid{grid-template-columns:1fr}}
-.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1}
-.answer{background:#eef7f0;border:1px solid #cfe8d8;border-radius:10px;padding:12px;margin-top:10px}
-.warn{background:#fff7e6;border:1px solid #f2d492;border-radius:10px;padding:12px;margin-top:10px}
-.muted{color:#5a6b65;font-size:13px}.small{font-size:13px}
-table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border-bottom:1px solid #eee;padding:8px;text-align:left;font-size:14px}
-.badge{display:inline-block;background:#e8f0ec;border-radius:999px;padding:4px 8px;font-size:12px;font-weight:700;margin:2px}
-.timeline>div{border-left:3px solid #0f3d2e;padding:6px 10px;margin:6px 0;background:#f8faf9;border-radius:0 8px 8px 0}
+.row{display:flex; gap:8px; flex-wrap:wrap}.row>*{flex:1}
+.answer{background:#ECFDF5; border:1px solid #A7F3D0; border-radius:12px; padding:12px; margin-top:12px; color:#0A1F44; font-size:14px; line-height:1.6}
+.warn{background:#FFFBEB; border:1px solid #FDE68A; border-radius:12px; padding:12px; margin-top:12px; color:#92400E; font-size:14px}
+.muted{color:#475569; font-size:13px}.small{font-size:13px}
+table{width:100%; border-collapse:collapse; margin-top:8px}th,td{border-bottom:1px solid #F1F5F9; padding:8px; text-align:left; font-size:14px; color:#0A1F44}
+.badge{display:inline-block; background:#F1F5F9; border-radius:999px; padding:4px 8px; font-size:12px; font-weight:700; margin:2px; color:#0A1F44}
+.timeline>div{border-left:3px solid #14B8A6; padding:8px 10px; margin:8px 0; background:#F8FAFC; border-radius:0 12px 12px 0; font-size:14px; color:#0A1F44}
 .hidden{display:none}
-.mt{margin-top:10px}
+.mt{margin-top:12px}
+.tabs button{white-space:normal; text-align:center; border:1px solid #E2E8F0; background:white; padding:10px 6px; border-radius:12px; cursor:pointer; font-weight:700; font-size:12px; line-height:1.2; min-width:0; color:#0A1F44}
+.tabs button.active{background:#0A1F44; color:white; border-color:#0A1F44}
+.tabs button:hover{border-color:#14B8A6}
+@media(max-width:1024px){ p,span,label,div{color:#1E293B} }
 </style>
+<script>
+(function(){
+  document.addEventListener('gesturestart', function(e){ e.preventDefault(); }, {passive:false});
+  document.addEventListener('touchmove', function(e){ if(e.touches && e.touches.length > 1){ e.preventDefault(); } }, {passive:false});
+  var lastTouch = 0;
+  document.addEventListener('touchend', function(e){
+    var now = Date.now();
+    if(now - lastTouch <= 300){ e.preventDefault(); }
+    lastTouch = now;
+  }, {passive:false});
+  document.addEventListener('dblclick', function(e){ e.preventDefault(); }, {passive:false});
+  document.addEventListener('wheel', function(e){ if(e.ctrlKey){ e.preventDefault(); } }, {passive:false});
+  document.addEventListener('keydown', function(e){ if(e.ctrlKey && (e.key==='+'||e.key==='-'||e.key==='='||e.key==='0')){ e.preventDefault(); } });
+})();
+</script>
 </head>
 <body>
-<header><h1>EvidLens Price Oracle</h1><p>When do I sell? When do I start? What do I feed? — Prices + Production + 20 Engines • Kenya • All 47 Counties</p></header>
-<div class="tabs" id="tabs"></div>
-<div class="wrap">
+<header class="text-white px-6 py-4 sticky top-0 shadow-md z-40" style="background:#0A1F44">
+  <div class="flex items-center justify-between max-w-[1400px] mx-auto">
+    <div class="flex items-center gap-3">
+      <img src="/static/logo.png?v=6" alt="EvidLens Logo" class="w-10 h-10 rounded-xl object-contain bg-white p-1">
+      <div><h1 class="font-bold text-2xl"><span style="color:#FFFFFF">Evid</span><span style="color:#14B8A6">Lens</span></h1><p class="text-xs" style="color:#CBD5E1">Decision Intelligence</p></div>
+    </div>
+    <div class="flex items-center gap-3">
+      <a href="/" class="px-3 py-1.5 rounded-lg text-[13px] font-bold" style="background:#DCE6F2; color:#0A1F44">← Dashboard</a>
+      <span class="px-3 py-1.5 rounded-lg text-[13px] font-bold hidden sm:inline-block" style="background:#14B8A6; color:white">KENYA • 47 COUNTIES</span>
+    </div>
+  </div>
+</header>
+<main class="px-4 md:px-6 lg:px-8 py-6"><div class="max-w-[1100px] mx-auto">
+<div class="mb-6 pb-5" style="border-bottom:1px solid #E2E8F0">
+  <h2 class="font-bold text-[28px] leading-tight tracking-tight"><span style="color:#0A1F44">Price </span><span style="color:#14B8A6">Oracle</span></h2>
+  <p class="text-[14px] font-semibold mt-1" style="color:#334155">When do I sell? When do I start? What do I feed? — Prices + Production + 20 Engines • Kenya • All 47 Counties</p>
+</div>
+<div class="card mb-6">
+  <p class="text-[12px] font-bold tracking-wider uppercase mb-3" style="color:#334155">Choose a tool</p>
+  <div class="tabs grid grid-cols-2 md:grid-cols-5 gap-2" id="tabs"></div>
+</div>
+<div class="wrap" style="max-width:1100px; margin:0 auto; padding:0">
 <section id="tab-decision" class="tab">
-<div class="card"><h2>Monday Decision Pack</h2><p class="muted">Your week in one view. Pick a commodity + your county + market. We tell you Buy / Sell / Hold.</p>
+<div class="card"><h2 class="font-bold text-xl mb-1" style="color:#0A1F44">Monday Decision Pack</h2><p class="muted">Your week in one view. Pick a commodity + your county + market. We tell you Buy / Sell / Hold.</p>
 <label>Commodity</label><input id="dProd" list="list-all" placeholder="Type to search — e.g. Pigs, Maize, Tomato">
 <label>Your County</label><input id="dCounty" list="list-county" placeholder="Type your county">
 <label>Market</label><input id="dMarket" list="list-market" placeholder="e.g. Karatina, Marikiti, Gikomba">
 <button class="btn" onclick="loadDecision()">Get Monday Pack</button><div id="dOut"></div></div>
 </section>
 <section id="tab-prices" class="tab hidden">
-<div class="card"><h2>Prices & Markets</h2>
+<div class="card"><h2 class="font-bold text-xl mb-1" style="color:#0A1F44">Prices & Markets</h2>
 <label>Commodity</label><input id="pProd" list="list-all" placeholder="Type to search">
 <label>County</label><input id="pCounty" list="list-county" placeholder="Type county">
 <label>Market</label><input id="pMarket" list="list-market" placeholder="Type market">
 <label>Grade</label><select id="pGrade"><option value="A">Grade A — Premium (+5%)</option><option value="B" selected>Grade B — Standard</option><option value="C">Grade C — Discount (-10%)</option></select>
 <button class="btn" onclick="loadPrices()">Check Prices</button>
-<button class="btn2 mt" onclick="syncKamis()">Sync KAMIS (Live Govt Prices)</button>
+<button class="btn2 mt" style="width:100%" onclick="syncKamis()">Sync KAMIS (Live Govt Prices)</button>
 <div id="pOut"></div></div>
 </section>
 <section id="tab-engines" class="tab hidden">
-<div class="card"><h2>20 Engines</h2><p class="muted">One calculator for every decision. Pick an engine, fill inputs, run.</p>
+<div class="card"><h2 class="font-bold text-xl mb-1" style="color:#0A1F44">20 Engines</h2><p class="muted">One calculator for every decision. Pick an engine, fill inputs, run.</p>
 <label>Engine</label><select id="eName">
 <option value="fair">Fair Price</option><option value="forecast">Forecast (+3% / +6% / +10%)</option><option value="budget">Budget / Cost</option><option value="tender">Tender Price</option><option value="consortium">Consortium Savings</option><option value="export">Export Price</option><option value="import">Import Parity</option><option value="quality">Quality Check</option><option value="basket">Basket Index</option><option value="supplier">Supplier Compare</option><option value="contract">Contract Price</option><option value="loss">Loss / Spoilage</option><option value="portfolio">Portfolio Mix</option><option value="peer">Peer Benchmark</option><option value="profit">Production Profitability</option><option value="season">Seasonality</option><option value="risk">Risk Score</option><option value="storage">Storage Decision</option><option value="transport">Transport Cost</option><option value="decision">Decision Log</option>
 </select>
@@ -66,38 +109,38 @@ table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border-bottom:1px
 <button class="btn" onclick="runEngine()">Run Engine</button><div id="eOut"></div></div>
 </section>
 <section id="tab-production" class="tab hidden">
-<div class="card"><h2>Crop Production — Deep Guide</h2><p class="muted">All crops from <b>production.py</b>. Pick crop + variety + YOUR county. Varieties come live from production.py.</p>
+<div class="card"><h2 class="font-bold text-xl mb-1" style="color:#0A1F44">Crop Production — Deep Guide</h2><p class="muted">All crops from <b>production.py</b>. Pick crop + variety + YOUR county. Varieties come live from production.py.</p>
 <label>Crop</label><input id="prodSelect" list="list-crops" placeholder="Type crop — e.g. Maize, Tomato, Avocado">
 <label>Variety</label><input id="prodBreed" list="list-crop-breeds" placeholder="Pick crop first — varieties load from production.py">
 <label>YOUR County</label><input id="prodCounty" list="list-county" placeholder="Type YOUR county">
 <label>Scale (acres)</label><input id="prodScale" type="number" placeholder="e.g. 2">
 <button class="btn" onclick="loadProduction()">Load Deep Guide</button>
-<button class="btn2 mt" onclick="loadInputCalc()">Calculate Inputs for My Scale</button>
+<button class="btn2 mt" style="width:100%" onclick="loadInputCalc()">Calculate Inputs for My Scale</button>
 <div id="prodOut"></div><div id="inputCalc"></div><div id="timelineAlerts"></div></div>
 </section>
 <section id="tab-livestock" class="tab hidden">
-<div class="card"><h2>Livestock Production</h2><p class="muted">All livestock from production.py — Cattle, Goats, Sheep, Pigs, Poultry, Bees, Fish, Rabbits. Breeds come live from production.py.</p>
+<div class="card"><h2 class="font-bold text-xl mb-1" style="color:#0A1F44">Livestock Production</h2><p class="muted">All livestock from production.py — Cattle, Goats, Sheep, Pigs, Poultry, Bees, Fish, Rabbits. Breeds come live from production.py.</p>
 <label>Livestock Type</label><input id="lProd" list="list-livestock" placeholder="e.g. Pigs, Dairy Cattle, Broilers">
 <label>Breed</label><input id="lBreed" list="list-livestock-breeds" placeholder="Pick animal first — breeds load from production.py">
 <label>County</label><input id="lCounty" list="list-county" placeholder="Type county">
 <button class="btn" onclick="loadLivestock()">Load Livestock Guide</button><div id="lOut"></div></div>
 </section>
 <section id="tab-suppliers" class="tab hidden">
-<div class="card"><h2>Suppliers & Contracts</h2>
+<div class="card"><h2 class="font-bold text-xl mb-1" style="color:#0A1F44">Suppliers & Contracts</h2>
 <label>Supplier Name</label><input id="sName" placeholder="e.g. Unga Feed, Kenchic">
 <label>Commodity</label><input id="sProd" list="list-all" placeholder="Type commodity">
 <label>Price Offered (KES)</label><input id="sPrice" type="number" placeholder="e.g. 320">
 <button class="btn" onclick="addSupplier()">Add Supplier</button><div id="sOut"></div>
-<hr><label>Contract — Buyer</label><input id="cBuyer" placeholder="Buyer name"><label>Contract Price (KES)</label><input id="cPrice" type="number" placeholder="e.g. 350"><label>Contract Qty</label><input id="cQty" type="number" placeholder="e.g. 500"><button class="btn" onclick="addContract()">Save Contract</button><div id="cOut"></div></div>
+<hr style="margin:16px 0; border:0; border-top:1px solid #E2E8F0"><label>Contract — Buyer</label><input id="cBuyer" placeholder="Buyer name"><label>Contract Price (KES)</label><input id="cPrice" type="number" placeholder="e.g. 350"><label>Contract Qty</label><input id="cQty" type="number" placeholder="e.g. 500"><button class="btn" onclick="addContract()">Save Contract</button><div id="cOut"></div></div>
 </section>
 <section id="tab-consortium" class="tab hidden">
-<div class="card"><h2>Consortium & Portfolio</h2><p class="muted">Group buying / group selling. If 10 farmers buy together, feed is 10-15% cheaper.</p>
+<div class="card"><h2 class="font-bold text-xl mb-1" style="color:#0A1F44">Consortium & Portfolio</h2><p class="muted">Group buying / group selling. If 10 farmers buy together, feed is 10-15% cheaper.</p>
 <label>Commodity</label><input id="coProd" list="list-all" placeholder="Type commodity">
 <label>Your Qty</label><input id="coQty" type="number" placeholder="e.g. 100"><label>Group Total Qty</label><input id="coGroup" type="number" placeholder="e.g. 1000"><label>Single Price (KES)</label><input id="coPrice" type="number" placeholder="e.g. 350">
 <button class="btn" onclick="runConsortium()">Calculate Consortium Saving</button><div id="coOut"></div></div>
 </section>
 <section id="tab-exports" class="tab hidden">
-<div class="card"><h2>Exports & Parity</h2>
+<div class="card"><h2 class="font-bold text-xl mb-1" style="color:#0A1F44">Exports & Parity</h2>
 <label>Commodity</label><input id="xProd" list="list-all" placeholder="e.g. Avocado, Coffee, French Beans">
 <label>Export Price (USD/kg or KES/kg)</label><input id="xPrice" type="number" placeholder="e.g. 180">
 <label>Freight + Duty (KES/kg)</label><input id="xFreight" type="number" placeholder="e.g. 45">
@@ -105,16 +148,18 @@ table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border-bottom:1px
 <button class="btn" onclick="runExport()">Compare Export vs Local</button><div id="xOut"></div></div>
 </section>
 <section id="tab-alerts" class="tab hidden">
-<div class="card"><h2>Alerts & Watchlist</h2>
+<div class="card"><h2 class="font-bold text-xl mb-1" style="color:#0A1F44">Alerts & Watchlist</h2>
 <label>Commodity to Watch</label><input id="wProd" list="list-all" placeholder="e.g. Maize">
 <label>Alert Price — Notify me if price goes ABOVE (KES)</label><input id="wPrice" type="number" placeholder="e.g. 400">
-<button class="btn" onclick="addWatch()">Add to Watchlist</button><button class="btn2 mt" onclick="checkAlerts()">Check My Alerts Now</button><div id="wOut"></div></div>
+<button class="btn" onclick="addWatch()">Add to Watchlist</button><button class="btn2 mt" style="width:100%" onclick="checkAlerts()">Check My Alerts Now</button><div id="wOut"></div></div>
 </section>
 <section id="tab-trust" class="tab hidden">
-<div class="card"><h2>Trust • Audit • Decision Log</h2><p class="muted">Every decision you make is logged here with time, inputs, outputs — so you can prove what you were told.</p>
-<button class="btn2" onclick="renderLog()">Refresh Log</button><div id="logOut"></div></div>
+<div class="card"><h2 class="font-bold text-xl mb-1" style="color:#0A1F44">Trust • Audit • Decision Log</h2><p class="muted">Every decision you make is logged here with time, inputs, outputs — so you can prove what you were told.</p>
+<button class="btn2" style="width:100%" onclick="renderLog()">Refresh Log</button><div id="logOut"></div></div>
 </section>
 </div>
+</div></main>
+<footer class="footer text-white pt-12 pb-8 mt-12"><div class="max-w-[1400px] mx-auto px-6"><div class="grid grid-cols-2 md:grid-cols-4 gap-8 mb-8"><div><h3 class="font-bold mb-3" style="color:#14B8A6">Legal</h3><ul class="space-y-2 text-sm"><li><a href="/privacy" class="footer-link">Privacy Policy</a></li><li><a href="/terms" class="footer-link">Terms</a></li></ul></div><div><h3 class="font-bold mb-3" style="color:#14B8A6">Support</h3><ul class="space-y-2 text-sm"><li><a href="/contact" class="footer-link">Contact Us</a></li></ul></div><div><h3 class="font-bold mb-3" style="color:#14B8A6">Product</h3><ul class="space-y-2 text-sm"><li><a href="/pricing" class="footer-link">Pricing</a></li></ul></div><div><h3 class="font-bold mb-3" style="color:#14B8A6">Company</h3><ul class="space-y-2 text-sm"><li><a href="/about" class="footer-link">About</a></li></ul></div></div><div class="border-t border-gray-700 pt-6 text-center text-sm font-semibold" style="color:#E2E8F0">© 2026 EvidLens. Decision Intelligence for Kenya.</div></div></footer>
 <datalist id="list-all"></datalist>
 <datalist id="list-crops"></datalist>
 <datalist id="list-county"></datalist>
