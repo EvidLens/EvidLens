@@ -3,17 +3,20 @@
 <head>
 <title>EvidLens</title>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="description" content="EvidLens - Kenya's Decision Intelligence dashboard.">
 <script src="https://cdn.tailwindcss.com"></script>
 <style>
+html,body{ -webkit-text-size-adjust:100%; text-size-adjust:100%; overscroll-behavior-y:contain; }
 body{background:#F5F7FA; font-family:-apple-system,BlinkMacSystemFont,sans-serif}
+/* NO ZOOM - allow scroll only, block pinch / double-tap zoom */
+html,body{ touch-action:pan-x pan-y !important; }
+input,select,textarea,button,a{ touch-action:manipulation !important; }
 .card{background:white; border-radius:16px; padding:20px; box-shadow:0 1px 4px rgba(16,24,40,0.06); position:relative}
-/* TEAL FILLER EDGE - MODULE CARDS ONLY */
 .module-card{border:2px solid #14B8A6 !important; box-shadow:0 2px 8px rgba(20,184,166,0.12) !important}
 .module-card:hover{border-color:#0D9488 !important; box-shadow:0 4px 14px rgba(20,184,166,0.22) !important}
 .footer{background:#0A1F44}
-.footer-link{color:#CBD5E1}
+.footer-link{color:#E2E8F0 !important; font-size:14px !important; font-weight:600}
 .footer-link:hover{color:#14B8A6}
 .chip{font-size:11px; padding:4px 10px; border-radius:99px; border:1px solid #E2E8F0; background:white; color:#475569; cursor:pointer; font-weight:600}
 .chip.active{background:#0A1F44; color:white; border-color:#0A1F44}
@@ -32,23 +35,36 @@ body{background:#F5F7FA; font-family:-apple-system,BlinkMacSystemFont,sans-serif
 .msg.user{background:#0A1F44; color:white; margin-left:auto}
 .msg.bot{background:white; color:#0A1F44; border:1px solid #E2E8F0}
 #chatInputBox{display:flex; padding:12px; border-top:1px solid #E2E8F0}
-#chatInput{flex:1; border:1px solid #CBD5E1; border-radius:20px; padding:10px 14px; outline:none; font-size:14px}
+#chatInput{flex:1; border:1px solid #CBD5E1; border-radius:20px; padding:10px 14px; outline:none; font-size:16px !important; color:#0A1F44 !important}
 #chatSend{background:#0A1F44; color:white; border:none; border-radius:20px; padding:10px 18px; margin-left:8px; font-weight:600; cursor:pointer}
 #chatSend:disabled{opacity:.6; cursor:not-allowed}
+/* PLACEHOLDERS - DARK, ALWAYS VISIBLE */
+input::placeholder, textarea::placeholder{color:#475569 !important; opacity:1 !important; font-weight:600 !important}
+select{color:#0A1F44 !important; font-weight:600 !important}
+input, select, textarea{font-size:16px !important; color:#0A1F44 !important}
 @media(max-width:768px){ #chatBox{width:calc(100vw - 32px); right:16px; bottom:80px;} }
-/* BEST - MOBILE VISIBILITY + NO ZOOM, LAYOUT UNTOUCHED */
-html{ -webkit-text-size-adjust:100%; touch-action:manipulation; }
-body{ touch-action:manipulation; }
-input, select, textarea, button{ touch-action:manipulation; }
-@media(max-width:768px){
-  p, span, label{color:#334155 !important}
-  input, select, textarea{font-size:16px !important; color:#0A1F44 !important; font-weight:600 !important}
-  input::placeholder{color:#475569 !important; opacity:1 !important; font-weight:500}
-  .module-name{font-weight:700 !important}
-  #report-preview{color:#334155 !important; font-weight:500}
-  .footer-link{color:#E2E8F0 !important}
+@media(max-width:1024px){
+  p,span,label,div{color:#1E293B}
+  .module-name{font-weight:700 !important; font-size:15px !important}
+  #report-preview{color:#334155 !important; font-weight:600 !important; font-size:13px !important}
 }
 </style>
+<script>
+// === BLOCK ZOOM ON PHONE / TABLET - browsers ignore viewport user-scalable=no, so block with JS ===
+(function(){
+  document.addEventListener('gesturestart', function(e){ e.preventDefault(); }, {passive:false});
+  document.addEventListener('touchmove', function(e){ if(e.touches && e.touches.length > 1){ e.preventDefault(); } }, {passive:false});
+  var lastTouch = 0;
+  document.addEventListener('touchend', function(e){
+    var now = Date.now();
+    if(now - lastTouch <= 300){ e.preventDefault(); }
+    lastTouch = now;
+  }, {passive:false});
+  document.addEventListener('dblclick', function(e){ e.preventDefault(); }, {passive:false});
+  document.addEventListener('wheel', function(e){ if(e.ctrlKey){ e.preventDefault(); } }, {passive:false});
+  document.addEventListener('keydown', function(e){ if(e.ctrlKey && (e.key==='+'||e.key==='-'||e.key==='='||e.key==='0')){ e.preventDefault(); } });
+})();
+</script>
 </head>
 <body>
 <script>
@@ -89,7 +105,7 @@ const KENYA_SUBCOUNTIES_FALLBACK = {"Mombasa":["Changamwe","Jomvu","Kisauni","Ny
 <header class="text-white px-6 py-4 sticky top-0 shadow-md z-40" style="background:#0A1F44">
   <div class="flex items-center justify-between max-w-[1400px] mx-auto">
     <div class="flex items-center gap-3">
-      <img src="/static/logo.png?v=5" alt="EvidLens Logo" class="w-10 h-10 rounded-xl object-contain bg-white p-1">
+      <img src="/static/logo.png?v=6" alt="EvidLens Logo" class="w-10 h-10 rounded-xl object-contain bg-white p-1">
       <div><h1 class="font-bold text-2xl"><span style="color:#FFFFFF">Evid</span><span style="color:#14B8A6">Lens</span></h1><p class="text-xs" style="color:#CBD5E1">Decision Intelligence</p></div>
     </div>
     <div class="flex items-center gap-3">
@@ -99,8 +115,8 @@ const KENYA_SUBCOUNTIES_FALLBACK = {"Mombasa":["Changamwe","Jomvu","Kisauni","Ny
       <div class="relative" id="profileMenu">
         <button id="profileBtn" class="flex items-center gap-2" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Open profile menu"><span class="w-9 h-9 rounded-full flex items-center justify-center text-[#0A1F44] font-bold text-[15px]" style="background:#DCE6F2" aria-hidden="true">{{ ((current_user.full_name or current_user.email or 'U')[:1]) if current_user else 'U' }}</span></button>
         <div id="profileDropdown" class="absolute right-0 mt-2 w-80 bg-white rounded-2xl shadow-xl hidden text-[#0A1F44] z-50">
-          <div class="p-4 border-b border-gray-100"><p class="font-bold">{{ current_user.full_name or current_user.email if current_user else 'User' }}</p><p class="text-xs text-gray-500">{{ current_user.email if current_user else '' }}</p><span class="text-xs px-2 py-0.5 rounded-full bg-teal-100 text-teal-700 mt-1 inline-block">{{ data.plan | default('TRIAL') }}</span></div>
-          <div class="p-2 max-h-96 overflow-y-auto"><a href="/settings" class="block px-3 py-2 hover:bg-gray-50 rounded-lg text-sm">Profile &amp; Preferences</a><a href="/billing" class="block px-3 py-2 hover:bg-gray-50 rounded-lg text-sm">Billing &amp; Subscriptions</a><a href="/history" class="block px-3 py-2 hover:bg-gray-50 rounded-lg text-sm">Activity &amp; History</a><a href="/stats" class="block px-3 py-2 hover:bg-gray-50 rounded-lg text-sm">Usage &amp; Stats</a><a href="/wallet" class="block px-3 py-2 hover:bg-gray-50 rounded-lg text-sm">Wallet / Credits: {{ current_user.credits | default(0) if current_user else 0 }}</a><a href="/security" class="block px-3 py-2 hover:bg-gray-50 rounded-lg text-sm">Security &amp; 2FA</a><a href="/workspaces" class="block px-3 py-2 hover:bg-gray-50 rounded-lg text-sm">Workspaces</a><a href="/help" class="block px-3 py-2 hover:bg-gray-50 rounded-lg text-sm">Help &amp; Support</a><a href="/changelog" class="block px-3 py-2 hover:bg-gray-50 rounded-lg text-sm">Changelog</a></div>
+          <div class="p-4 border-b border-gray-100"><p class="font-bold" style="color:#0A1F44">{{ current_user.full_name or current_user.email if current_user else 'User' }}</p><p class="text-sm" style="color:#334155">{{ current_user.email if current_user else '' }}</p><span class="text-xs px-2 py-0.5 rounded-full bg-teal-100 text-teal-700 mt-1 inline-block">{{ data.plan | default('TRIAL') }}</span></div>
+          <div class="p-2 max-h-96 overflow-y-auto"><a href="/settings" class="block px-3 py-2 hover:bg-gray-50 rounded-lg text-sm" style="color:#0A1F44">Profile &amp; Preferences</a><a href="/billing" class="block px-3 py-2 hover:bg-gray-50 rounded-lg text-sm" style="color:#0A1F44">Billing &amp; Subscriptions</a><a href="/history" class="block px-3 py-2 hover:bg-gray-50 rounded-lg text-sm" style="color:#0A1F44">Activity &amp; History</a><a href="/stats" class="block px-3 py-2 hover:bg-gray-50 rounded-lg text-sm" style="color:#0A1F44">Usage &amp; Stats</a><a href="/wallet" class="block px-3 py-2 hover:bg-gray-50 rounded-lg text-sm" style="color:#0A1F44">Wallet / Credits: {{ current_user.credits | default(0) if current_user else 0 }}</a><a href="/security" class="block px-3 py-2 hover:bg-gray-50 rounded-lg text-sm" style="color:#0A1F44">Security &amp; 2FA</a><a href="/workspaces" class="block px-3 py-2 hover:bg-gray-50 rounded-lg text-sm" style="color:#0A1F44">Workspaces</a><a href="/help" class="block px-3 py-2 hover:bg-gray-50 rounded-lg text-sm" style="color:#0A1F44">Help &amp; Support</a><a href="/changelog" class="block px-3 py-2 hover:bg-gray-50 rounded-lg text-sm" style="color:#0A1F44">Changelog</a></div>
           <div class="p-2 border-t border-gray-100"><button type="button" onclick="logout()" class="w-full text-left px-3 py-2 hover:bg-red-50 text-red-600 rounded-lg text-sm">Sign Out</button></div>
         </div>
       </div>
@@ -109,18 +125,18 @@ const KENYA_SUBCOUNTIES_FALLBACK = {"Mombasa":["Changamwe","Jomvu","Kisauni","Ny
 </header>
 <main class="px-4 md:px-6 lg:px-8 py-6"><div class="max-w-[1400px] mx-auto">
 <div class="card mb-6">
-  <div class="flex items-center justify-between mb-3"><div><h2 class="font-bold text-[15px]" style="text-transform:none; letter-spacing:normal"><span style="color:#0A1F44">Ask </span><span style="color:#0A1F44">Evid</span><span style="color:#14B8A6">Lens</span></h2><p class="text-[12px]" style="color:#64748B">See what the evidence says.</p></div><span id="search-plan-note" class="text-[11px] px-2 py-1 rounded-full bg-[#F8FAFC] border border-[#E2E8F0]" style="color:#475569">TRIAL • Basic filters</span></div>
-  <div class="flex items-center gap-3"><span aria-hidden="true" style="color:#64748B">Search</span><label class="sr-only" for="search-input">Ask EvidLens a question</label><input id="search-input" placeholder="Type your question..." class="w-full outline-none text-[15px] bg-transparent" autocomplete="off"><button id="search-ask-btn" type="button" class="shrink-0 px-4 py-2 rounded-lg text-white font-bold text-sm" style="background:#0A1F44">Ask</button></div>
+  <div class="flex items-center justify-between mb-3"><div><h2 class="font-bold text-[15px]" style="text-transform:none; letter-spacing:normal"><span style="color:#0A1F44">Ask </span><span style="color:#0A1F44">Evid</span><span style="color:#14B8A6">Lens</span></h2><p class="text-[14px] font-semibold" style="color:#334155">See what the evidence says.</p></div><span id="search-plan-note" class="text-[12px] px-2 py-1 rounded-full bg-[#F8FAFC] border border-[#E2E8F0] font-semibold" style="color:#334155">TRIAL • Basic filters</span></div>
+  <div class="flex items-center gap-3"><span aria-hidden="true" style="color:#334155; font-weight:700; font-size:15px">Search</span><label class="sr-only" for="search-input">Ask EvidLens a question</label><input id="search-input" placeholder="Type your question..." class="w-full outline-none bg-transparent" style="font-size:16px; color:#0A1F44; font-weight:600" autocomplete="off"><button id="search-ask-btn" type="button" class="shrink-0 px-4 py-2 rounded-lg text-white font-bold text-sm" style="background:#0A1F44">Ask</button></div>
   <div class="flex flex-wrap gap-2 mt-3">
-    <label class="sr-only" for="filter-county">Filter by county</label><select id="filter-county" class="text-xs border rounded-lg p-2"><option value="">All Counties</option></select>
-    <label class="sr-only" for="filter-sector">Filter by sector</label><select id="filter-sector" class="text-xs border rounded-lg p-2"><option value="">All Sectors</option></select>
-    <label class="sr-only" for="filter-date">Filter by date</label><select id="filter-date" class="text-xs border rounded-lg p-2"><option value="">Any date</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last 12 months</option></select>
-    <label class="sr-only" for="filter-source">Filter by source</label><select id="filter-source" class="text-xs border rounded-lg p-2"><option value="">All sources</option><option value="market">Market Index</option><option value="analysis">My Analyses</option><option value="pdf">PDF Reports</option></select>
-    <span id="filter-lock-note" class="text-[11px] self-center" style="color:#94A3B8"></span>
+    <label class="sr-only" for="filter-county">Filter by county</label><select id="filter-county" class="border rounded-lg p-2" style="font-size:14px; color:#0A1F44; font-weight:600"><option value="">All Counties</option></select>
+    <label class="sr-only" for="filter-sector">Filter by sector</label><select id="filter-sector" class="border rounded-lg p-2" style="font-size:14px; color:#0A1F44; font-weight:600"><option value="">All Sectors</option></select>
+    <label class="sr-only" for="filter-date">Filter by date</label><select id="filter-date" class="border rounded-lg p-2" style="font-size:14px; color:#0A1F44; font-weight:600"><option value="">Any date</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last 12 months</option></select>
+    <label class="sr-only" for="filter-source">Filter by source</label><select id="filter-source" class="border rounded-lg p-2" style="font-size:14px; color:#0A1F44; font-weight:600"><option value="">All sources</option><option value="market">Market Index</option><option value="analysis">My Analyses</option><option value="pdf">PDF Reports</option></select>
+    <span id="filter-lock-note" class="text-[12px] self-center font-semibold" style="color:#334155"></span>
   </div>
   <div id="search-answer" class="hidden mt-4 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-4">
-    <p class="text-[11px] font-bold tracking-wider uppercase" style="color:#64748B">Grounded Answer • Cited</p>
-    <div id="search-answer-text" class="text-sm mt-2 whitespace-pre-wrap" style="color:#0A1F44"></div>
+    <p class="text-[12px] font-bold tracking-wider uppercase" style="color:#334155">Grounded Answer • Cited</p>
+    <div id="search-answer-text" class="text-[15px] mt-2 whitespace-pre-wrap font-medium" style="color:#0A1F44"></div>
     <div id="search-citations" class="flex flex-wrap gap-2 mt-3"></div>
     <div class="flex flex-wrap gap-2 mt-4">
       <button type="button" onclick="doSearchAction('compare')" id="btn-compare" class="chip">Compare</button>
@@ -130,18 +146,18 @@ const KENYA_SUBCOUNTIES_FALLBACK = {"Mombasa":["Changamwe","Jomvu","Kisauni","Ny
       <button type="button" onclick="doSearchAction('saveTopic')" id="btn-saveTopic" class="chip">Save as Alert / Topic</button>
       <button type="button" onclick="askFollowUp()" class="chip" style="background:#F8FAFC;border-color:#0A1F44;color:#0A1F44">Follow-up</button>
     </div>
-    <p id="search-plan-lock" class="text-[11px] mt-2" style="color:#94A3B8"></p>
+    <p id="search-plan-lock" class="text-[12px] mt-2 font-medium" style="color:#334155"></p>
   </div>
   <div id="search-results" class="hidden mt-2 bg-white border rounded-xl max-h-96 overflow-y-auto"></div>
 </div>
-<div class="mb-8"><div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6 pb-5" style="border-bottom:1px solid #E2E8F0"><h2 class="font-bold text-[28px] leading-tight tracking-tight"><span style="color:#0A1F44">Evid</span><span style="color:#14B8A6">Lens</span> <span style="color:#0A1F44">Intelligence</span></h2><span class="text-[11px] font-bold px-3 py-1.5 rounded-full bg-[#F8FAFC] border border-[#E2E8F0] shrink-0" style="color:#475569">KENYA</span></div><div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">{% for module in data.modules | default([]) %}<a href="{{ module.route }}" data-module-key="{{ module.key }}" class="card module-card cursor-pointer block"><div class="module-icon mb-3" data-module-key="{{ module.key }}" style="color:#0A1F44"></div><p class="font-semibold text-base module-name" style="color:#0A1F44" data-module-name="{{ module.name }}">{{ module.name }}</p></a>{% endfor %}</div></div>
+<div class="mb-8"><div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6 pb-5" style="border-bottom:1px solid #E2E8F0"><h2 class="font-bold text-[28px] leading-tight tracking-tight"><span style="color:#0A1F44">Evid</span><span style="color:#14B8A6">Lens</span> <span style="color:#0A1F44">Intelligence</span></h2><span class="text-[12px] font-bold px-3 py-1.5 rounded-full bg-[#F8FAFC] border border-[#E2E8F0] shrink-0" style="color:#334155">KENYA</span></div><div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">{% for module in data.modules | default([]) %}<a href="{{ module.route }}" data-module-key="{{ module.key }}" class="card module-card cursor-pointer block"><div class="module-icon mb-3" data-module-key="{{ module.key }}" style="color:#0A1F44"></div><p class="font-semibold text-base module-name" style="color:#0A1F44" data-module-name="{{ module.name }}">{{ module.name }}</p></a>{% endfor %}</div></div>
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-10">
-  <div class="card"><h2 class="font-bold text-xl mb-3" style="color:#0A1F44">Quick Business Analysis</h2><form id="searchForm" class="space-y-3"><label class="sr-only" for="product">Product</label><input name="product" id="product" placeholder="Type product or sector..." class="w-full p-3 border rounded-lg text-sm" required><div class="flex gap-3"><label class="sr-only" for="sectorSelect">Sector</label><select name="sector" id="sectorSelect" class="w-1/2 p-3 border rounded-lg text-sm" required><option value="">Select Sector</option></select><label class="sr-only" for="countySelect">County</label><select name="county" id="countySelect" class="w-1/2 p-3 border rounded-lg text-sm" required><option value="">Select County</option></select></div><div class="flex gap-3"><label class="sr-only" for="subcountySelect">Subcounty</label><select name="subcounty" id="subcountySelect" class="w-1/2 p-3 border rounded-lg text-sm"><option value="">All Subcounties</option></select><label class="sr-only" for="budget_kes">Budget KES</label><input name="budget_kes" id="budget_kes" type="number" min="0" placeholder="Budget KES" class="w-1/2 p-3 border rounded-lg text-sm"></div><label class="sr-only" for="wardInput">Ward</label><input name="ward" id="wardInput" placeholder="Ward (optional)" class="w-full p-3 border rounded-lg text-sm"><label class="sr-only" for="townInput">Town</label><input name="town" id="townInput" placeholder="Town (optional)" class="w-full p-3 border rounded-lg text-sm"><button id="analyze-btn" type="submit" class="text-white w-full p-3 rounded-lg font-bold hover:opacity-90 disabled:opacity-60" style="background:#0A1F44">Analyze Market</button></form><div id="result" class="mt-4 text-sm hidden bg-gray-50 p-3 rounded" aria-live="polite"></div></div>
-  <div class="card"><h2 class="font-bold text-xl mb-2" style="color:#0A1F44">Download Full Report</h2><p class="text-xs text-gray-600 mb-2">12 engines + Quick Analysis → 1 PDF</p><div id="report-preview" class="text-xs bg-gray-50 p-3 rounded mb-3 border">No analysis yet. Run Quick Analysis above — then PDF includes all 12 modules.</div><button id="download-pdf-btn" type="button" class="bg-[#14B8A6] text-white w-full p-3 rounded-lg font-bold hover:opacity-90 disabled:opacity-60">Download PDF (12 Sections)</button><div id="download-status" class="text-[11px] mt-2 text-gray-500" aria-live="polite"></div><a href="/reports/list" class="text-[11px] underline mt-1 inline-block">View My Reports</a></div>
+  <div class="card"><h2 class="font-bold text-xl mb-3" style="color:#0A1F44">Quick Business Analysis</h2><form id="searchForm" class="space-y-3"><label class="sr-only" for="product">Product</label><input name="product" id="product" placeholder="Type product or sector..." class="w-full p-3 border rounded-lg" style="font-size:16px; color:#0A1F44; font-weight:600" required><div class="flex gap-3"><label class="sr-only" for="sectorSelect">Sector</label><select name="sector" id="sectorSelect" class="w-1/2 p-3 border rounded-lg" style="font-size:16px; color:#0A1F44; font-weight:600" required><option value="">Select Sector</option></select><label class="sr-only" for="countySelect">County</label><select name="county" id="countySelect" class="w-1/2 p-3 border rounded-lg" style="font-size:16px; color:#0A1F44; font-weight:600" required><option value="">Select County</option></select></div><div class="flex gap-3"><label class="sr-only" for="subcountySelect">Subcounty</label><select name="subcounty" id="subcountySelect" class="w-1/2 p-3 border rounded-lg" style="font-size:16px; color:#0A1F44; font-weight:600"><option value="">All Subcounties</option></select><label class="sr-only" for="budget_kes">Budget KES</label><input name="budget_kes" id="budget_kes" type="number" min="0" placeholder="Budget KES" class="w-1/2 p-3 border rounded-lg" style="font-size:16px; color:#0A1F44; font-weight:600"></div><label class="sr-only" for="wardInput">Ward</label><input name="ward" id="wardInput" placeholder="Ward (optional)" class="w-full p-3 border rounded-lg" style="font-size:16px; color:#0A1F44; font-weight:600"><label class="sr-only" for="townInput">Town</label><input name="town" id="townInput" placeholder="Town (optional)" class="w-full p-3 border rounded-lg" style="font-size:16px; color:#0A1F44; font-weight:600"><button id="analyze-btn" type="submit" class="text-white w-full p-3 rounded-lg font-bold hover:opacity-90 disabled:opacity-60" style="background:#0A1F44">Analyze Market</button></form><div id="result" class="mt-4 text-sm hidden bg-gray-50 p-3 rounded" aria-live="polite"></div></div>
+  <div class="card"><h2 class="font-bold text-xl mb-2" style="color:#0A1F44">Download Full Report</h2><p class="text-[14px] font-semibold mb-2" style="color:#334155">12 engines + Quick Analysis → 1 PDF</p><div id="report-preview" class="text-[13px] bg-gray-50 p-3 rounded mb-3 border font-semibold" style="color:#334155">No analysis yet. Run Quick Analysis above — then PDF includes all 12 modules.</div><button id="download-pdf-btn" type="button" class="bg-[#14B8A6] text-white w-full p-3 rounded-lg font-bold hover:opacity-90 disabled:opacity-60">Download PDF (12 Sections)</button><div id="download-status" class="text-[12px] mt-2 font-medium" style="color:#334155" aria-live="polite"></div><a href="/reports/list" class="text-[13px] underline mt-1 inline-block font-semibold" style="color:#0A1F44">View My Reports</a></div>
 </div>
 </div></main>
-<footer class="footer text-white pt-12 pb-8 mt-12"><div class="max-w-[1400px] mx-auto px-6"><div class="grid grid-cols-2 md:grid-cols-4 gap-8 mb-8"><div><h3 class="font-bold mb-3" style="color:#14B8A6">Legal</h3><ul class="space-y-2 text-sm"><li><a href="/privacy" class="footer-link">Privacy Policy</a></li><li><a href="/terms" class="footer-link">Terms</a></li></ul></div><div><h3 class="font-bold mb-3" style="color:#14B8A6">Support</h3><ul class="space-y-2 text-sm"><li><a href="/contact" class="footer-link">Contact Us</a></li></ul></div><div><h3 class="font-bold mb-3" style="color:#14B8A6">Product</h3><ul class="space-y-2 text-sm"><li><a href="/pricing" class="footer-link">Pricing</a></li></ul></div><div><h3 class="font-bold mb-3" style="color:#14B8A6">Company</h3><ul class="space-y-2 text-sm"><li><a href="/about" class="footer-link">About</a></li></ul></div></div><div class="border-t border-gray-700 pt-6 text-center text-sm" style="color:#CBD5E1">© 2026 EvidLens. Decision Intelligence for Kenya.</div></div></footer>
-<div id="upgradeModal" role="dialog" aria-label="Upgrade required"><div class="bg-white rounded-2xl p-6 w-full max-w-sm shadow-xl"><p class="text-[11px] font-bold tracking-wider uppercase" style="color:#64748B">Upgrade Required</p><h3 id="upgradeTitle" class="font-bold text-xl mt-1" style="color:#0A1F44">This feature is Pro</h3><p id="upgradeText" class="text-sm mt-2" style="color:#475569"></p><p id="upgradeCurrent" class="text-xs mt-3 bg-[#F8FAFC] border rounded-lg p-3" style="color:#64748B"></p><a href="/billing" class="block text-center text-white w-full p-3 rounded-lg font-bold mt-4" style="background:#0A1F44">See Plans & Upgrade</a><button type="button" onclick="closeUpgradeModal()" class="w-full p-2 text-sm mt-2" style="color:#64748B">Maybe later</button></div></div>
+<footer class="footer text-white pt-12 pb-8 mt-12"><div class="max-w-[1400px] mx-auto px-6"><div class="grid grid-cols-2 md:grid-cols-4 gap-8 mb-8"><div><h3 class="font-bold mb-3" style="color:#14B8A6">Legal</h3><ul class="space-y-2 text-sm"><li><a href="/privacy" class="footer-link">Privacy Policy</a></li><li><a href="/terms" class="footer-link">Terms</a></li></ul></div><div><h3 class="font-bold mb-3" style="color:#14B8A6">Support</h3><ul class="space-y-2 text-sm"><li><a href="/contact" class="footer-link">Contact Us</a></li></ul></div><div><h3 class="font-bold mb-3" style="color:#14B8A6">Product</h3><ul class="space-y-2 text-sm"><li><a href="/pricing" class="footer-link">Pricing</a></li></ul></div><div><h3 class="font-bold mb-3" style="color:#14B8A6">Company</h3><ul class="space-y-2 text-sm"><li><a href="/about" class="footer-link">About</a></li></ul></div></div><div class="border-t border-gray-700 pt-6 text-center text-sm font-semibold" style="color:#E2E8F0">© 2026 EvidLens. Decision Intelligence for Kenya.</div></div></footer>
+<div id="upgradeModal" role="dialog" aria-label="Upgrade required"><div class="bg-white rounded-2xl p-6 w-full max-w-sm shadow-xl"><p class="text-[12px] font-bold tracking-wider uppercase" style="color:#334155">Upgrade Required</p><h3 id="upgradeTitle" class="font-bold text-xl mt-1" style="color:#0A1F44">This feature is Pro</h3><p id="upgradeText" class="text-sm mt-2" style="color:#334155"></p><p id="upgradeCurrent" class="text-xs mt-3 bg-[#F8FAFC] border rounded-lg p-3" style="color:#334155"></p><a href="/billing" class="block text-center text-white w-full p-3 rounded-lg font-bold mt-4" style="background:#0A1F44">See Plans & Upgrade</a><button type="button" onclick="closeUpgradeModal()" class="w-full p-2 text-sm mt-2" style="color:#334155">Maybe later</button></div></div>
 <div id="chatWidget"><div id="chatBox" role="dialog" aria-label="EvidLens Support"><div id="chatHeader">EvidLens Support</div><div id="chatMessages" aria-live="polite"><div class="msg bot">Hello. How can I help you with EvidLens today?</div></div><div id="chatInputBox"><label class="sr-only" for="chatInput">Ask EvidLens Support</label><input id="chatInput" placeholder="Ask about EvidLens..."><button id="chatSend" type="button">Send</button></div></div><button id="chatBtn" type="button" aria-label="Open EvidLens Support" aria-expanded="false" aria-controls="chatBox">Need Help?</button></div>
 <script>
 let LAST_SEARCH_Q=''; let lastAnalysis=null; let currentAnalysis={product:"",sector:"",county:"",subcounty:"",ward:"",town:"",budget:""}; let chatHistory=[];
