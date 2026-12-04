@@ -12,27 +12,6 @@
     --el-card-radius: 14px;
   }
 
-  /* TOP BAR - EXACTLY LIKE PRICE ORACLE */
-  .el-topbar {
-    background: #0A1F44;
-    margin: -16px -16px 24px -16px;
-    padding: 16px 24px;
-    position: sticky;
-    top: 0;
-    z-index: 40;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.15);
-  }
-  .el-topbar-inner { max-width: 1400px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .el-topbar-brand { display: flex; align-items: center; gap: 12px; text-decoration: none; }
-  .el-topbar-logo { width: 40px; height: 40px; border-radius: 12px; object-fit: contain; background: white; padding: 4px; flex-shrink: 0; }
-  .el-topbar-name { font-weight: 800; font-size: 24px; line-height: 1; }
-  .el-topbar-name .w { color: #FFFFFF; }
-  .el-topbar-name .t { color: #14B8A6; }
-  .el-topbar-sub { font-size: 12px; color: #CBD5E1; margin-top: 2px; }
-  .el-topbar-actions { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
-  .el-topbar-dash { background: #DCE6F2; color: #0A1F44; padding: 6px 12px; border-radius: 8px; font-size: 13px; font-weight: 700; text-decoration: none; white-space: nowrap; }
-  .el-topbar-kenya { background: #14B8A6; color: white; padding: 6px 12px; border-radius: 8px; font-size: 13px; font-weight: 700; white-space: nowrap; }
-
   .el-page-title h2 {
     color: var(--el-navy);
     font-weight: 800;
@@ -182,11 +161,6 @@
 
   /* MOBILE / TOUCH ONLY - BIG BUTTONS, FIT ON SCREEN */
   @media (max-width: 900px), (pointer: coarse) {
-    .el-topbar { margin: -12px -12px 16px -12px; padding: 12px 12px; }
-    .el-topbar-name { font-size: 20px; }
-    .el-topbar-logo { width: 36px; height: 36px; }
-    .el-topbar-kenya { display: none !important; }
-    .el-topbar-dash { font-size: 13px; padding: 8px 12px; min-height: 38px; display: inline-flex; align-items: center; }
     .container-fluid { padding-left: 12px !important; padding-right: 12px !important; }
     .el-page-title h2 { font-size: 1.5rem; line-height: 1.2; }
     .d-flex.flex-wrap.justify-content-between { flex-direction: column !important; align-items: stretch !important; }
@@ -219,23 +193,6 @@
     .el-period .btn, #btn-refresh, a[href="/competitive/competitors"] { font-size: 14px !important; }
   }
 </style>
-
-<!-- TOP BAR LIKE PRICE ORACLE -->
-<div class="el-topbar">
-  <div class="el-topbar-inner">
-    <a href="/" class="el-topbar-brand">
-      <img src="/static/logo.png?v=8" alt="EvidLens Logo" class="el-topbar-logo">
-      <div>
-        <div class="el-topbar-name"><span class="w">Evid</span><span class="t">Lens</span></div>
-        <div class="el-topbar-sub">Decision Intelligence</div>
-      </div>
-    </a>
-    <div class="el-topbar-actions">
-      <a href="/" class="el-topbar-dash">← Dashboard</a>
-      <span class="el-topbar-kenya">KENYA • 47 COUNTIES</span>
-    </div>
-  </div>
-</div>
 
 <div class="container-fluid py-2">
 
