@@ -3,7 +3,7 @@
 <head>
 <title>EvidLens</title>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="description" content="EvidLens - Kenya's Decision Intelligence dashboard.">
 <script src="https://cdn.tailwindcss.com"></script>
 <style>
@@ -36,6 +36,18 @@ body{background:#F5F7FA; font-family:-apple-system,BlinkMacSystemFont,sans-serif
 #chatSend{background:#0A1F44; color:white; border:none; border-radius:20px; padding:10px 18px; margin-left:8px; font-weight:600; cursor:pointer}
 #chatSend:disabled{opacity:.6; cursor:not-allowed}
 @media(max-width:768px){ #chatBox{width:calc(100vw - 32px); right:16px; bottom:80px;} }
+/* BEST - MOBILE VISIBILITY + NO ZOOM, LAYOUT UNTOUCHED */
+html{ -webkit-text-size-adjust:100%; touch-action:manipulation; }
+body{ touch-action:manipulation; }
+input, select, textarea, button{ touch-action:manipulation; }
+@media(max-width:768px){
+  p, span, label{color:#334155 !important}
+  input, select, textarea{font-size:16px !important; color:#0A1F44 !important; font-weight:600 !important}
+  input::placeholder{color:#475569 !important; opacity:1 !important; font-weight:500}
+  .module-name{font-weight:700 !important}
+  #report-preview{color:#334155 !important; font-weight:500}
+  .footer-link{color:#E2E8F0 !important}
+}
 </style>
 </head>
 <body>
