@@ -284,7 +284,27 @@ document.getElementById('searchForm').onsubmit=async(e)=>{
   const form=new FormData(e.target); lastAnalysis=Object.fromEntries(form);
   currentAnalysis={product:form.get('product'),sector:form.get('sector'),county:form.get('county'),subcounty:form.get('subcounty')||'',ward:form.get('ward')||'',town:form.get('town')||'',budget:form.get('budget_kes')||''};
   const rd=document.getElementById('result'); rd.classList.remove('hidden'); rd.textContent='Analyzing...';
-  try{ const res=await fetch(API.analyze,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(lastAnalysis)}); if(!res.ok) throw new Error('HTTP '+res.status); const data=await res.json(); rd.innerHTML=''; const pre=document.createElement('pre'); pre.className='whitespace-pre-wrap bg-white p-2 rounded border text-xs'; pre.textContent=data.summary||JSON.stringify(data).slice(0,800); rd.appendChild(pre); document.getElementById('report-preview').textContent=`Ready: ${currentAnalysis.product} | ${currentAnalysis.sector} @ ${currentAnalysis.county} — Click Download PDF → 12 sections`; PLAN_USAGE.used++; updatePlanUI(); }catch(err){ rd.textContent='Error: '+err.message; } finally{ btn.disabled=false; }
+  try{
+    const res=await fetch(API.analyze,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(lastAnalysis)});
+    if(!res.ok) throw new Error('HTTP '+res.status);
+    const data=await res.json();
+    rd.innerHTML='';
+    const p = data.input_parameters || data.data || data;
+    const demand = data.demand_competition || data.demand || {};
+    const box=document.createElement('div');
+    box.className='bg-white p-3 rounded border text-left space-y-2';
+    box.innerHTML=`
+      <p class="font-bold" style="color:#0A1F44">✅ Analysis Complete</p>
+      <p class="text-[13px]" style="color:#334155"><b>Business:</b> ${esc(p.product || currentAnalysis.product || '')}</p>
+      <p class="text-[13px]" style="color:#334155"><b>County:</b> ${esc(p.county || currentAnalysis.county || '')} &nbsp;|&nbsp; <b>Sector:</b> ${esc(p.sector || currentAnalysis.sector || '')}</p>
+      <p class="text-[13px]" style="color:#334155"><b>Budget:</b> KES ${esc(p.budget_kes || currentAnalysis.budget || '—')}</p>
+      <p class="text-[13px]" style="color:#334155"><b>Demand:</b> ${esc(demand.demand_level || demand.level || '—')} &nbsp;|&nbsp; <b>Score:</b> ${esc(demand.avg_demand_score || demand.score || '—')}</p>
+      <p class="text-[12px]" style="color:#475569">${esc(data.summary || data.message || 'Full breakdown is in your PDF — click Download PDF below for all 12 sections.')}</p>
+    `;
+    rd.appendChild(box);
+    document.getElementById('report-preview').textContent=`Ready: ${currentAnalysis.product} | ${currentAnalysis.sector} @ ${currentAnalysis.county} — Click Download PDF → 12 sections`;
+    PLAN_USAGE.used++; updatePlanUI();
+  }catch(err){ rd.textContent='Error: '+err.message; } finally{ btn.disabled=false; }
 };
 document.getElementById('download-pdf-btn').onclick=async()=>{
   if(!requireFeature('pdf','PDF Export')) return;
