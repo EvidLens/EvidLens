@@ -9,13 +9,14 @@
     --el-teal: #00a3cc;
     --el-teal-soft: rgba(0, 163, 204, 0.12);
     --el-muted: #6c757d;
-    --el-card-radius: 12px;
+    --el-card-radius: 14px;
   }
 
   .el-page-title h2 {
     color: var(--el-navy);
-    font-weight: 700;
+    font-weight: 800;
     margin-bottom: 0.25rem;
+    letter-spacing: -0.02em;
   }
 
   .el-kpi-card {
@@ -133,12 +134,41 @@
     max-height: 280px;
   }
 
-  /* MOBILE / TOUCH ONLY - BIG BUTTONS, FIT ON SCREEN, NO BLANK SQUEEZE */
-  /* Touch = mobile even in Desktop-site mode - same rule as Price Oracle */
+  /* PC ONLY - EXECUTIVE DASHBOARD POLISH */
+  @media (min-width: 901px) and (pointer: fine) {
+    .container-fluid { max-width: 1400px !important; margin: 0 auto !important; padding-left: 24px !important; padding-right: 24px !important; }
+    .el-page-title h2 { font-size: 2rem !important; }
+    .el-page-title p { font-size: 0.95rem !important; }
+    /* Header actions aligned, comfortable */
+    .el-period .btn { font-size: 0.88rem !important; padding: 8px 16px !important; min-height: 38px !important; }
+    #btn-refresh, a[href="/competitive/competitors"] { font-size: 0.9rem !important; font-weight: 600; padding: 8px 18px !important; min-height: 38px !important; border-radius: 10px !important; }
+    /* Takeaway stands out */
+    .el-takeaway { font-size: 1rem !important; padding: 16px 20px !important; border-left-width: 4px !important; border-radius: 0 12px 12px 0 !important; line-height: 1.55; }
+    /* KPI - bigger numbers, more breathing room */
+    #kpi-row { gap: 18px !important; }
+    #kpi-row .card-body { padding: 20px 22px !important; }
+    .el-kpi-value { font-size: 2.1rem !important; letter-spacing: -0.02em; }
+    .el-kpi-label { font-size: 0.75rem !important; margin-bottom: 6px !important; }
+    .el-kpi-delta { font-size: 0.82rem !important; margin-top: 6px !important; }
+    .el-kpi-icon { width: 52px !important; height: 52px !important; font-size: 1.45rem !important; border-radius: 12px !important; }
+    /* Cards */
+    .el-card .card-header { padding: 16px 22px !important; font-size: 1rem !important; }
+    .el-card .card-body { padding: 20px 22px !important; }
+    #activityChart { max-height: 320px !important; }
+    /* Snapshot numbers bigger */
+    .el-card h4 { font-size: 1.6rem !important; }
+    /* Table - more readable on PC */
+    .table { font-size: 0.92rem !important; }
+    .table th { font-size: 0.78rem !important; text-transform: uppercase; letter-spacing: 0.04em; color: #6c757d; padding: 12px 16px !important; }
+    .table td { padding: 14px 16px !important; vertical-align: middle; }
+    .table tbody tr:hover { background: rgba(0,163,204,0.04); }
+    .el-badge-cat { font-size: 0.76rem !important; padding: 5px 10px !important; }
+  }
+
+  /* MOBILE / TOUCH ONLY - BIG BUTTONS, FIT ON SCREEN */
   @media (max-width: 900px), (pointer: coarse) {
     .container-fluid { padding-left: 12px !important; padding-right: 12px !important; }
     .el-page-title h2 { font-size: 1.5rem; line-height: 1.2; }
-    /* Header actions: full width row, big tap targets */
     .d-flex.flex-wrap.justify-content-between { flex-direction: column !important; align-items: stretch !important; }
     .d-flex.flex-wrap.justify-content-between > .d-flex { width: 100% !important; }
     .el-period { width: 100%; display: flex; }
@@ -151,7 +181,6 @@
       padding: 14px 12px !important; min-height: 52px !important;
       display: inline-flex; align-items: center; justify-content: center; text-align: center;
     }
-    /* KPI cards: 2 per row on phone, not 1 tall stack */
     #kpi-row { display: grid !important; grid-template-columns: repeat(2, 1fr) !important; gap: 12px !important; }
     #kpi-row > div { width: 100% !important; max-width: none !important; padding: 0 !important; }
     #kpi-row .el-kpi-card { height: 100% !important; }
@@ -159,15 +188,12 @@
     .el-kpi-value { font-size: 1.5rem !important; }
     .el-kpi-icon { width: 38px !important; height: 38px !important; font-size: 1.1rem !important; flex-shrink: 0; }
     .el-kpi-label { font-size: 0.68rem !important; }
-    /* Cards + chart fit */
     .el-card .card-header { font-size: 0.95rem; flex-wrap: wrap; gap: 6px; }
     #activityChart { max-height: 220px; }
     .el-takeaway { font-size: 0.92rem; padding: 12px 14px; }
-    /* Table: keep scroll, bigger tap on View all */
     .table { font-size: 0.85rem; white-space: nowrap; }
     .table th, .table td { padding: 10px 8px; }
   }
-  /* Very small phones: KPI 2-per-row still fits, keep text readable */
   @media (max-width: 380px) {
     .el-kpi-value { font-size: 1.3rem !important; }
     .el-period .btn, #btn-refresh, a[href="/competitive/competitors"] { font-size: 14px !important; }
@@ -316,8 +342,6 @@
   let activityChart = null;
   let competitorNames = {};
   let selectedDays = 30;
-
-  // Cached lists for client-side period filtering / trend
   let cache = {
     competitors: [],
     observations: [],
@@ -325,44 +349,36 @@
     threats: [],
     dashboard: null
   };
-
   function $(id) { return document.getElementById(id); }
-
   function setText(id, value) {
     const el = $(id);
     if (!el) return;
     el.classList.remove("el-skeleton");
     el.textContent = (value === null || value === undefined) ? "0" : String(value);
   }
-
   function normList(data) {
     if (Array.isArray(data)) return data;
     if (data && Array.isArray(data.items)) return data.items;
     if (data && Array.isArray(data.results)) return data.results;
     return [];
   }
-
   function parseDate(raw) {
     if (!raw) return null;
     const d = new Date(raw);
     return isNaN(d.getTime()) ? null : d;
   }
-
   function itemDate(x) {
     return parseDate(x.detected_at || x.created_at || x.observed_at || x.updated_at);
   }
-
   function inLastDays(x, days) {
     const d = itemDate(x);
     if (!d) return false;
     const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
     return d.getTime() >= cutoff;
   }
-
   function hasEvidence(x) {
     return !!(x.source_url || x.evidence_url || x.source || x.evidence);
   }
-
   function escapeHtml(s) {
     return String(s || "")
       .replace(/&/g, "&amp;")
@@ -370,7 +386,6 @@
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
   }
-
   async function loadCompetitorsMap() {
     try {
       const res = await fetch("/api/competitive/competitors?limit=500");
@@ -385,13 +400,11 @@
       return [];
     }
   }
-
   function competitorName(item) {
     return item.competitor_name
       || competitorNames[item.competitor_id]
       || ("#" + (item.competitor_id || "—"));
   }
-
   function setDelta(id, current, previous) {
     const el = $(id);
     if (!el) return;
@@ -412,20 +425,16 @@
       el.className = "el-kpi-delta down";
     }
   }
-
   function buildTrendBuckets(observations, days) {
-    // Daily counts for the selected window (honest — only from stored observations)
     const buckets = {};
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-
     for (let i = days - 1; i >= 0; i--) {
       const d = new Date(today);
       d.setDate(today.getDate() - i);
       const key = d.toISOString().slice(0, 10);
       buckets[key] = 0;
     }
-
     observations.forEach(function (o) {
       if (!inLastDays(o, days)) return;
       const dt = itemDate(o);
@@ -435,40 +444,30 @@
         buckets[key] += 1;
       }
     });
-
     const labels = Object.keys(buckets);
     const values = labels.map(function (k) { return buckets[k]; });
-
-    // Compact labels for chart
     const shortLabels = labels.map(function (k) {
       const p = k.split("-");
       return Number(p[1]) + "/" + Number(p[2]);
     });
-
     return { labels: shortLabels, values: values, total: values.reduce(function (a, b) { return a + b; }, 0) };
   }
-
   function drawActivityChart(observations, days) {
     const canvas = $("activityChart");
     const emptyEl = $("chart-empty");
     if (!canvas || typeof Chart === "undefined") return;
-
     const trend = buildTrendBuckets(observations, days);
-
     if (activityChart) {
       activityChart.destroy();
       activityChart = null;
     }
-
     if (!trend.values.some(function (v) { return v > 0; })) {
       canvas.classList.add("d-none");
       if (emptyEl) emptyEl.classList.remove("d-none");
       return;
     }
-
     canvas.classList.remove("d-none");
     if (emptyEl) emptyEl.classList.add("d-none");
-
     activityChart = new Chart(canvas, {
       type: "line",
       data: {
@@ -516,13 +515,11 @@
       }
     });
   }
-
   function computeFromLists(days) {
     const competitors = cache.competitors || [];
     const observations = cache.observations || [];
     const pricing = cache.pricing || [];
     const threats = cache.threats || [];
-
     const obsInPeriod = observations.filter(function (o) { return inLastDays(o, days); });
     const obsPrior = observations.filter(function (o) {
       const d = itemDate(o);
@@ -532,15 +529,12 @@
       const t = d.getTime();
       return t >= start && t < end;
     });
-
     const openThreats = threats.filter(function (t) {
       return t.item_type === "threat" && t.status !== "closed";
     });
     const openOpps = threats.filter(function (t) {
       return t.item_type === "opportunity" && t.status !== "closed";
     });
-
-    // Prior-period open counts are approximate (status is current); only show delta when we have dated opens in window
     const threatsInPeriod = threats.filter(function (t) {
       return t.item_type === "threat" && t.status !== "closed" && inLastDays(t, days);
     });
@@ -565,7 +559,6 @@
       const ts = d.getTime();
       return ts >= start && ts < end;
     });
-
     const withEvidenceIds = new Set();
     observations.forEach(function (o) {
       if (hasEvidence(o)) withEvidenceIds.add(o.competitor_id);
@@ -573,11 +566,9 @@
     pricing.forEach(function (p) {
       if (hasEvidence(p)) withEvidenceIds.add(p.competitor_id);
     });
-
     const newAlerts = threats.filter(function (t) {
       return t.status !== "closed" && inLastDays(t, days);
     });
-
     return {
       competitors_tracked: competitors.length,
       competitors_with_evidence: withEvidenceIds.size,
@@ -593,7 +584,6 @@
       _obs_prior: obsPrior.length
     };
   }
-
   function buildTakeaway(data, days) {
     const parts = [];
     const tracked = data.competitors_tracked || 0;
@@ -601,7 +591,6 @@
     const devs = data.developments_last_30_days || 0;
     const threats = data.threats_open || 0;
     const opps = data.opportunities_open || 0;
-
     if (tracked === 0) {
       return "No competitors tracked yet. Add competitors to start building your intelligence base.";
     }
@@ -614,10 +603,8 @@
     }
     return parts.join(" · ") + ".";
   }
-
   function renderDashboard(data, days) {
     days = days || selectedDays;
-
     setText("competitors_tracked", data.competitors_tracked);
     setText("competitors_with_evidence", data.competitors_with_evidence);
     setText("threats_open", data.threats_open);
@@ -625,32 +612,23 @@
     setText("developments_last_30_days", data.developments_last_30_days);
     setText("pricing_observations", data.pricing_observations);
     setText("new_alerts", data.new_alerts);
-
-    // Deltas only where we can compute from dated records (honest)
     setDelta("threats_delta", data._threats_period, data._threats_prior);
     setDelta("opps_delta", data._opps_period, data._opps_prior);
-
     document.querySelectorAll(".period-label").forEach(function (el) {
       el.textContent = String(days);
     });
     const chartLabel = $("chart-period-label");
     if (chartLabel) chartLabel.textContent = "Last " + days + " days";
-
     if (data.note) {
       const noteEl = $("dashboard-note");
       if (noteEl) noteEl.textContent = data.note;
     }
-
     const takeaway = $("exec-takeaway");
     if (takeaway) takeaway.textContent = buildTakeaway(data, days);
-
     drawActivityChart(cache.observations || [], days);
   }
-
   async function loadAllData() {
     await loadCompetitorsMap();
-
-    // Prefer aggregate dashboard, always also load lists for trend + period filter
     let dashboardPayload = null;
     try {
       const response = await fetch("/api/competitive/dashboard");
@@ -661,7 +639,6 @@
     } catch (e) {
       console.warn("Dashboard endpoint failed:", e);
     }
-
     try {
       const [oRes, prRes, tRes] = await Promise.all([
         fetch("/api/competitive/observations?limit=500"),
@@ -674,13 +651,9 @@
     } catch (e) {
       console.error("Failed loading detail lists:", e);
     }
-
     const computed = computeFromLists(selectedDays);
-
-    // Merge: prefer live list-derived period metrics; keep server totals when useful
     const merged = Object.assign({}, computed);
     if (dashboardPayload) {
-      // Stock counts from server if present
       if (dashboardPayload.competitors_tracked != null) {
         merged.competitors_tracked = dashboardPayload.competitors_tracked;
       }
@@ -698,21 +671,15 @@
     } else {
       merged.note = "Counts reflect records stored in EvidLens. They are not estimates of the external market. (Computed from individual records.)";
     }
-
-    // Period-sensitive fields always from client filter of real records
     merged.developments_last_30_days = computed.developments_last_30_days;
     merged.new_alerts = computed.new_alerts;
-
     renderDashboard(merged, selectedDays);
   }
-
   async function loadRecentObservations() {
     const tbody = $("recent-observations");
     if (!tbody) return;
-
     try {
       if (!cache.competitors.length) await loadCompetitorsMap();
-
       let rows = cache.observations;
       if (!rows.length) {
         const response = await fetch("/api/competitive/observations?limit=10");
@@ -720,9 +687,7 @@
         rows = normList(await response.json());
         cache.observations = rows;
       }
-
       const top = rows.slice(0, 10);
-
       if (!top.length) {
         tbody.innerHTML =
           '<tr><td colspan="5"><div class="el-empty">' +
@@ -732,7 +697,6 @@
           '</div></td></tr>';
         return;
       }
-
       tbody.innerHTML = top.map(function (o) {
         const dt = itemDate(o);
         const date = dt ? dt.toLocaleDateString() : "—";
@@ -759,7 +723,6 @@
         '<tr><td colspan="5" class="text-center text-muted py-4">Could not load intelligence.</td></tr>';
     }
   }
-
   function setPeriod(days) {
     selectedDays = days;
     document.querySelectorAll(".el-period .btn").forEach(function (btn) {
@@ -780,22 +743,17 @@
     merged.new_alerts = computed.new_alerts;
     renderDashboard(merged, days);
   }
-
-  // Events
   document.querySelectorAll(".el-period .btn").forEach(function (btn) {
     btn.addEventListener("click", function () {
       setPeriod(Number(btn.getAttribute("data-days")) || 30);
     });
   });
-
   const refreshBtn = $("btn-refresh");
   if (refreshBtn) {
     refreshBtn.addEventListener("click", function () {
       loadAllData().then(loadRecentObservations);
     });
   }
-
-  // Init
   loadAllData().then(loadRecentObservations);
 })();
 </script>
