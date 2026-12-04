@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>{% block title %}EvidLens - Kenya's Decision Intelligence{% endblock %}</title>
     <meta name="description" content="EvidLens - Kenya's Decision Intelligence. Demand Radar, Consumer Pulse, Policy Watch, Funding Radar, Knowledge Base, Report Builder.">
     <!-- PWA - Real App Install -->
@@ -14,16 +14,43 @@
     <meta name="apple-mobile-web-app-title" content="EvidLens">
     <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
     <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="stylesheet" href="/static/css/style.css?v=2.0.1">
-    <link rel="icon" href="/static/logo.png?v=2.0.1">
+    <link rel="stylesheet" href="/static/css/style.css?v=2.0.2">
+    <link rel="icon" href="/static/logo.png?v=2.0.2">
+    <style>
+    /* NO ZOOM + MOBILE VISIBILITY - BEST OPTION, LAYOUT UNTOUCHED */
+    html,body{ -webkit-text-size-adjust:100%; text-size-adjust:100%; overscroll-behavior-y:contain; touch-action:pan-x pan-y !important; }
+    input,select,textarea,button{ touch-action:manipulation !important; }
+    input, select, textarea{ font-size:16px !important; color:#0A1F44 !important; font-weight:600 !important; }
+    input::placeholder, textarea::placeholder{ color:#475569 !important; opacity:1 !important; font-weight:600 !important; }
+    select{ color:#0A1F44 !important; font-weight:600 !important; }
+    @media(max-width:1024px){
+      #report-preview{ color:#334155 !important; font-weight:600 !important; font-size:13px !important; }
+    }
+    </style>
+    <script>
+    // BLOCK ZOOM ON PHONE / TABLET - browsers ignore viewport user-scalable=no, so block with JS
+    (function(){
+      document.addEventListener('gesturestart', function(e){ e.preventDefault(); }, {passive:false});
+      document.addEventListener('touchmove', function(e){ if(e.touches && e.touches.length > 1){ e.preventDefault(); } }, {passive:false});
+      var lastTouch = 0;
+      document.addEventListener('touchend', function(e){
+        var now = Date.now();
+        if(now - lastTouch <= 300){ e.preventDefault(); }
+        lastTouch = now;
+      }, {passive:false});
+      document.addEventListener('dblclick', function(e){ e.preventDefault(); }, {passive:false});
+      document.addEventListener('wheel', function(e){ if(e.ctrlKey){ e.preventDefault(); } }, {passive:false});
+      document.addEventListener('keydown', function(e){ if(e.ctrlKey && (e.key==='+'||e.key==='-'||e.key==='='||e.key==='0')){ e.preventDefault(); } });
+    })();
+    </script>
     {% block head %}{% endblock %}
 </head>
 <body class="bg-gray-50 min-h-screen flex flex-col font-sans antialiased">
     <a href="#main-content" class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:bg-white focus:text-[#0A1F44] focus:px-3 focus:py-2 focus:rounded focus:z-[200]">Skip to content</a>
     <header class="bg-[#0A1F44] text-white h-16 flex items-center px-4 md:px-6 shadow-md justify-between sticky top-0 z-50">
         <a href="/" class="flex items-center gap-2 shrink-0">
-            <img src="/static/logo.png?v=2.0.1" alt="EvidLens Logo" class="h-10 w-10 object-contain bg-white rounded-full p-1">
-            <span class="font-bold text-xl tracking-tight">EvidLens</span>
+            <img src="/static/logo.png?v=2.0.2" alt="EvidLens Logo" class="h-10 w-10 object-contain bg-white rounded-full p-1">
+            <span class="font-bold text-xl tracking-tight"><span style="color:#FFFFFF">Evid</span><span style="color:#14B8A6">Lens</span></span>
             <span class="hidden md:inline text-[11px] bg-white/10 px-2 py-1 rounded-full text-white/80">Kenya's Decision Intelligence</span>
         </a>
         <nav class="hidden lg:flex items-center gap-5 text-sm font-medium" aria-label="Primary">
@@ -112,7 +139,7 @@
         <p class="mt-2 opacity-60">© <span id="footer-year">2026</span> EvidLens. All rights reserved.</p>
     </footer>
     <div id="chatbot-container"></div>
-    <script src="/static/js/app.js?v=2.0.1"></script>
+    <script src="/static/js/app.js?v=2.0.2"></script>
     <script>
     // Workspace Switcher — global, works on every page
     async function switchWorkspace(id){
