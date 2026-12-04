@@ -132,6 +132,46 @@
   #activityChart {
     max-height: 280px;
   }
+
+  /* MOBILE / TOUCH ONLY - BIG BUTTONS, FIT ON SCREEN, NO BLANK SQUEEZE */
+  /* Touch = mobile even in Desktop-site mode - same rule as Price Oracle */
+  @media (max-width: 900px), (pointer: coarse) {
+    .container-fluid { padding-left: 12px !important; padding-right: 12px !important; }
+    .el-page-title h2 { font-size: 1.5rem; line-height: 1.2; }
+    /* Header actions: full width row, big tap targets */
+    .d-flex.flex-wrap.justify-content-between { flex-direction: column !important; align-items: stretch !important; }
+    .d-flex.flex-wrap.justify-content-between > .d-flex { width: 100% !important; }
+    .el-period { width: 100%; display: flex; }
+    .el-period .btn {
+      flex: 1; font-size: 16px !important; font-weight: 700;
+      padding: 14px 8px !important; min-height: 52px !important; line-height: 1.2;
+    }
+    #btn-refresh, a[href="/competitive/competitors"] {
+      flex: 1; font-size: 15px !important; font-weight: 700;
+      padding: 14px 12px !important; min-height: 52px !important;
+      display: inline-flex; align-items: center; justify-content: center; text-align: center;
+    }
+    /* KPI cards: 2 per row on phone, not 1 tall stack */
+    #kpi-row { display: grid !important; grid-template-columns: repeat(2, 1fr) !important; gap: 12px !important; }
+    #kpi-row > div { width: 100% !important; max-width: none !important; padding: 0 !important; }
+    #kpi-row .el-kpi-card { height: 100% !important; }
+    #kpi-row .card-body { padding: 14px !important; }
+    .el-kpi-value { font-size: 1.5rem !important; }
+    .el-kpi-icon { width: 38px !important; height: 38px !important; font-size: 1.1rem !important; flex-shrink: 0; }
+    .el-kpi-label { font-size: 0.68rem !important; }
+    /* Cards + chart fit */
+    .el-card .card-header { font-size: 0.95rem; flex-wrap: wrap; gap: 6px; }
+    #activityChart { max-height: 220px; }
+    .el-takeaway { font-size: 0.92rem; padding: 12px 14px; }
+    /* Table: keep scroll, bigger tap on View all */
+    .table { font-size: 0.85rem; white-space: nowrap; }
+    .table th, .table td { padding: 10px 8px; }
+  }
+  /* Very small phones: KPI 2-per-row still fits, keep text readable */
+  @media (max-width: 380px) {
+    .el-kpi-value { font-size: 1.3rem !important; }
+    .el-period .btn, #btn-refresh, a[href="/competitive/competitors"] { font-size: 14px !important; }
+  }
 </style>
 
 <div class="container-fluid py-2">
