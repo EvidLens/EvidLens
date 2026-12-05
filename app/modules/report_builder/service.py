@@ -194,30 +194,24 @@ def save_to_storage(local_path: str) -> str:
 # ================= FIX 1: fetch_all_live - product + ilike + fallback =================
 def fetch_all_live(sector: str = None, county: str = None, product: str = None, limit: int = 20):
     with Session(engine) as s:
-        def safe_query(model, l=limit, use_product=False, county_override=None, sector_override=None):
-            # county_override: None = use outer county, False = no county filter, str = use that
-            # sector_override: same logic
+        def safe_query(model, l=limit, use_product=False, county_filter=None, sector_filter=None, product_filter=None):
             try:
                 q = select(model)
-                eff_county = county if county_override is None else county_override
-                eff_sector = sector if sector_override is None else sector_override
+                # county_filter: "USE_OUTER" = use outer county, None = no filter, str = specific
+                eff_county = county if county_filter == "USE_OUTER" else county_filter
+                eff_sector = sector if sector_filter == "USE_OUTER" else sector_filter
+                eff_product = product if product_filter == "USE_OUTER" else product_filter
+
                 if eff_county and hasattr(model, "county"):
-                    col = getattr(model, "county")
-                    try:
-                        q = q.where(col.ilike(f"%{str(eff_county).strip()}%"))
-                    except Exception:
-                        q = q.where(col == eff_county)
+                    q = q.where(getattr(model, "county").ilike(f"%{str(eff_county).strip()}%"))
                 if eff_sector and hasattr(model, "sector"):
                     if model in (Company, Competitor):
-                        try:
-                            q = q.where(getattr(model, "sector").ilike(f"%{str(eff_sector).strip()}%"))
-                        except Exception:
-                            q = q.where(getattr(model, "sector") == eff_sector)
-                if use_product and product:
+                        q = q.where(getattr(model, "sector").ilike(f"%{str(eff_sector).strip()}%"))
+                if use_product and eff_product:
                     if hasattr(model, "product"):
-                        q = q.where(getattr(model, "product").ilike(f"%{str(product).strip()}%"))
+                        q = q.where(getattr(model, "product").ilike(f"%{str(eff_product).strip()}%"))
                     elif hasattr(model, "product_name"):
-                        q = q.where(getattr(model, "product_name").ilike(f"%{str(product).strip()}%"))
+                        q = q.where(getattr(model, "product_name").ilike(f"%{str(eff_product).strip()}%"))
                 q = q.limit(l)
                 return s.exec(q).all()
             except Exception as e:
@@ -226,36 +220,32 @@ def fetch_all_live(sector: str = None, county: str = None, product: str = None, 
                     s.rollback()
                 except Exception:
                     pass
-                # FIX 2: raw fallback for missing workspace_id column - only columns that exist
-                try:
-                    from sqlalchemy import text as _text
-                    if model is Competitor and eff_county:
-                        rows = s.exec(_text("SELECT id, name, sector, county FROM competitor WHERE county ILIKE :c LIMIT 20"), params={"c": f"%{eff_county}%"})
-                        return rows.all() if hasattr(rows, "all") else list(rows)
-                except Exception as e2:
-                    print(f"Competitor raw fallback failed: {e2}")
-                    try:
-                        s.rollback()
-                    except Exception:
-                        pass
                 return []
-        competitors = safe_query(Competitor)
-        prices = safe_query(PriceData, use_product=True)
-        demand = safe_query(MarketMetric, use_product=True)
-        companies = safe_query(Company)
-        news = safe_query(NewsArticle, 8)
-        social = safe_query(SocialMention, 15)
+
+        # ---- STEP 1: EXACT - Poultry in Kirinyaga ----
+        prices = safe_query(PriceData, use_product=True, county_filter="USE_OUTER", product_filter="USE_OUTER")
+        demand = safe_query(MarketMetric, use_product=True, county_filter="USE_OUTER", product_filter="USE_OUTER")
+        competitors = safe_query(Competitor, county_filter="USE_OUTER", sector_filter="USE_OUTER")
+        companies = safe_query(Company, county_filter="USE_OUTER", sector_filter="USE_OUTER")
+        news = safe_query(NewsArticle, 8, county_filter="USE_OUTER")
+        social = safe_query(SocialMention, 15, county_filter="USE_OUTER")
         knowledge = safe_query(KnowledgeChunk, 15)
         exports = safe_query(ExportOpportunity, 8)
-        # FALLBACK: Exact -> County-wide -> National (all REAL rows)
+
+        # ---- STEP 2: SAME PRODUCT, ANY COUNTY - Poultry anywhere ----
+        # This is the ONLY allowed fallback for price/median/verdict.
+        # Maize / Petrol / Bread are NEVER allowed to fill a Poultry report.
+        if not prices and not demand and product:
+            print(f"fetch_all_live: 0 for {product} in {county} - trying {product} nationally")
+            prices = safe_query(PriceData, use_product=True, county_filter=None, product_filter="USE_OUTER")
+            demand = safe_query(MarketMetric, use_product=True, county_filter=None, product_filter="USE_OUTER")
+
+        # ---- STEP 3: If still 0, DO NOT pull other products ----
+        # Return empty for prices/demand. Report will show honest empty state.
+        # Do NOT fall back to national all-products.
         if not prices and not demand:
-            print(f"fetch_all_live: 0 rows for product={product} county={county} sector={sector} - fallback county-wide")
-            prices = safe_query(PriceData, use_product=False)
-            demand = safe_query(MarketMetric, use_product=False)
-        if not prices and not demand:
-            print("fetch_all_live: county-wide also 0 - fallback national")
-            prices = safe_query(PriceData, use_product=False, county_override=False)
-            demand = safe_query(MarketMetric, use_product=False, county_override=False)
+            print(f"fetch_all_live: HONEST EMPTY - no {product} rows in DB at all. Not pulling other commodities.")
+
         return {"competitors": competitors, "prices": prices, "demand": demand, "companies": companies, "news": news, "social": social, "knowledge": knowledge, "exports": exports}
 
 def _chart_price_bar(prices, demand):
