@@ -1,4 +1,5 @@
-<!-- app/templates/market_demand.html - FULL FINAL - REAL / PRODUCTION - NO DEMO / NO SEED / NO FAKE -->
+<!-- app/templates/market_demand.html - FULL FINAL - GATED / PRODUCTION - NO DEMO / NO SEED / NO FAKE -->
+<!-- Login required to view. Public teaser is at /market/demand-preview -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -37,6 +38,8 @@
   .empty{padding:22px;text-align:center;color:#64748b}
   .ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
   .req{color:#dc2626}
+  .login-box{background:#fff3cd;border:1px solid #ffe69c;border-radius:14px;padding:18px;text-align:center;margin-top:14px}
+  .login-box a{display:inline-block;background:#0f172a;color:#fff;padding:11px 18px;border-radius:10px;font-weight:700;text-decoration:none;margin-top:10px}
 </style>
 </head>
 <body>
@@ -47,6 +50,7 @@
     <a href="/market/demand">Demand</a>
     <a href="/">Reports</a>
     <a href="/demand-radar">Demand Radar</a>
+    <a href="/market/demand-preview">Preview</a>
   </div>
 </div>
 
@@ -54,73 +58,84 @@
   <div class="h1">Market Demand 📡</div>
   <p class="sub">Verified demand signals, scored opportunities & buying-stage tracking. Status: <span id="health">Checking...</span></p>
 
-  <div class="cards">
-    <div class="card"><div class="label">Signals</div><div class="big" id="c-signals">—</div><div class="small">Verified signals in database</div></div>
-    <div class="card"><div class="label">Opportunities</div><div class="big" id="c-opps">—</div><div class="small">Grouped opportunities</div></div>
-    <div class="card"><div class="label">Avg Intent</div><div class="big" id="c-intent">—</div><div class="small">0-100 score</div></div>
-    <div class="card"><div class="label">Top Sector</div><div class="big" id="c-sector" style="font-size:20px">—</div><div class="small">Most signals</div></div>
+  <!-- Shown only when NOT logged in -->
+  <div id="login-required" class="login-box" style="display:none">
+    <b>Login required to view Demand Radar</b>
+    <div class="muted" style="margin-top:6px">This is members-only data. Log in to see all verified signals, opportunities & source links.</div>
+    <a href="/login">Log in →</a>
+    <div style="margin-top:10px"><a href="/signup" style="background:#16a34a">Create free account →</a></div>
+    <div style="margin-top:10px"><a href="/market/demand-preview" style="background:#e2e8f0;color:#111">See public preview (3 signals) →</a></div>
   </div>
 
-  <div class="panel">
-    <h2>Add Verified Signal</h2>
-    <p class="muted" style="margin:0 0 12px">Every signal must have a verifiable source. No source = no signal. This is for corporate clients.</p>
-    <div class="row">
-      <input id="new-title" placeholder="Signal title * — e.g. RFP: Solar irrigation tender, Kirinyaga County">
-      <input id="new-company" placeholder="Company / Organisation">
+  <div id="gated-content">
+    <div class="cards">
+      <div class="card"><div class="label">Signals</div><div class="big" id="c-signals">—</div><div class="small">Verified signals in database</div></div>
+      <div class="card"><div class="label">Opportunities</div><div class="big" id="c-opps">—</div><div class="small">Grouped opportunities</div></div>
+      <div class="card"><div class="label">Avg Intent</div><div class="big" id="c-intent">—</div><div class="small">0-100 score</div></div>
+      <div class="card"><div class="label">Top Sector</div><div class="big" id="c-sector" style="font-size:20px">—</div><div class="small">Most signals</div></div>
     </div>
-    <div class="row" style="margin-top:10px">
-      <input id="new-source-url" placeholder="Source URL * — link to RFP / job post / article / tender page">
-      <input id="new-source" placeholder="Source name — e.g. PPIP, LinkedIn Jobs, Daily Nation">
-    </div>
-    <div class="row" style="margin-top:10px">
-      <select id="new-type"><option value="search">Search</option><option value="rfp">RFP / Tender</option><option value="job_posting">Job Posting</option><option value="community">Community</option><option value="news">News</option><option value="review">Review</option></select>
-      <select id="new-sector"><option value="consumer">Consumer</option><option value="enterprise">Enterprise</option><option value="both">Both</option></select>
-      <select id="new-stage"><option value="awareness">Awareness</option><option value="consideration" selected>Consideration</option><option value="decision">Decision</option><option value="purchase">Purchase</option></select>
-    </div>
-    <div class="row" style="margin-top:10px">
-      <input id="new-volume" type="number" placeholder="Volume * — e.g. 850" min="0">
-      <input id="new-growth" type="number" placeholder="Growth % — e.g. 45" min="-100" max="1000">
-      <input id="new-intent" type="number" placeholder="Intent 0-100 *" min="0" max="100" value="50">
-      <input id="new-competition" type="number" placeholder="Competition 0-100" min="0" max="100" value="0">
-    </div>
-    <div class="row" style="margin-top:10px">
-      <input id="new-desc" placeholder="Description — what did you observe?">
-    </div>
-    <div class="row" style="margin-top:12px">
-      <button class="btn" id="add-btn" onclick="addSignal()">+ Add Verified Signal</button>
-      <span class="muted" style="align-self:center">Signals without a source URL will be rejected.</span>
-    </div>
-    <p class="muted" id="add-msg" style="margin:8px 0 0"></p>
-  </div>
 
-  <div class="panel">
-    <h2>Filters</h2>
-    <div class="row">
-      <input id="q" placeholder="Search keyword, company, title...">
-      <select id="sector"><option value="">All sectors</option><option value="consumer">Consumer</option><option value="enterprise">Enterprise</option><option value="both">Both</option></select>
-      <select id="stage"><option value="">All stages</option><option value="awareness">Awareness</option><option value="consideration">Consideration</option><option value="decision">Decision</option><option value="purchase">Purchase</option></select>
-      <button class="btn" onclick="loadData()">Search</button>
-      <button class="btn secondary" onclick="resetFilters()">Reset</button>
+    <div class="panel">
+      <h2>Add Verified Signal</h2>
+      <p class="muted" style="margin:0 0 12px">Every signal must have a verifiable source. No source = no signal. This is for corporate clients.</p>
+      <div class="row">
+        <input id="new-title" placeholder="Signal title * — e.g. RFP: Solar irrigation tender, Kirinyaga County">
+        <input id="new-company" placeholder="Company / Organisation">
+      </div>
+      <div class="row" style="margin-top:10px">
+        <input id="new-source-url" placeholder="Source URL * — link to RFP / job post / article / tender page">
+        <input id="new-source" placeholder="Source name — e.g. PPIP, LinkedIn Jobs, Daily Nation">
+      </div>
+      <div class="row" style="margin-top:10px">
+        <select id="new-type"><option value="search">Search</option><option value="rfp">RFP / Tender</option><option value="job_posting">Job Posting</option><option value="community">Community</option><option value="news">News</option><option value="review">Review</option></select>
+        <select id="new-sector"><option value="consumer">Consumer</option><option value="enterprise">Enterprise</option><option value="both">Both</option></select>
+        <select id="new-stage"><option value="awareness">Awareness</option><option value="consideration" selected>Consideration</option><option value="decision">Decision</option><option value="purchase">Purchase</option></select>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <input id="new-volume" type="number" placeholder="Volume * — e.g. 850" min="0">
+        <input id="new-growth" type="number" placeholder="Growth % — e.g. 45" min="-100" max="1000">
+        <input id="new-intent" type="number" placeholder="Intent 0-100 *" min="0" max="100" value="50">
+        <input id="new-competition" type="number" placeholder="Competition 0-100" min="0" max="100" value="0">
+      </div>
+      <div class="row" style="margin-top:10px">
+        <input id="new-desc" placeholder="Description — what did you observe?">
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn" id="add-btn" onclick="addSignal()">+ Add Verified Signal</button>
+        <span class="muted" style="align-self:center">Signals without a source URL will be rejected.</span>
+      </div>
+      <p class="muted" id="add-msg" style="margin:8px 0 0"></p>
     </div>
-    <p class="muted" style="margin:8px 0 0">Showing verified data from /demand-radar API. No demo data. No seed data.</p>
-  </div>
 
-  <div class="panel">
-    <h2>Top Opportunities</h2>
-    <div id="opps"><div class="empty">Loading opportunities...</div></div>
-  </div>
-
-  <div class="panel">
-    <h2>Recent Signals</h2>
-    <div style="overflow-x:auto">
-      <table>
-        <thead><tr><th>Title</th><th>Type</th><th>Sector</th><th>Intent</th><th>Stage</th><th>Company</th><th>Source</th></tr></thead>
-        <tbody id="signals-body"><tr><td colspan="7" class="empty">Loading signals...</td></tr></tbody>
-      </table>
+    <div class="panel">
+      <h2>Filters</h2>
+      <div class="row">
+        <input id="q" placeholder="Search keyword, company, title...">
+        <select id="sector"><option value="">All sectors</option><option value="consumer">Consumer</option><option value="enterprise">Enterprise</option><option value="both">Both</option></select>
+        <select id="stage"><option value="">All stages</option><option value="awareness">Awareness</option><option value="consideration">Consideration</option><option value="decision">Decision</option><option value="purchase">Purchase</option></select>
+        <button class="btn" onclick="loadData()">Search</button>
+        <button class="btn secondary" onclick="resetFilters()">Reset</button>
+      </div>
+      <p class="muted" style="margin:8px 0 0">Showing verified data from /demand-radar API. No demo data. No seed data.</p>
     </div>
-  </div>
 
-  <p class="muted" style="margin-top:14px">All data comes from your real database. If it is empty, it means no verified signals have been added yet. That is correct — not a bug.</p>
+    <div class="panel">
+      <h2>Top Opportunities</h2>
+      <div id="opps"><div class="empty">Loading opportunities...</div></div>
+    </div>
+
+    <div class="panel">
+      <h2>Recent Signals</h2>
+      <div style="overflow-x:auto">
+        <table>
+          <thead><tr><th>Title</th><th>Type</th><th>Sector</th><th>Intent</th><th>Stage</th><th>Company</th><th>Source</th></tr></thead>
+          <tbody id="signals-body"><tr><td colspan="7" class="empty">Loading signals...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <p class="muted" style="margin-top:14px">All data comes from your real database. If it is empty, it means no verified signals have been added yet. That is correct — not a bug.</p>
+  </div>
 </div>
 
 <script>
@@ -128,11 +143,16 @@ async function checkHealth(){
   const el = document.getElementById('health');
   try{
     const r = await fetch('/demand-radar/', {credentials:'same-origin'});
-    if(r.status === 401){ el.innerHTML = '<span class="err">● Login required</span>'; return; }
+    if(r.status === 401){
+      el.innerHTML = '<span class="err">● Login required</span>';
+      document.getElementById('login-required').style.display = 'block';
+      document.getElementById('gated-content').style.display = 'none';
+      return false;
+    }
     const j = await r.json();
-    if(j.status === 'ok'){ el.innerHTML = '<span class="ok">● LIVE</span>'; }
-    else { el.innerHTML = '<span class="amber">● Unknown</span>'; }
-  }catch(e){ el.innerHTML = '<span class="err">● Offline</span>'; }
+    if(j.status === 'ok'){ el.innerHTML = '<span class="ok">● LIVE</span>'; return true; }
+    else { el.innerHTML = '<span class="amber">● Unknown</span>'; return true; }
+  }catch(e){ el.innerHTML = '<span class="err">● Offline</span>'; return false; }
 }
 async function loadData(){
   const q = document.getElementById('q').value;
@@ -143,16 +163,22 @@ async function loadData(){
   if(sector) params.set('sector', sector);
   if(stage) params.set('buying_stage', stage);
   const qs = params.toString();
-  let signals = [], opps = [];
+  let signals = [], opps = [], got401 = false;
   try{
     const [sRes, oRes] = await Promise.allSettled([
       fetch(`/demand-radar/signals${qs ? '?' + qs : ''}`, {credentials:'same-origin'}),
       fetch('/demand-radar/opportunities', {credentials:'same-origin'})
     ]);
     if(sRes.status==='fulfilled' && sRes.value.ok){ const d = await sRes.value.json(); signals = d.signals || d.items || d || []; }
-    if(sRes.status==='fulfilled' && sRes.value.status === 401){ document.getElementById('signals-body').innerHTML = `<tr><td colspan="7" class="empty">Login required to view signals. <a href="/login">Log in</a></td></tr>`; }
+    if(sRes.status==='fulfilled' && sRes.value.status === 401){ got401 = true; }
     if(oRes.status==='fulfilled' && oRes.value.ok){ const d = await oRes.value.json(); opps = d.opportunities || d.items || d || []; }
+    if(oRes.status==='fulfilled' && oRes.value.status === 401){ got401 = true; }
   }catch(e){}
+  if(got401){
+    document.getElementById('login-required').style.display = 'block';
+    document.getElementById('gated-content').style.display = 'none';
+    return;
+  }
   document.getElementById('c-signals').textContent = signals.length || '0';
   document.getElementById('c-opps').textContent = opps.length || '0';
   if(signals.length){
@@ -177,10 +203,7 @@ async function loadData(){
   }
   const tb = document.getElementById('signals-body');
   if(!signals.length){
-    // Don't overwrite login message if it was set above
-    if(!tb.innerHTML.includes('Login required')){
-      tb.innerHTML = `<tr><td colspan="7" class="empty">No verified signals found. Add a real signal with a source URL above.</td></tr>`;
-    }
+    tb.innerHTML = `<tr><td colspan="7" class="empty">No verified signals found. Add a real signal with a source URL above.</td></tr>`;
   } else {
     tb.innerHTML = signals.slice(0,20).map(s=>`
       <tr>
@@ -241,8 +264,10 @@ async function addSignal(){
   }catch(e){ msg.textContent = 'Error: ' + e.message; }
   btn.disabled = false;
 }
-checkHealth();
-loadData();
+(async () => {
+  const ok = await checkHealth();
+  if(ok) loadData();
+})();
 </script>
 </body>
 </html>
