@@ -1,0 +1,3 @@
+{% extends "base.html" %}{% block content %}<div class="card"><h2>County profile</h2><p>This profile is populated from verified datasets registered in County Mapper.</p><div id="profile"></div></div>{% endblock %}{% block scripts %}<script>
+const name={{ county_name|tojson }};(async()=>{try{const d=await cmFetch('/counties/'+encodeURIComponent(name));profile.innerHTML='<h2>'+cmEscape(d.county.name)+'</h2><p>Population: '+(d.county.population??'Not supplied')+'</p><p>Area: '+(d.county.area_km2??'Not supplied')+'</p><h3>Available indicators</h3>'+d.indicators.map(x=>'<p>'+cmEscape(x.indicator)+': '+(x.value??'—')+' ('+x.observations+' records)</p>').join('')}catch(e){profile.textContent=e.message}})();
+</script>{% endblock %}

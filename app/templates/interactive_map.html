@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block content %}<div class="card"><div class="toolbar"><select id="county"><option value="">All counties</option></select><select id="layer"><option value="features">Imported GIS features</option><option value="businesses">Business locations</option></select><button class="btn" onclick="loadMap()">Apply</button></div><div id="map"></div><p class="muted">Map boundaries and overlays appear when corresponding GeoJSON or location datasets have been imported.</p></div>{% endblock %}{% block scripts %}<script>
+let map=L.map('map').setView([0.4,37.9],6),layer=null;L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'&copy; OpenStreetMap'}).addTo(map);
+(async()=>{const cs=await cmFetch('/counties');cs.forEach(c=>county.add(new Option(c.name,c.name)));loadMap()})();
+async function loadMap(){if(layer)map.removeLayer(layer);const kind=document.getElementById('layer').value,co=document.getElementById('county').value;
+if(kind==='features'){const g=await cmFetch('/geojson');layer=L.geoJSON(g,{style:{color:'#14b8a6',weight:2,fillOpacity:.15},onEachFeature:(f,l)=>l.bindPopup(cmEscape(f.properties.name||f.properties.county||'Feature'))}).addTo(map)}
+else{const rows=await cmFetch('/businesses'+(co?'?county='+encodeURIComponent(co):''));layer=L.layerGroup(rows.map(b=>L.marker([b.latitude,b.longitude]).bindPopup('<b>'+cmEscape(b.name)+'</b><br>'+cmEscape(b.county)))).addTo(map)}
+}
+</script>{% endblock %}
