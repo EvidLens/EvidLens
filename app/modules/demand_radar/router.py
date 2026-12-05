@@ -1,4 +1,4 @@
-# app/modules/demand_radar/router.py
+# app/modules/demand_radar/router.py - FINAL SAFE VERSION
 from fastapi import APIRouter
 
 router = APIRouter(prefix="/demand-radar", tags=["Demand Radar"])
