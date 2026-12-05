@@ -1,7 +1,7 @@
-# app/modules/demand_radar/models.py - FULL FINAL
+# app/modules/demand_radar/models.py - FULL FINAL - REAL / PRODUCTION
 from sqlalchemy import (
     Column, String, Float, Integer, DateTime, JSON, Boolean,
-    Enum as SAEnum, ForeignKey, Text, Index
+    Enum as SAEnum, ForeignKey, Text, Index, UniqueConstraint
 )
 from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship
@@ -82,6 +82,9 @@ class DemandSignal(Base):
     __table_args__ = (
         Index("ix_signal_tenant_type", "tenant_id", "signal_type"),
         Index("ix_signal_tenant_intent", "tenant_id", "intent_score"),
+        Index("ix_signal_tenant_source", "tenant_id", "source_url"),
+        # DB-level dedupe: same URL cannot be inserted twice for same tenant
+        UniqueConstraint("tenant_id", "source_url", name="uq_signal_tenant_source_url"),
     )
 
 class Opportunity(Base):
@@ -110,6 +113,7 @@ class Opportunity(Base):
     is_active = Column(Boolean, default=True)
     last_calculated_at = Column(DateTime(timezone=True), server_default=func.now())
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
 class Account(Base):
     __tablename__ = "demand_accounts"
@@ -150,6 +154,7 @@ class Watchlist(Base):
     active = Column(Boolean, default=True)
     notify_email = Column(Boolean, default=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
 class AuditLog(Base):
     __tablename__ = "demand_audit_logs"
