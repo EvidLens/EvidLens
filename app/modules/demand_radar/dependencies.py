@@ -1,4 +1,6 @@
 # app/modules/demand_radar/dependencies.py - FULL FINAL - PHASE 1 - STRICT AUTH + RBAC + PUBLIC PREVIEW ONLY
+# RULE: One login for EvidLens. If you're logged into the main app (cookie user_id),
+# you are logged into Demand Radar too. No separate Demand Radar login.
 from fastapi import Depends, HTTPException, status, Request
 from sqlalchemy.orm import Session
 
@@ -18,34 +20,119 @@ ROLE_ADMIN = "admin"
 # Single source of truth: config.py -> DEMAND_RADAR_DEV_MODE
 DEV_MODE = settings.dev_mode
 
+def _normalize_user(user) -> dict:
+    """Normalize dict or ORM object -> dict."""
+    if isinstance(user, dict):
+        if not user.get("id"):
+            raise HTTPException(status_code=401, detail="Invalid user - missing id")
+        user.setdefault("role", ROLE_VIEWER)
+        return user
+    return {
+        "id": str(getattr(user, "id", "")),
+        "email": getattr(user, "email", ""),
+        "role": getattr(user, "role", ROLE_VIEWER),
+        "tenant_id": getattr(user, "tenant_id", None),
+    }
+
+def _map_main_role(raw_role: str) -> str:
+    """Map main app role (USER / ADMIN) -> Demand Radar role."""
+    r = str(raw_role or "USER").lower()
+    if r == "admin":
+        return ROLE_ADMIN
+    if r in ("analyst", "owner", "admin"):
+        return ROLE_ANALYST
+    # Normal logged-in EvidLens user = can view + can add signals
+    # This is why one login is enough - USER is treated as analyst for signals
+    return ROLE_ANALYST
+
+def _user_from_main_cookie(request: Request):
+    """
+    Fallback: main app logs in via cookie user_id / session user_id.
+    Look up that user in DB so Demand Radar trusts the main app login.
+    Returns dict or None. Never raises.
+    """
+    user_id = request.cookies.get("user_id")
+    if not user_id:
+        try:
+            # SessionMiddleware - if you use it
+            user_id = request.session.get("user_id")
+        except Exception:
+            user_id = None
+
+    if not user_id:
+        return None
+
+    try:
+        user_id_int = int(str(user_id))
+    except Exception:
+        return None
+
+    # Try to import AuthUser - try both locations
+    AuthUser = None
+    try:
+        from app.modules.auth.models import AuthUser
+    except ImportError:
+        try:
+            from app.models import AuthUser  # fallback if moved
+        except ImportError:
+            return None
+
+    db = None
+    try:
+        gen = get_db()
+        db = next(gen)
+        db_user = db.get(AuthUser, user_id_int)
+        if not db_user:
+            return None
+        if getattr(db_user, "is_active", True) is False:
+            return None
+
+        return {
+            "id": str(db_user.id),
+            "email": getattr(db_user, "email", ""),
+            "role": _map_main_role(getattr(db_user, "role", "USER")),
+            # Tenant: prefer request.state if middleware set it, else workspace_id, else public
+            "tenant_id": getattr(request.state, "tenant_id", None)
+            or getattr(request.state, "workspace_id", None)
+            or getattr(db_user, "tenant_id", None)
+            or "public",
+        }
+    except Exception as e:
+        print(f"[demand_radar] cookie fallback failed: {e}")
+        return None
+    finally:
+        if db is not None:
+            try:
+                db.close()
+            except Exception:
+                pass
+
 def get_current_user(request: Request) -> dict:
     """
-    Corporate rule: No anonymous access in production.
-    Your main app MUST set request.state.user = {"id": ..., "email": ..., "role": ..., "tenant_id": ...}
-    via JWT / session middleware BEFORE this runs.
+    ONE LOGIN RULE:
+    1. request.state.user (if AuthMiddleware sets it)
+    2. Main app cookie user_id / session user_id -> DB lookup
+    3. DEV_MODE only -> dev admin
+    4. Else 401
 
-    In DEV_MODE=true only, returns a dev admin user so you can test locally.
+    In production, no anonymous access.
     """
-    user = getattr(request.state, "user", None)
+    # 1. request.state.user
+    state_user = getattr(request.state, "user", None)
+    if state_user:
+        return _normalize_user(state_user)
 
-    if user:
-        # Normalize: dict or object -> dict
-        if isinstance(user, dict):
-            if not user.get("id"):
-                raise HTTPException(status_code=401, detail="Invalid user - missing id")
-            # Least privilege default if main app does not set role
-            user.setdefault("role", ROLE_VIEWER)
-            return user
-        return {
-            "id": str(getattr(user, "id", "")),
-            "email": getattr(user, "email", ""),
-            "role": getattr(user, "role", ROLE_VIEWER),
-            "tenant_id": getattr(user, "tenant_id", None),
-        }
+    # 2. Main app login via cookie - THIS IS THE FIX
+    # You are already logged into EvidLens, so you should NOT be asked again
+    cookie_user = _user_from_main_cookie(request)
+    if cookie_user:
+        return cookie_user
 
-    # No user in request.state
+    # 3. Dev only
     if DEV_MODE:
         return {"id": "dev-admin", "email": "dev@local", "role": ROLE_ADMIN, "tenant_id": "dev-tenant"}
+
+    # 4. Not logged in anywhere
     raise HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Not authenticated - login required",
@@ -97,18 +184,15 @@ def get_service(
 # Returns None if not logged in, never raises 401.
 # ============================================================
 def get_optional_user(request: Request):
-    """For public preview only. Never raises."""
-    user = getattr(request.state, "user", None)
-    if not user:
-        return None
-    if isinstance(user, dict):
-        return user
-    return {
-        "id": str(getattr(user, "id", "")),
-        "email": getattr(user, "email", ""),
-        "role": getattr(user, "role", ROLE_VIEWER),
-        "tenant_id": getattr(user, "tenant_id", None),
-    }
+    """For public preview only. Never raises. Also checks main app cookie."""
+    state_user = getattr(request.state, "user", None)
+    if state_user:
+        try:
+            return _normalize_user(state_user)
+        except Exception:
+            return None
+    # Also try main app cookie so preview can know you're logged in
+    return _user_from_main_cookie(request)
 
 def get_public_service(db: Session = Depends(get_db)):
     """
