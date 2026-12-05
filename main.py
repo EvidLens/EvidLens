@@ -79,6 +79,7 @@ from app.modules.pricing_engine.production import get_guide_with_county
 from app.modules.ingestion.router import router as ingestion_router
 from app.modules.demand_radar import router as demand_radar_router
 from app.modules.county_mapper.router import router as county_mapper_router
+from app.modules.county_mapper.models import Base as CountyMapperBase
 
 HARDCODED_ADMINS = {"kijjoo98@gmail.com"}
 
