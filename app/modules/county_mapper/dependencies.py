@@ -6,16 +6,7 @@ project uses another path, change the import below to your existing get_db.
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
-try:
-    from app.database import get_db
-except ImportError:
-    try:
-        from app.core.database import get_db
-    except ImportError as exc:
-        raise ImportError(
-            "County Mapper needs your existing SQLAlchemy get_db dependency. "
-            "Update app/modules/county_mapper/dependencies.py to import it."
-        ) from exc
+from app.core.database import get_db
 
 def get_current_user(request: Request):
     """Read the authenticated user placed on request.state by host middleware."""
