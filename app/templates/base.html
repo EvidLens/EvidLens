@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>{% block title %}EvidLens - Kenya's Decision Intelligence{% endblock %}</title>
+    <meta name="description" content="EvidLens - Kenya's Decision Intelligence. Demand Radar, Consumer Pulse, Policy Watch, Funding Radar, Knowledge Base, Report Builder.">
+    <!-- PWA - Real App Install -->
+    <link rel="manifest" href="/static/manifest.webmanifest">
+    <meta name="theme-color" content="#0A1F44">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="EvidLens">
+    <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="/static/css/style.css?v=2.0.2">
+    <link rel="icon" href="/static/logo.png?v=2.0.2">
+    <style>
+    /* NO ZOOM + MOBILE VISIBILITY - BEST OPTION, LAYOUT UNTOUCHED */
+    html,body{ -webkit-text-size-adjust:100%; text-size-adjust:100%; overscroll-behavior-y:contain; touch-action:pan-x pan-y !important; }
+    input,select,textarea,button{ touch-action:manipulation !important; }
+    input, select, textarea{ font-size:16px !important; color:#0A1F44 !important; font-weight:600 !important; }
+    input::placeholder, textarea::placeholder{ color:#475569 !important; opacity:1 !important; font-weight:600 !important; }
+    select{ color:#0A1F44 !important; font-weight:600 !important; }
+    @media(max-width:1024px){
+      #report-preview{ color:#334155 !important; font-weight:600 !important; font-size:13px !important; }
+    }
+    </style>
+    <script>
+    // BLOCK ZOOM ON PHONE / TABLET - browsers ignore viewport user-scalable=no, so block with JS
+    (function(){
+      document.addEventListener('gesturestart', function(e){ e.preventDefault(); }, {passive:false});
+      document.addEventListener('touchmove', function(e){ if(e.touches && e.touches.length > 1){ e.preventDefault(); } }, {passive:false});
+      var lastTouch = 0;
+      document.addEventListener('touchend', function(e){
+        var now = Date.now();
+        if(now - lastTouch <= 300){ e.preventDefault(); }
+        lastTouch = now;
+      }, {passive:false});
+      document.addEventListener('dblclick', function(e){ e.preventDefault(); }, {passive:false});
+      document.addEventListener('wheel', function(e){ if(e.ctrlKey){ e.preventDefault(); } }, {passive:false});
+      document.addEventListener('keydown', function(e){ if(e.ctrlKey && (e.key==='+'||e.key==='-'||e.key==='='||e.key==='0')){ e.preventDefault(); } });
+    })();
+    </script>
+    {% block head %}{% endblock %}
+</head>
+<body class="bg-gray-50 min-h-screen flex flex-col font-sans antialiased">
+    <a href="#main-content" class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:bg-white focus:text-[#0A1F44] focus:px-3 focus:py-2 focus:rounded focus:z-[200]">Skip to content</a>
+    <header class="bg-[#0A1F44] text-white h-16 flex items-center px-4 md:px-6 shadow-md justify-between sticky top-0 z-50">
+        <a href="/" class="flex items-center gap-2 shrink-0">
+            <img src="/static/logo.png?v=2.0.2" alt="EvidLens Logo" class="h-10 w-10 object-contain bg-white rounded-full p-1">
+            <span class="font-bold text-xl tracking-tight"><span style="color:#FFFFFF">Evid</span><span style="color:#14B8A6">Lens</span></span>
+            <span class="hidden md:inline text-[11px] bg-white/10 px-2 py-1 rounded-full text-white/80">Kenya's Decision Intelligence</span>
+        </a>
+        <nav class="hidden lg:flex items-center gap-5 text-sm font-medium" aria-label="Primary">
+            <a href="/ai" class="hover:text-teal-300">Ask Lens</a>
+            <a href="/market/demand" class="hover:text-teal-300">Demand Radar</a>
+            <a href="/market/export" class="hover:text-teal-300">Export Navigator</a>
+            <a href="/market/local-sales" class="hover:text-teal-300">Local Sales</a>
+            <a href="/voice" class="hover:text-teal-300">Consumer Pulse</a>
+            <a href="/policy" class="hover:text-teal-300">Policy Watch</a>
+            <a href="/reports/funding" class="hover:text-teal-300">Funding Radar</a>
+            <a href="/kb" class="hover:text-teal-300">Knowledge Base</a>
+            <a href="/reports" class="hover:text-teal-300">Report Builder</a>
+            <a href="/competitive" class="hover:text-teal-300">Competitive</a>
+            <a href="/security" class="hover:text-teal-300">Risk Sentinel</a>
+            <a href="/history" class="hover:text-teal-300">History</a>
+            <a href="/workspaces" class="hover:text-teal-300">Workspaces</a>
+        </nav>
+        <div class="flex items-center gap-2 md:gap-3 text-sm">
+            {# ---------- WORKSPACE SWITCHER ---------- #}
+            {% if current_user is defined and current_user %}
+            {% if workspaces is defined and workspaces %}
+            <div class="relative">
+              <select id="ws-switcher" onchange="switchWorkspace(this.value)" title="Switch workspace" class="bg-white/10 border border-white/20 text-white text-[12px] md:text-[13px] font-bold rounded-full pl-3 pr-1 py-1.5 max-w-[150px] md:max-w-[200px] truncate cursor-pointer [&>option]:text-black">
+                {% for w in workspaces %}
+                <option value="{{ w.id }}" {% if current_workspace_id is defined and w.id == current_workspace_id %}selected{% endif %}>{{ (w.name or 'Workspace')[:24] }} — {{ w.credits | default(0, true) }} cr</option>
+                {% endfor %}
+              </select>
+            </div>
+            {% else %}
+            <a href="/workspaces" class="hidden md:inline bg-white/10 border border-white/20 px-3 py-1.5 rounded-full font-bold text-xs">👥 Workspaces</a>
+            {% endif %}
+            {% endif %}
+            <button id="install-btn" class="hidden bg-white text-[#0A1F44] px-3 py-1.5 rounded-full font-bold">📲 Install App</button>
+            <a href="/billing" id="plan-badge" class="bg-[#14B8A6] px-3 py-1 rounded-full font-bold text-xs md:text-sm">{% if current_user is defined and current_user %}{{ current_user.plan or 'Free' }}{% else %}Guest{% endif %}</a>
+            <a href="/pricing" class="hidden md:inline bg-white text-[#0A1F44] px-3 py-1.5 rounded-full font-bold">Upgrade</a>
+            <a href="/docs" class="hidden md:inline underline opacity-80">API Docs</a>
+            <span id="auth-links" class="flex items-center gap-3">
+                {% if current_user is defined and current_user %}
+                <span class="hidden md:inline opacity-80 max-w-[140px] truncate">{{ current_user.email }}</span>
+                <a href="/auth/logout" class="underline">Logout</a>
+                {% else %}
+                <a href="/auth/login" class="underline">Login</a>
+                <a href="/auth/register" class="hidden md:inline underline">Register</a>
+                {% endif %}
+            </span>
+            <button id="mobile-menu-btn" class="lg:hidden text-2xl px-2" aria-label="Menu" aria-expanded="false" aria-controls="mobile-menu">☰</button>
+        </div>
+    </header>
+    <div id="mobile-menu" class="hidden lg:hidden bg-[#0A1F44] text-white px-6 py-4 flex flex-col gap-3 text-sm font-medium">
+        {# Mobile workspace switcher #}
+        {% if current_user is defined and current_user and workspaces is defined and workspaces %}
+        <label class="text-[11px] uppercase tracking-wide opacity-70 font-bold">Active Workspace</label>
+        <select onchange="switchWorkspace(this.value)" class="bg-white/10 border border-white/20 rounded-lg px-3 py-2.5 text-white text-[14px] font-bold [&>option]:text-black">
+          {% for w in workspaces %}
+          <option value="{{ w.id }}" {% if current_workspace_id is defined and w.id == current_workspace_id %}selected{% endif %}>{{ w.name }} — {{ w.credits | default(0, true) }} credits • {{ (w.plan or 'Free') | title }}</option>
+          {% endfor %}
+        </select>
+        <a href="/workspaces" class="bg-[#14B8A6] text-center px-3 py-2.5 rounded-lg font-bold">Manage Workspaces</a>
+        <div class="h-px bg-white/10 my-1"></div>
+        {% endif %}
+        <a href="/ai">🤖 Ask Lens</a>
+        <a href="/market/demand">📊 Demand Radar</a>
+        <a href="/market/export">🌍 Export Navigator</a>
+        <a href="/market/local-sales">🏪 Local Sales</a>
+        <a href="/voice">🎙️ Consumer Pulse</a>
+        <a href="/policy">📜 Policy Watch</a>
+        <a href="/reports/funding">💰 Funding Radar</a>
+        <a href="/kb">📚 Knowledge Base</a>
+        <a href="/reports">📝 Report Builder</a>
+        <a href="/competitive">🏆 Competitive</a>
+        <a href="/security">⚠️ Risk Sentinel</a>
+        <a href="/history">🕘 History</a>
+        <a href="/workspaces">👥 Workspaces</a>
+        <a href="/billing">💳 Billing</a>
+        <a href="/market/prices">💲 Prices</a>
+        <a href="/pricing">⭐ Pricing</a>
+    </div>
+    <main id="main-content" class="p-4 md:p-6 max-w-7xl mx-auto w-full flex-1">
+        <div id="global-toast" class="hidden fixed top-20 right-4 z-[100] bg-[#0A1F44] text-white px-4 py-3 rounded-lg shadow-lg max-w-xs text-sm" role="status" aria-live="polite"></div>
+        {% block content %}{% endblock %}
+    </main>
+    <footer class="bg-[#0A1F44] text-white/70 text-center text-xs py-6 px-4 mt-8">
+        <p class="font-bold text-white text-sm mb-1">EvidLens — Kenya's Decision Intelligence</p>
+        <p>Demand Radar • Consumer Pulse • Policy Watch • Funding Radar • Knowledge Base • Report Builder</p>
+        <p class="mt-2"><a href="/pricing" class="underline">Pricing</a> • <a href="/privacy" class="underline">Privacy</a> • <a href="/terms" class="underline">Terms</a> • <a href="/contact" class="underline">Contact</a> • <a href="/security" class="underline">Risk Sentinel</a></p>
+        <p class="mt-2 opacity-60">© <span id="footer-year">2026</span> EvidLens. All rights reserved.</p>
+    </footer>
+    <div id="chatbot-container"></div>
+    <script src="/static/js/app.js?v=2.0.2"></script>
+    <script>
+    // Workspace Switcher — global, works on every page
+    async function switchWorkspace(id){
+        if(!id) return;
+        try{
+            var fd = new FormData(); fd.append('workspace_id', id);
+            var res = await fetch('/workspaces/switch', {method:'POST', body: fd, credentials:'include', headers:{'Accept':'application/json'}});
+            var data = await res.json().catch(function(){ return {}; });
+            if(!res.ok || !data.ok){ if(window.showToast) window.showToast(data.error || 'Switch failed'); return; }
+            window.location.reload();
+        }catch(e){ if(window.showToast) window.showToast('Switch failed. Try again.'); }
+    }
+    // PWA - Real App Install
+    let deferredPrompt = null;
+    let toastTimer = null;
+    window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        deferredPrompt = e;
+        const btn = document.getElementById('install-btn');
+        if (btn) btn.classList.remove('hidden');
+    });
+    const installBtn = document.getElementById('install-btn');
+    if (installBtn) {
+        installBtn.addEventListener('click', async () => {
+            if (!deferredPrompt) return;
+            deferredPrompt.prompt();
+            const choice = await deferredPrompt.userChoice;
+            if (choice.outcome === 'accepted') installBtn.classList.add('hidden');
+            deferredPrompt = null;
+        });
+    }
+    window.addEventListener('appinstalled', () => {
+        const btn = document.getElementById('install-btn');
+        if (btn) btn.classList.add('hidden');
+        deferredPrompt = null;
+    });
+    if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+            navigator.serviceWorker.register('/static/sw.js').catch(()=>{});
+        });
+    }
+    window.showToast = function(msg){
+        var t = document.getElementById('global-toast');
+        if(!t) return;
+        t.innerText = msg;
+        t.classList.remove('hidden');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function(){ t.classList.add('hidden'); }, 4000);
+    };
+    (function(){
+        document.getElementById('footer-year').textContent = new Date().getFullYear();
+        async function loadPlan(){
+            try{
+                if(typeof EvidLens === 'undefined' || !EvidLens.api) return;
+                const r = await EvidLens.api('/api/billing/my-subscription');
+                const badge = document.getElementById('plan-badge');
+                if(!r.ok){
+                    if(badge) badge.innerText = 'Guest';
+                    window.allowedModules = [];
+                    window.userPlan = 'Guest';
+                    return;
+                }
+                const d = await r.json().catch(function(){ return {}; });
+                if(badge) badge.innerText = d.plan || 'Free';
+                window.allowedModules = d.modules || [];
+                window.userPlan = d.plan || 'Free';
+                var authLinks = document.getElementById('auth-links');
+                if(d.plan && d.user_id && authLinks && !authLinks.querySelector('a[href="/auth/logout"]')){
+                    authLinks.innerHTML = '<a href="/auth/logout" class="underline">Logout</a>';
+                }
+                document.querySelectorAll('[data-module-key]').forEach(function(el){
+                    var key = el.getAttribute('data-module-key');
+                    if(window.allowedModules.length > 0 && !window.allowedModules.includes(key)){
+                        el.classList.add('opacity-60','relative','cursor-not-allowed');
+                        if(!el.querySelector('.lock-tag')){
+                            var tag = document.createElement('div');
+                            tag.className = 'lock-tag absolute top-2 right-2 bg-amber-500 text-white text-[10px] px-2 py-1 rounded font-bold z-10';
+                            tag.innerText = '🔒 Pro KES 1,500 / mo';
+                            el.appendChild(tag);
+                        }
+                    }
+                });
+            }catch(e){ console.log('plan load fail', e); }
+        }
+        loadPlan();
+        var btn = document.getElementById('mobile-menu-btn');
+        var menu = document.getElementById('mobile-menu');
+        if(btn && menu) {
+            const closeMenu = () => { menu.classList.add('hidden'); btn.setAttribute('aria-expanded', 'false'); };
+            btn.addEventListener('click', function(){
+                const open = menu.classList.toggle('hidden');
+                btn.setAttribute('aria-expanded', String(!open));
+            });
+            menu.querySelectorAll('a').forEach(a => a.addEventListener('click', closeMenu));
+            document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
+        }
+    })();
+    </script>
+    {% block scripts %}{% endblock %}
+</body>
+</html>
