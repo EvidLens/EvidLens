@@ -1142,6 +1142,30 @@ def api_production_guide(
 ):
     prod = commodity or product
     return get_guide_with_county(prod, county)
+
+# --- PUBLIC TEASER: /market/demand-preview ---
+@app.get("/market/demand-preview", response_class=HTMLResponse)
+def demand_preview_page(request: Request):
+    # NO login check on purpose - this is marketing
+    return templates.TemplateResponse("market_demand_preview.html", {"request": request})
+
+@app.get("/api/public/demand-preview")
+def public_demand_preview(db: Session = Depends(get_db)):
+    # Only 3, only safe fields, no source_url, no company details
+    try:
+        from app.modules.demand_radar.models import DemandSignal
+        rows = db.exec(select(DemandSignal).order_by(DemandSignal.created_at.desc()).limit(3)).all()
+        return {"signals": [{
+            "title": r.title,
+            "signal_type": getattr(r, "signal_type", None),
+            "sector": getattr(r, "sector", None),
+            "buying_stage": getattr(r, "buying_stage", None),
+            "intent_score": getattr(r, "intent_score", 0),
+            "source": getattr(r, "source", "Verified source"),
+            # deliberately NO source_url, NO company, NO description, NO volume
+        } for r in rows]}
+    except Exception as e:
+        return {"signals": [], "error": str(e)}
 if __name__ == "__main__":
     import uvicorn
     port = int(os.getenv("PORT", 8000))
