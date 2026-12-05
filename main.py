@@ -1086,7 +1086,7 @@ def root(request: Request, current_user: Optional[AuthUser] = Depends(get_curren
     data_payload["modules"] = modules
     data_payload["has_real_data"] = real_count > 0
     data_payload["real_count"] = real_count
-    return templates.TemplateResponse("dashboard.html", {"request": request, "API": API, "data": data_payload, "dashboard": data_payload, "current_user": current_user, "workspaces": workspaces_list, "current_workspace_id": cur_wid, "active_workspace": active_ws, "is_admin": _is_admin(current_user), "plan_code": plan_code, "allowed_engines": allowed})
+    return templates.TemplateResponse("dashboard.html", {"request": request, "API": API, "data": data_payload, "current_user": current_user, "workspaces": workspaces_list, "current_workspace_id": cur_wid, "active_workspace": active_ws, "is_admin": _is_admin(current_user), "plan_code": plan_code, "allowed_engines": allowed})
 @app.post("/api/run-scraper")
 def run_scraper():
     from app.modules.cron.jobs import scrape_kpin_prices
