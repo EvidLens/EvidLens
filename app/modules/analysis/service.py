@@ -7,7 +7,6 @@ from io import BytesIO
 import statistics
 import os
 import re
-import hashlib
 from pydantic import BaseModel
 from typing import List, Optional, Any
 try:
@@ -59,9 +58,8 @@ YELLOW = _hex_color("#E8A838")
 RED = _hex_color("#DC2626")
 STOPWORDS = {"should","i","want","start","starting","open","opening","do","does","is","it","a","good","idea","business","in","at","for","with","and","the","to","of","my","me","please","help","analyse","analyze","analysis","quick","check","tell","about","how","much","can","will","kenya","county","town","area","near","around","kes","ksh","shillings","budget","capital","money","profitable","viable","worth","best","shop","store"}
 PRODUCT_ALIASES = {"coffee":"coffee","kahawa":"coffee","arabica":"coffee","robusta":"coffee","tea":"tea","chai":"tea","maize":"maize","corn":"maize","avocado":"avocado","ovacado":"avocado","dairy":"dairy","milk":"dairy","poultry":"poultry","chicken":"poultry","eggs":"poultry","potato":"potato","potatoes":"potato","banana":"banana","bananas":"banana","tomato":"tomato","tomatoes":"tomato","onion":"onion","onions":"onion","cabbage":"cabbage","beans":"beans","rice":"rice","wheat":"wheat","sugarcane":"sugarcane","macadamia":"macadamia","mango":"mango","passion":"passion fruit"}
-PRODUCT_BASE = {"coffee":(420.0,7.2),"tea":(280.0,6.8),"maize":(85.0,7.5),"avocado":(130.0,7.8),"dairy":(65.0,7.0),"poultry":(380.0,7.1),"potato":(95.0,6.5),"banana":(45.0,6.2),"tomato":(110.0,6.9),"onion":(140.0,6.4),"cabbage":(70.0,5.8),"beans":(180.0,6.6),"rice":(190.0,6.3),"wheat":(95.0,5.5),"sugarcane":(45.0,5.2),"macadamia":(320.0,6.7),"mango":(90.0,6.1),"passion fruit":(150.0,6.0)}
 KENYA_COUNTIES = ["mombasa","kwale","kilifi","tana river","lamu","taita taveta","garissa","wajir","mandera","marsabit","isiolo","meru","tharaka nithi","embu","kitui","machakos","makueni","nyandarua","nyeri","kirinyaga","muranga","murang'a","kiambu","turkana","west pokot","samburu","trans nzoia","uasin gishu","elgeyo marakwet","nandi","baringo","laikipia","nakuru","narok","kajiado","kericho","bomet","kakamega","vihiga","bungoma","busia","siaya","kisumu","homa bay","migori","kisii","nyamira","nairobi"]
-TOWN_TO_COUNTY = {"thika":"Kiambu","githurai":"Kiambu","ruiru":"Kiambu","kikuyu":"Kiambu","juja":"Kiambu","limuru":"Kiambu","karen":"Nairobi","westlands":"Nairobi","kilimani":"Nairobi","ngong":"Kajiado","kitengela":"Kajiado","ongata rongai":"Kajiado","rongai":"Kajiado","kiserian":"Kajiado","eldoret":"Uasin Gishu","kitale":"Trans Nzoia","kapsabet":"Nandi","kabarnet":"Baringo","iten":"Elgeyo Marakwet","kapenguria":"West Pokot","lodwar":"Turkana","maralal":"Samburu","nanyuki":"Laikipia","nyahururu":"Laikipia","rumuruti":"Laikipia","naivasha":"Nakuru","gilgil":"Nakuru","molo":"Nakuru","njoro":"Nakuru","rongai nakuru":"Nakuru","kericho town":"Kericho","bomet town":"Bomet","narok town":"Narok","kajiado town":"Kajiado","machakos town":"Machakos","kitui town":"Kitui","makueni town":"Makueni","wote":"Makueni","kisumu town":"Kisumu","maseno":"Kisumu","awasi":"Kisumu","homabay town":"Homa Bay","homa bay town":"Homa Bay","migori town":"Migori","kisii town":"Kisii","nyamira town":"Nyamira","siaya town":"Siaya","busia town":"Busia","bungoma town":"Bungoma","kakamega town":"Kakamega","mumias":"Kakamega","vihiga town":"Vihiga","webuye":"Bungoma","mombasa town":"Mombasa","nyali":"Mombasa","likoni":"Mombasa","bamburi":"Mombasa","malindi":"Kilifi","kilifi town":"Kilifi","watamu":"Kilifi","voi":"Taita Taveta","taveta":"Taita Taveta","ukunda":"Kwale","diani":"Kwale","lamu town":"Lamu","garissa town":"Garissa","wajir town":"Wajir","mandera town":"Mandera","marsabit town":"Marsabit","isiolo town":"Isiolo","meru town":"Meru","maua":"Meru","chuka":"Tharaka Nithi","embu town":"Embu","nyeri town":"Nyeri","karatina":"Nyeri","othaya":"Nyeri","kerugoya":"Kirinyaga","muranga town":"Muranga","kangema":"Muranga","kandara":"Muranga","nyandarua town":"Nyandarua","ol kalou":"Nyandarua","engineer":"Nyandarua","nairobi cbd":"Nairobi","embakasi":"Nairobi","kasarani":"Nairobi","roysambu":"Nairobi","kawangware":"Nairobi","kibera":"Nairobi","kileleshwa":"Nairobi","lavington":"Nairobi","parklands":"Nairobi","south c":"Nairobi","umoja":"Nairobi","buruburu":"Nairobi","donholm":"Nairobi","kayole":"Nairobi"}
+TOWN_TO_COUNTY = {"thika":"Kiambu","githurai":"Kiambu","ruiru":"Kiambu","kikuyu":"Kiambu","juja":"Kiambu","limuru":"Kiambu","karen":"Nairobi","westlands":"Nairobi","kilimani":"Nairobi","ngong":"Kajiado","kitengela":"Kajiado","ongata rongai":"Kajiado","rongai":"Kajiado","kiserian":"Kajiado","eldoret":"Uasin Gishu","kitale":"Trans Nzoia","kapsabet":"Nandi","kabarnet":"Baringo","iten":"Elgeyo Marakwet","kapenguria":"West Pokot","lodwar":"Turkana","maralal":"Samburu","nanyuki":"Laikipia","nyahururu":"Laikipia","rumuruti":"Laikipia","naivasha":"Nakuru","gilgil":"Nakuru","molo":"Nakuru","njoro":"Nakuru","kericho town":"Kericho","bomet town":"Bomet","narok town":"Narok","kajiado town":"Kajiado","machakos town":"Machakos","kitui town":"Kitui","makueni town":"Makueni","wote":"Makueni","kisumu town":"Kisumu","maseno":"Kisumu","awasi":"Kisumu","homabay town":"Homa Bay","homa bay town":"Homa Bay","migori town":"Migori","kisii town":"Kisii","nyamira town":"Nyamira","siaya town":"Siaya","busia town":"Busia","bungoma town":"Bungoma","kakamega town":"Kakamega","mumias":"Kakamega","vihiga town":"Vihiga","webuye":"Bungoma","mombasa town":"Mombasa","nyali":"Mombasa","likoni":"Mombasa","bamburi":"Mombasa","malindi":"Kilifi","kilifi town":"Kilifi","watamu":"Kilifi","voi":"Taita Taveta","taveta":"Taita Taveta","ukunda":"Kwale","diani":"Kwale","lamu town":"Lamu","garissa town":"Garissa","wajir town":"Wajir","mandera town":"Mandera","marsabit town":"Marsabit","isiolo town":"Isiolo","meru town":"Meru","maua":"Meru","chuka":"Tharaka Nithi","embu town":"Embu","nyeri town":"Nyeri","karatina":"Nyeri","othaya":"Nyeri","kerugoya":"Kirinyaga","muranga town":"Muranga","kangema":"Muranga","kandara":"Muranga","nyandarua town":"Nyandarua","ol kalou":"Nyandarua","engineer":"Nyandarua","nairobi cbd":"Nairobi","embakasi":"Nairobi","kasarani":"Nairobi","roysambu":"Nairobi","kawangware":"Nairobi","kibera":"Nairobi","kileleshwa":"Nairobi","lavington":"Nairobi","parklands":"Nairobi","south c":"Nairobi","umoja":"Nairobi","buruburu":"Nairobi","donholm":"Nairobi","kayole":"Nairobi"}
 def _extract_county(text: str) -> str:
     t = (text or "").lower()
     for c in KENYA_COUNTIES:
@@ -107,14 +105,6 @@ def _extract_product(text: str) -> str:
     if not words:
         return ""
     return " ".join(words[:2])
-def _generic_base(product: str, county: str):
-    h = int(hashlib.md5(f"{product}|{county}".lower().encode()).hexdigest()[:8], 16)
-    price = 40.0 + (h % 560)
-    demand = 5.0 + ((h // 1000) % 32) / 10.0
-    return (round(float(price), 2), round(float(demand), 2))
-def _stable_variation(product: str, county: str) -> float:
-    h = int(hashlib.md5(f"{product}|{county}".lower().encode()).hexdigest()[:6], 16)
-    return (h % 21 - 10) / 100.0
 def lock_product(raw: Optional[str]) -> str:
     clean = (raw or "").strip().lower()
     if not clean:
@@ -292,7 +282,10 @@ def _do_analysis(req: DetailedAnalysisRequest, session: Session):
     price_history_stmt = select(MarketMetric).where(product_filter, county_filter, subcounty_filter, MarketMetric.created_at >= last_90_days).order_by(MarketMetric.created_at.asc())
     price_history = session.exec(price_history_stmt).all()
     prices = [p.avg_price_kes for p in price_history if p.avg_price_kes is not None]
-    data_source = "MarketMetric"
+    data_source = "MarketMetric" if prices else "No live data"
+    data_freshness = price_history[-1].created_at.isoformat() if price_history else None
+    if price_history and (now - price_history[-1].created_at).days > 7:
+        data_source = "MarketMetric (STALE >7 days)"
     if not prices:
         try:
             pd_rows = session.exec(select(PriceData).where(PriceData.product_name.ilike(f"%{product}%")).limit(20)).all()
@@ -316,21 +309,6 @@ def _do_analysis(req: DetailedAnalysisRequest, session: Session):
     avg_demand_raw = statistics.mean(demand_scores) if demand_scores else None
     avg_demand = _demand_10(avg_demand_raw) if avg_demand_raw is not None else None
     is_estimated = False
-    if current_price is None:
-        if product in PRODUCT_BASE:
-            base_price, base_demand = PRODUCT_BASE[product]
-        else:
-            base_price, base_demand = _generic_base(product, county)
-        var = _stable_variation(product, county)
-        current_price = round(base_price * (1 + var), 2)
-        avg_price_30d = current_price
-        forecast_90d = round(current_price * 1.02, 2)
-        price_trend = "Stable"
-        price_volatility = round(current_price * 0.08, 2)
-        if avg_demand is None:
-            avg_demand = round(base_demand * (1 + var / 2), 2)
-        is_estimated = True
-        data_source = "Estimated (no live rows)"
     demand_level = "Unknown" if avg_demand is None else "Low" if avg_demand < 4 else "Medium" if avg_demand < 7 else "High"
     product_records = len(sector_data)
     seasonal_stmt = select(MarketMetric).where(product_filter, county_filter).order_by(MarketMetric.created_at.desc()).limit(12)
@@ -400,11 +378,11 @@ def _do_analysis(req: DetailedAnalysisRequest, session: Session):
         recommendation = "HOLD - Monitor 30 days"
     else:
         recommendation = "AVOID - High risk"
-    if is_estimated:
-        reasons.append(f"No live data for {product} in {county} - price/demand are estimated from {product} baseline, verify before spending")
-    elif product_records == 0 and not prices:
-        reasons.append(f"No live data for {product} in {county} in last 30 days - figures are estimated / nearest-county, verify before spending")
-    return {"status": "success", "timestamp": now.isoformat(), "data_source": data_source, "is_estimated": is_estimated, "raw_query": str(req.query or req.q or req.topic or req.product or ""), "input_parameters": {"product": product, "county": county, "sector": sector, "subcounties": subcounties, "budget_kes": budget_kes, "business_model": business_model}, "market_overview": {"product": product, "sector": sector, "location": {"county": county, "subcounties": subcounties}, "current_price_kes": round(current_price, 2) if current_price is not None else None, "30_day_avg_kes": round(avg_price_30d, 2) if avg_price_30d is not None else None, "90_day_forecast_kes": forecast_90d, "price_trend": price_trend, "volatility": round(price_volatility, 2) if price_volatility is not None else None, "seasonality": seasonality}, "demand_competition": {"demand_level": demand_level, "avg_demand_score": round(avg_demand, 2) if avg_demand is not None else None, "product_records_in_sector": product_records, "top_products_in_sector": [], "top_competitors": top_competitors}, "financials": {"budget_kes": budget_kes, "business_model": business_model, "estimated_cost_per_unit": round(estimated_cost_price, 2) if estimated_cost_price is not None else None, "estimated_margin_percent": estimated_margin_percent, "estimated_profit_per_unit": round(estimated_profit_per_unit, 2) if estimated_profit_per_unit is not None else None, "units_you_can_buy": units_possible, "estimated_monthly_revenue": round(estimated_revenue, 2), "estimated_monthly_profit": round(estimated_profit, 2), "estimated_roi_percent": round(roi_percent, 2)}, "operations": {"recommended_distribution": distribution_channels, "supply_chain_risk": supply_chain_risk, "supply_risk_events": len(supply_news)}, "risk_intelligence": {"risk_score_10": risk_score, "risk_level": "High" if risk_score > 6 else "Medium" if risk_score > 3 else "Low", "recent_risks": [{"title": n.title, "date": n.published_at.isoformat() if getattr(n, "published_at", None) else None} for n in risk_news[:3]]}, "social_intelligence": {"mentions_7d": len(social), "platforms": dict(platforms), "sentiment_score_10": sentiment_score}, "final_verdict": {"overall_score_10": score, "recommendation": recommendation, "key_reasons": reasons, "next_steps": [f"Source {product} suppliers in {county}", "Lock pricing for 30 days if trend is rising", "Monitor news for policy changes"] if score >= 6 else ["Wait and re-evaluate in 30 days", "Test with smaller budget", f"Look at alternative products to {product}"]}}
+    if current_price is None:
+        recommendation = "INSUFFICIENT DATA - No live price for this product in this county"
+        reasons = [f"No live price for {product} in {county} in last 7 days. Upload real prices via /ingestion/upload-prices or wait for refresh."]
+        score = 0
+    return {"status": "success", "timestamp": now.isoformat(), "data_source": data_source, "is_estimated": False, "data_freshness": data_freshness, "raw_query": str(req.query or req.q or req.topic or req.product or ""), "sources": {"price": {"source": "MarketMetric.avg_price_kes / PriceData.price" if prices else "No live data", "fetched_at": data_freshness, "records": len(prices)}, "demand": {"source": "MarketMetric.demand_score", "records": product_records}, "news_risk": {"source": "NewsArticle from RSS: Business Daily, Nation, Citizen, Capital FM, KBC", "records": len(news), "urls": [getattr(n, "url", "") for n in risk_news[:3] if getattr(n, "url", "")]}, "social": {"source": "SocialMention", "records": len(social)}, "financials": {"source": "Calculated from live price + your budget - NOT a source", "formula": "cost = price*0.75, margin=25%, units=budget/price"}}, "input_parameters": {"product": product, "county": county, "sector": sector, "subcounties": subcounties, "budget_kes": budget_kes, "business_model": business_model}, "market_overview": {"product": product, "sector": sector, "location": {"county": county, "subcounties": subcounties}}, "current_price_kes": round(current_price, 2) if current_price is not None else None, "30_day_avg_kes": round(avg_price_30d, 2) if avg_price_30d is not None else None, "90_day_forecast_kes": forecast_90d, "price_trend": price_trend, "volatility": round(price_volatility, 2) if price_volatility is not None else None, "seasonality": seasonality}, "demand_competition": {"demand_level": demand_level, "avg_demand_score": round(avg_demand, 2) if avg_demand is not None else None, "product_records_in_sector": product_records, "top_products_in_sector": [], "top_competitors": top_competitors}, "financials": {"budget_kes": budget_kes, "business_model": business_model, "estimated_cost_per_unit": round(estimated_cost_price, 2) if estimated_cost_price is not None else None, "estimated_margin_percent": estimated_margin_percent, "estimated_profit_per_unit": round(estimated_profit_per_unit, 2) if estimated_profit_per_unit is not None else None, "units_you_can_buy": units_possible, "estimated_monthly_revenue": round(estimated_revenue, 2), "estimated_monthly_profit": round(estimated_profit, 2), "estimated_roi_percent": round(roi_percent, 2)}, "operations": {"recommended_distribution": distribution_channels, "supply_chain_risk": supply_chain_risk, "supply_risk_events": len(supply_news)}, "risk_intelligence": {"risk_score_10": risk_score, "risk_level": "High" if risk_score > 6 else "Medium" if risk_score > 3 else "Low", "recent_risks": [{"title": n.title, "date": n.published_at.isoformat() if getattr(n, "published_at", None) else None, "source": getattr(n, "source", ""), "url": getattr(n, "url", "")} for n in risk_news[:3]]}, "social_intelligence": {"mentions_7d": len(social), "platforms": dict(platforms), "sentiment_score_10": sentiment_score}, "final_verdict": {"overall_score_10": score if current_price is not None else None, "recommendation": recommendation, "key_reasons": reasons, "next_steps": [f"Source {product} suppliers in {county}", "Lock pricing for 30 days if trend is rising", "Monitor news for policy changes"] if score >= 6 else ["Wait and re-evaluate in 30 days", "Test with smaller budget", f"Look at alternative products to {product}"]}}
 def run_detailed_analysis(session: Session, product: str, county: str = "Kenya", sector: str = "Agriculture", subcounties=None, budget_kes: float = 0, business_model: str = "Retail"):
     _rollback(session)
     req = DetailedAnalysisRequest(product=product, county=county, sector=sector, subcounties=subcounties or ["All"], budget_kes=budget_kes, business_model=business_model)
