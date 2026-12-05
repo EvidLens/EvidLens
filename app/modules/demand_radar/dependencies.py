@@ -1,4 +1,4 @@
-# app/modules/demand_radar/dependencies.py - FULL FINAL - PHASE 1 - STRICT AUTH + RBAC
+# app/modules/demand_radar/dependencies.py - FULL FINAL - PHASE 1 - STRICT AUTH + RBAC + PUBLIC PREVIEW ONLY
 from fastapi import Depends, HTTPException, status, Request
 from sqlalchemy.orm import Session
 
@@ -90,3 +90,35 @@ def get_service(
 ):
     from .service import DemandRadarService
     return DemandRadarService(db=db, tenant_id=tenant_id, user=user)
+
+# ============================================================
+# PUBLIC PREVIEW ONLY - DO NOT USE FOR /demand-radar/* ROUTES
+# Used ONLY by: GET /api/public/demand-preview in main.py
+# Returns None if not logged in, never raises 401.
+# ============================================================
+def get_optional_user(request: Request):
+    """For public preview only. Never raises."""
+    user = getattr(request.state, "user", None)
+    if not user:
+        return None
+    if isinstance(user, dict):
+        return user
+    return {
+        "id": str(getattr(user, "id", "")),
+        "email": getattr(user, "email", ""),
+        "role": getattr(user, "role", ROLE_VIEWER),
+        "tenant_id": getattr(user, "tenant_id", None),
+    }
+
+def get_public_service(db: Session = Depends(get_db)):
+    """
+    Public preview service - reads ONLY from 'public' tenant.
+    Never uses logged-in user's tenant, so it can never leak private workspace signals.
+    """
+    from .service import DemandRadarService
+    return DemandRadarService(db=db, tenant_id="public", user={"id": "public", "email": "public@evidlens.co.ke", "role": ROLE_VIEWER})
+
+# Backwards-compat aliases
+require_viewer = require_role(ROLE_VIEWER, ROLE_ANALYST, ROLE_ADMIN)
+require_analyst = require_role(ROLE_ANALYST, ROLE_ADMIN)
+require_admin = require_role(ROLE_ADMIN)
