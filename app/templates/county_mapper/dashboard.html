@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block content %}
+<div class="grid">
+<div class="card"><div class="muted">Registered counties</div><div class="metric">{{ dashboard.county_count }}</div><small class="muted">County register</small></div>
+<div class="card"><div class="muted">Datasets</div><div class="metric">{{ dashboard.dataset_count }}</div><small class="muted">Imported datasets</small></div>
+<div class="card"><div class="muted">Indicator records</div><div class="metric">{{ dashboard.indicator_count }}</div><small class="muted">Database observations</small></div>
+<div class="card"><div class="muted">Mapped businesses</div><div class="metric">{{ dashboard.business_count }}</div><small class="muted">Uploaded locations</small></div>
+</div>
+<div class="two"><section class="card" style="margin-top:16px"><div class="section">Geographic workspace</div><p class="muted">Explore Kenya's counties and the geographic datasets available in this workspace.</p><div id="map" style="height:360px"></div><a class="btn" href="/county-mapper/map" style="display:inline-block;margin-top:12px">Explore interactive map</a></section>
+<section class="card" style="margin-top:16px"><div class="section">Recent datasets</div>{% if dashboard.recent_datasets %}<div class="tablewrap"><table><tr><th>Dataset</th><th>Category</th><th>Rows</th></tr>{% for d in dashboard.recent_datasets %}<tr><td>{{ d.name }}</td><td>{{ d.category }}</td><td>{{ d.row_count }}</td></tr>{% endfor %}</table></div>{% else %}<p class="muted">No datasets have been imported yet. Start by uploading a verified dataset.</p><a class="btn" href="/county-mapper/upload">Upload dataset</a>{% endif %}</section></div>
+{% endblock %}{% block scripts %}<script>
+(async()=>{const map=L.map('map').setView([0.4,37.9],6);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'&copy; OpenStreetMap contributors'}).addTo(map);try{const g=await cmFetch('/geojson');if(g.features.length)L.geoJSON(g,{onEachFeature:(f,l)=>l.bindPopup(cmEscape(f.properties.name||f.properties.county||'Mapped feature'))}).addTo(map)}catch(e){console.warn(e)}})();
+</script>{% endblock %}
