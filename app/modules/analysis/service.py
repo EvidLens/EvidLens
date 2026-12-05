@@ -382,7 +382,113 @@ def _do_analysis(req: DetailedAnalysisRequest, session: Session):
         recommendation = "INSUFFICIENT DATA - No live price for this product in this county"
         reasons = [f"No live price for {product} in {county} in last 7 days. Upload real prices via /ingestion/upload-prices or wait for refresh."]
         score = 0
-    return {"status": "success", "timestamp": now.isoformat(), "data_source": data_source, "is_estimated": False, "data_freshness": data_freshness, "raw_query": str(req.query or req.q or req.topic or req.product or ""), "sources": {"price": {"source": "MarketMetric.avg_price_kes / PriceData.price" if prices else "No live data", "fetched_at": data_freshness, "records": len(prices)}, "demand": {"source": "MarketMetric.demand_score", "records": product_records}, "news_risk": {"source": "NewsArticle from RSS: Business Daily, Nation, Citizen, Capital FM, KBC", "records": len(news), "urls": [getattr(n, "url", "") for n in risk_news[:3] if getattr(n, "url", "")]}, "social": {"source": "SocialMention", "records": len(social)}, "financials": {"source": "Calculated from live price + your budget - NOT a source", "formula": "cost = price*0.75, margin=25%, units=budget/price"}}, "input_parameters": {"product": product, "county": county, "sector": sector, "subcounties": subcounties, "budget_kes": budget_kes, "business_model": business_model}, "market_overview": {"product": product, "sector": sector, "location": {"county": county, "subcounties": subcounties}}, "current_price_kes": round(current_price, 2) if current_price is not None else None, "30_day_avg_kes": round(avg_price_30d, 2) if avg_price_30d is not None else None, "90_day_forecast_kes": forecast_90d, "price_trend": price_trend, "volatility": round(price_volatility, 2) if price_volatility is not None else None, "seasonality": seasonality}, "demand_competition": {"demand_level": demand_level, "avg_demand_score": round(avg_demand, 2) if avg_demand is not None else None, "product_records_in_sector": product_records, "top_products_in_sector": [], "top_competitors": top_competitors}, "financials": {"budget_kes": budget_kes, "business_model": business_model, "estimated_cost_per_unit": round(estimated_cost_price, 2) if estimated_cost_price is not None else None, "estimated_margin_percent": estimated_margin_percent, "estimated_profit_per_unit": round(estimated_profit_per_unit, 2) if estimated_profit_per_unit is not None else None, "units_you_can_buy": units_possible, "estimated_monthly_revenue": round(estimated_revenue, 2), "estimated_monthly_profit": round(estimated_profit, 2), "estimated_roi_percent": round(roi_percent, 2)}, "operations": {"recommended_distribution": distribution_channels, "supply_chain_risk": supply_chain_risk, "supply_risk_events": len(supply_news)}, "risk_intelligence": {"risk_score_10": risk_score, "risk_level": "High" if risk_score > 6 else "Medium" if risk_score > 3 else "Low", "recent_risks": [{"title": n.title, "date": n.published_at.isoformat() if getattr(n, "published_at", None) else None, "source": getattr(n, "source", ""), "url": getattr(n, "url", "")} for n in risk_news[:3]]}, "social_intelligence": {"mentions_7d": len(social), "platforms": dict(platforms), "sentiment_score_10": sentiment_score}, "final_verdict": {"overall_score_10": score if current_price is not None else None, "recommendation": recommendation, "key_reasons": reasons, "next_steps": [f"Source {product} suppliers in {county}", "Lock pricing for 30 days if trend is rising", "Monitor news for policy changes"] if score >= 6 else ["Wait and re-evaluate in 30 days", "Test with smaller budget", f"Look at alternative products to {product}"]}}
+    result = {
+        "status": "success",
+        "timestamp": now.isoformat(),
+        "data_source": data_source,
+        "is_estimated": False,
+        "data_freshness": data_freshness,
+        "raw_query": str(req.query or req.q or req.topic or req.product or ""),
+        "sources": {
+            "price": {
+                "source": "MarketMetric.avg_price_kes / PriceData.price" if prices else "No live data",
+                "fetched_at": data_freshness,
+                "records": len(prices),
+            },
+            "demand": {
+                "source": "MarketMetric.demand_score",
+                "records": product_records,
+            },
+            "news_risk": {
+                "source": "NewsArticle from RSS: Business Daily, Nation, Citizen, Capital FM, KBC",
+                "records": len(news),
+                "urls": [getattr(n, "url", "") for n in risk_news[:3] if getattr(n, "url", "")],
+            },
+            "social": {
+                "source": "SocialMention",
+                "records": len(social),
+            },
+            "financials": {
+                "source": "Calculated from live price + your budget - NOT a source",
+                "formula": "cost = price*0.75, margin=25%, units=budget/price",
+            },
+        },
+        "input_parameters": {
+            "product": product,
+            "county": county,
+            "sector": sector,
+            "subcounties": subcounties,
+            "budget_kes": budget_kes,
+            "business_model": business_model,
+        },
+        "market_overview": {
+            "product": product,
+            "sector": sector,
+            "location": {"county": county, "subcounties": subcounties},
+        },
+        "current_price_kes": round(current_price, 2) if current_price is not None else None,
+        "30_day_avg_kes": round(avg_price_30d, 2) if avg_price_30d is not None else None,
+        "90_day_forecast_kes": forecast_90d,
+        "price_trend": price_trend,
+        "volatility": round(price_volatility, 2) if price_volatility is not None else None,
+        "seasonality": seasonality,
+        "demand_competition": {
+            "demand_level": demand_level,
+            "avg_demand_score": round(avg_demand, 2) if avg_demand is not None else None,
+            "product_records_in_sector": product_records,
+            "top_products_in_sector": [],
+            "top_competitors": top_competitors,
+        },
+        "financials": {
+            "budget_kes": budget_kes,
+            "business_model": business_model,
+            "estimated_cost_per_unit": round(estimated_cost_price, 2) if estimated_cost_price is not None else None,
+            "estimated_margin_percent": estimated_margin_percent,
+            "estimated_profit_per_unit": round(estimated_profit_per_unit, 2) if estimated_profit_per_unit is not None else None,
+            "units_you_can_buy": units_possible,
+            "estimated_monthly_revenue": round(estimated_revenue, 2),
+            "estimated_monthly_profit": round(estimated_profit, 2),
+            "estimated_roi_percent": round(roi_percent, 2),
+        },
+        "operations": {
+            "recommended_distribution": distribution_channels,
+            "supply_chain_risk": supply_chain_risk,
+            "supply_risk_events": len(supply_news),
+        },
+        "risk_intelligence": {
+            "risk_score_10": risk_score,
+            "risk_level": "High" if risk_score > 6 else "Medium" if risk_score > 3 else "Low",
+            "recent_risks": [
+                {
+                    "title": n.title,
+                    "date": n.published_at.isoformat() if getattr(n, "published_at", None) else None,
+                    "source": getattr(n, "source", ""),
+                    "url": getattr(n, "url", ""),
+                }
+                for n in risk_news[:3]
+            ],
+        },
+        "social_intelligence": {
+            "mentions_7d": len(social),
+            "platforms": dict(platforms),
+            "sentiment_score_10": sentiment_score,
+        },
+        "final_verdict": {
+            "overall_score_10": score if current_price is not None else None,
+            "recommendation": recommendation,
+            "key_reasons": reasons,
+            "next_steps": [
+                f"Source {product} suppliers in {county}",
+                "Lock pricing for 30 days if trend is rising",
+                "Monitor news for policy changes",
+            ] if score >= 6 else [
+                "Wait and re-evaluate in 30 days",
+                "Test with smaller budget",
+                f"Look at alternative products to {product}",
+            ],
+        },
+    }
+    return result
 def run_detailed_analysis(session: Session, product: str, county: str = "Kenya", sector: str = "Agriculture", subcounties=None, budget_kes: float = 0, business_model: str = "Retail"):
     _rollback(session)
     req = DetailedAnalysisRequest(product=product, county=county, sector=sector, subcounties=subcounties or ["All"], budget_kes=budget_kes, business_model=business_model)
