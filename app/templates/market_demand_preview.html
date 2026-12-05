@@ -1,0 +1,72 @@
+<!-- app/templates/market_demand_preview.html - PUBLIC TEASER - NO LOGIN -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Market Demand — Preview | EvidLens</title>
+<style>
+  *{box-sizing:border-box} body{margin:0;font-family:Inter,system-ui,sans-serif;background:#f6f7f9;color:#111}
+  .topbar{background:#0f172a;color:#fff;padding:14px 18px;display:flex;justify-content:space-between;position:sticky;top:0}
+  .topbar a{color:#fff;text-decoration:none;font-weight:600}
+  .wrap{max-width:800px;margin:0 auto;padding:24px 16px 60px}
+  .h1{font-size:32px;font-weight:800;margin:8px 0 4px} .sub{color:#64748b}
+  .card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:18px;margin-top:14px}
+  .pill{display:inline-block;padding:3px 8px;border-radius:999px;font-size:12px;font-weight:700;background:#e0f2fe}
+  .btn{display:inline-block;background:#0f172a;color:#fff;padding:12px 20px;border-radius:10px;font-weight:700;text-decoration:none;margin-top:14px}
+  .btn.green{background:#16a34a} .muted{color:#64748b;font-size:13px}
+  .blur{filter:blur(4px);user-select:none;opacity:.6}
+  .cta{background:#0f172a;color:#fff;border-radius:16px;padding:24px;text-align:center;margin-top:18px}
+  .cta h2{margin:0 0 8px} .cta p{opacity:.85}
+</style>
+</head>
+<body>
+<div class="topbar"><a href="/">← EvidLens</a><a href="/login">Log in</a></div>
+<div class="wrap">
+  <div class="h1">Market Demand 📡</div>
+  <p class="sub">Verified RFPs, tenders & buying signals in Kenya. Preview — sign up free to unlock all signals.</p>
+
+  <div id="preview"><p class="muted">Loading preview...</p></div>
+
+  <div class="card">
+    <b>🔒 2 more signals hidden + full details</b>
+    <div class="muted" style="margin-top:6px">Company, full description, volume, growth & source link are only for members.</div>
+    <div class="blur" style="margin-top:10px">
+      <div><b>████████ RFP: ████████ tender</b> <span class="pill">Intent 88</span></div>
+      <div class="muted">████████ • ██████ signals • View source ↗</div>
+    </div>
+  </div>
+
+  <div class="cta">
+    <h2>See all verified signals</h2>
+    <p>Free account. No card. Unlock full Demand Radar, filters & opportunities.</p>
+    <a class="btn green" href="/signup">Create free account →</a><br>
+    <a class="btn" href="/login" style="background:#334155;margin-top:10px">Already have account? Log in</a>
+  </div>
+  <p class="muted" style="text-align:center;margin-top:14px">Data from EvidLens Demand Radar. No demo data.</p>
+</div>
+<script>
+async function load(){
+  try{
+    const r = await fetch('/api/public/demand-preview');
+    const d = await r.json();
+    const signals = (d.signals || []).slice(0,3);
+    if(!signals.length){
+      document.getElementById('preview').innerHTML = `<div class="card">No public preview yet. <a href="/signup">Sign up</a> to see signals as they are added.</div>`;
+      return;
+    }
+    document.getElementById('preview').innerHTML = signals.map(s=>`
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;gap:10px"><b>${escapeHtml(s.title||'—')}</b><span class="pill">Intent ${Math.round(s.intent_score||0)}</span></div>
+        <div class="muted" style="margin-top:6px">${escapeHtml(s.signal_type||'')} • ${escapeHtml(s.sector||'')} • ${escapeHtml(s.buying_stage||'')}</div>
+        <div class="muted" style="margin-top:6px">Source: ${escapeHtml(s.source||'Verified source')} — <a href="/signup">Log in to view source link</a></div>
+      </div>`).join('');
+  }catch(e){
+    document.getElementById('preview').innerHTML = `<div class="card">Preview offline. <a href="/signup">Sign up free</a> to view Demand Radar.</div>`;
+  }
+}
+function escapeHtml(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+load();
+</script>
+</body>
+</html>
