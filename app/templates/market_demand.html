@@ -1,4 +1,4 @@
-<!-- app/templates/market_demand.html - FULL FINAL - with Seed + Add Signal -->
+<!-- app/templates/market_demand.html - FULL FINAL - REAL / PRODUCTION - NO DEMO / NO SEED / NO FAKE -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -27,6 +27,7 @@
   .row input,.row select{padding:10px 12px;border:1px solid #e2e8f0;border-radius:10px;font-size:14px;flex:1;min-width:160px;background:#fff}
   .btn{background:#0f172a;color:#fff;border:0;padding:11px 16px;border-radius:10px;font-weight:700;cursor:pointer}
   .btn.secondary{background:#e2e8f0;color:#111}
+  .btn:disabled{opacity:.5;cursor:not-allowed}
   table{width:100%;border-collapse:collapse;font-size:14px}
   th{text-align:left;color:#64748b;font-size:12px;text-transform:uppercase;letter-spacing:.05em;padding:10px 8px;border-bottom:1px solid #e2e8f0}
   td{padding:11px 8px;border-bottom:1px solid #f1f5f9;vertical-align:top}
@@ -35,6 +36,7 @@
   .muted{color:#64748b;font-size:13px}
   .empty{padding:22px;text-align:center;color:#64748b}
   .ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
+  .req{color:#dc2626}
 </style>
 </head>
 <body>
@@ -50,24 +52,40 @@
 
 <div class="wrap">
   <div class="h1">Market Demand 📡</div>
-  <p class="sub">Live demand signals, scored opportunities & buying-stage tracking. Status: <span id="health">Checking...</span></p>
+  <p class="sub">Verified demand signals, scored opportunities & buying-stage tracking. Status: <span id="health">Checking...</span></p>
 
   <div class="cards">
-    <div class="card"><div class="label">Signals</div><div class="big" id="c-signals">—</div><div class="small">Active signals in DB</div></div>
+    <div class="card"><div class="label">Signals</div><div class="big" id="c-signals">—</div><div class="small">Verified signals in database</div></div>
     <div class="card"><div class="label">Opportunities</div><div class="big" id="c-opps">—</div><div class="small">Grouped opportunities</div></div>
     <div class="card"><div class="label">Avg Intent</div><div class="big" id="c-intent">—</div><div class="small">0-100 score</div></div>
     <div class="card"><div class="label">Top Sector</div><div class="big" id="c-sector" style="font-size:20px">—</div><div class="small">Most signals</div></div>
   </div>
 
   <div class="panel">
-    <h2>Add Signal + Seed Demo</h2>
+    <h2>Add Verified Signal</h2>
+    <p class="muted" style="margin:0 0 12px">Every signal must have a verifiable source. No source = no signal. This is for corporate clients.</p>
     <div class="row">
-      <input id="new-title" placeholder="Signal title e.g. Demand for solar pumps">
-      <input id="new-company" placeholder="Company">
-      <select id="new-type"><option value="search">Search</option><option value="rfp">RFP</option><option value="job_posting">Job Posting</option><option value="community">Community</option></select>
-      <input id="new-intent" type="number" placeholder="Intent 0-100" value="80">
-      <button class="btn" onclick="addSignal()">+ Add Signal</button>
-      <button class="btn secondary" onclick="seedDemo()">Seed Demo Data (4 signals)</button>
+      <input id="new-title" placeholder="Signal title * — e.g. RFP: Solar irrigation tender, Kirinyaga County">
+      <input id="new-company" placeholder="Company / Organisation">
+    </div>
+    <div class="row" style="margin-top:10px">
+      <input id="new-source-url" placeholder="Source URL * — link to RFP / job post / article / tender page">
+      <input id="new-source" placeholder="Source name — e.g. PPIP, LinkedIn Jobs, Daily Nation">
+    </div>
+    <div class="row" style="margin-top:10px">
+      <select id="new-type"><option value="search">Search</option><option value="rfp">RFP / Tender</option><option value="job_posting">Job Posting</option><option value="community">Community</option><option value="news">News</option><option value="review">Review</option></select>
+      <select id="new-sector"><option value="consumer">Consumer</option><option value="enterprise">Enterprise</option><option value="both">Both</option></select>
+      <select id="new-stage"><option value="awareness">Awareness</option><option value="consideration" selected>Consideration</option><option value="decision">Decision</option><option value="purchase">Purchase</option></select>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <input id="new-volume" type="number" placeholder="Volume * — e.g. 850" min="0">
+      <input id="new-growth" type="number" placeholder="Growth % — e.g. 45" min="-100" max="1000">
+      <input id="new-intent" type="number" placeholder="Intent 0-100 *" min="0" max="100" value="50">
+      <input id="new-desc" placeholder="Description — what did you observe?">
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn" id="add-btn" onclick="addSignal()">+ Add Verified Signal</button>
+      <span class="muted" style="align-self:center">Signals without a source URL will be rejected.</span>
     </div>
     <p class="muted" id="add-msg" style="margin:8px 0 0"></p>
   </div>
@@ -81,7 +99,7 @@
       <button class="btn" onclick="loadData()">Search</button>
       <button class="btn secondary" onclick="resetFilters()">Reset</button>
     </div>
-    <p class="muted" style="margin:8px 0 0">Showing live data from /demand-radar API.</p>
+    <p class="muted" style="margin:8px 0 0">Showing verified data from /demand-radar API. No demo data. No seed data.</p>
   </div>
 
   <div class="panel">
@@ -93,13 +111,13 @@
     <h2>Recent Signals</h2>
     <div style="overflow-x:auto">
       <table>
-        <thead><tr><th>Title</th><th>Type</th><th>Sector</th><th>Intent</th><th>Stage</th><th>Company</th></tr></thead>
-        <tbody id="signals-body"><tr><td colspan="6" class="empty">Loading signals...</td></tr></tbody>
+        <thead><tr><th>Title</th><th>Type</th><th>Sector</th><th>Intent</th><th>Stage</th><th>Company</th><th>Source</th></tr></thead>
+        <tbody id="signals-body"><tr><td colspan="7" class="empty">Loading signals...</td></tr></tbody>
       </table>
     </div>
   </div>
 
-  <p class="muted" style="margin-top:14px">Data comes from your real DB. If it is empty, add a signal above or click Seed Demo Data.</p>
+  <p class="muted" style="margin-top:14px">All data comes from your real database. If it is empty, it means no verified signals have been added yet. That is correct — not a bug.</p>
 </div>
 
 <script>
@@ -134,29 +152,31 @@ async function loadData(){
   }
   const oppsEl = document.getElementById('opps');
   if(!opps.length){
-    oppsEl.innerHTML = `<div class="empty"><b>No opportunities yet.</b><br><span class="muted">No signals in DB yet. Add one above or click Seed Demo Data.</span></div>`;
+    oppsEl.innerHTML = `<div class="empty"><b>No opportunities yet.</b><br><span class="muted">No verified signals in database yet. Add a verified signal above with a source URL.</span></div>`;
   } else {
     oppsEl.innerHTML = opps.map(o=>`
       <div style="border:1px solid #e2e8f0;border-radius:12px;padding:14px;margin-bottom:10px">
-        <div style="display:flex;justify-content:space-between;gap:10px"><b>${o.name||'Opportunity'}</b><span class="pill green">${Math.round(o.total_score||0)} score</span></div>
-        <div class="muted" style="margin-top:6px">${o.summary||''} • ${o.signals_count||0} signals • ${o.recommended_action||''}</div>
+        <div style="display:flex;justify-content:space-between;gap:10px"><b>${escapeHtml(o.name||'Opportunity')}</b><span class="pill green">${Math.round(o.total_score||0)} score</span></div>
+        <div class="muted" style="margin-top:6px">${escapeHtml(o.summary||'')} • ${o.signals_count||0} signals • ${escapeHtml(o.recommended_action||'')}</div>
       </div>`).join('');
   }
   const tb = document.getElementById('signals-body');
   if(!signals.length){
-    tb.innerHTML = `<tr><td colspan="6" class="empty">No signals found. Add a signal above or click Seed Demo Data.</td></tr>`;
+    tb.innerHTML = `<tr><td colspan="7" class="empty">No verified signals found. Add a real signal with a source URL above.</td></tr>`;
   } else {
     tb.innerHTML = signals.slice(0,20).map(s=>`
       <tr>
-        <td><b>${s.title||'—'}</b><div class="muted">${s.description||''}</div></td>
-        <td><span class="pill">${s.signal_type||'—'}</span></td>
-        <td>${s.sector||'—'}</td>
+        <td><b>${escapeHtml(s.title||'—')}</b><div class="muted">${escapeHtml(s.description||'')}</div></td>
+        <td><span class="pill">${escapeHtml(s.signal_type||'—')}</span></td>
+        <td>${escapeHtml(s.sector||'—')}</td>
         <td>${Math.round(s.intent_score||0)}</td>
-        <td>${s.buying_stage||'—'}</td>
-        <td>${s.company||'—'}</td>
+        <td>${escapeHtml(s.buying_stage||'—')}</td>
+        <td>${escapeHtml(s.company||'—')}</td>
+        <td>${s.source_url ? `<a href="${escapeHtml(s.source_url)}" target="_blank" rel="noopener">View source ↗</a>` : `<span class="muted">${escapeHtml(s.source||'—')}</span>`}</td>
       </tr>`).join('');
   }
 }
+function escapeHtml(str){ return String(str).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function resetFilters(){
   document.getElementById('q').value='';
   document.getElementById('sector').value='';
@@ -164,23 +184,35 @@ function resetFilters(){
   loadData();
 }
 async function addSignal(){
-  const title = document.getElementById('new-title').value;
-  const company = document.getElementById('new-company').value;
-  const intent = parseInt(document.getElementById('new-intent').value || '80');
-  const type = document.getElementById('new-type').value;
-  if(!title){ document.getElementById('add-msg').textContent = 'Please enter a title first'; return; }
-  const r = await fetch('/demand-radar/signals', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({title, company, signal_type: type, intent_score: intent, volume: 100, growth_rate: 40, sector: 'both', buying_stage: 'consideration', tags: ['manual']})});
-  const j = await r.json();
-  document.getElementById('add-msg').textContent = 'Added: ' + (j.title || 'ok');
-  document.getElementById('new-title').value = '';
-  loadData();
-}
-async function seedDemo(){
-  document.getElementById('add-msg').textContent = 'Seeding...';
-  const r = await fetch('/demand-radar/seed-demo', {method:'POST'});
-  const j = await r.json();
-  document.getElementById('add-msg').textContent = 'Seeded ' + j.created + ' signals!';
-  loadData();
+  const msg = document.getElementById('add-msg');
+  const btn = document.getElementById('add-btn');
+  const title = document.getElementById('new-title').value.trim();
+  const company = document.getElementById('new-company').value.trim();
+  const source_url = document.getElementById('new-source-url').value.trim();
+  const source = document.getElementById('new-source').value.trim();
+  const description = document.getElementById('new-desc').value.trim();
+  const signal_type = document.getElementById('new-type').value;
+  const sector = document.getElementById('new-sector').value;
+  const buying_stage = document.getElementById('new-stage').value;
+  const volume = parseInt(document.getElementById('new-volume').value || '0');
+  const growth_rate = parseFloat(document.getElementById('new-growth').value || '0');
+  const intent_score = parseFloat(document.getElementById('new-intent').value || '50');
+  if(!title){ msg.textContent = 'Title is required.'; return; }
+  if(!source_url){ msg.textContent = 'Source URL is required. A signal without proof will be rejected.'; return; }
+  if(!source_url.startsWith('http')){ msg.textContent = 'Source URL must start with http:// or https://'; return; }
+  if(isNaN(intent_score) || intent_score < 0 || intent_score > 100){ msg.textContent = 'Intent must be 0-100.'; return; }
+  btn.disabled = true; msg.textContent = 'Saving verified signal...';
+  try{
+    const r = await fetch('/demand-radar/signals', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({title, company: company || null, description: description || null, source, source_url, signal_type, sector, buying_stage, volume, growth_rate, intent_score, competition_score: 0, commercial_value: 0, confidence: 0, tags: ['verified', 'manual']})});
+    const j = await r.json();
+    if(!r.ok){ msg.textContent = 'Rejected: ' + (j.detail || j.error || 'validation failed'); btn.disabled = false; return; }
+    msg.textContent = 'Saved: ' + (j.title || 'ok');
+    document.getElementById('new-title').value = '';
+    document.getElementById('new-source-url').value = '';
+    document.getElementById('new-volume').value = '';
+    loadData();
+  }catch(e){ msg.textContent = 'Error: ' + e.message; }
+  btn.disabled = false;
 }
 checkHealth();
 loadData();
