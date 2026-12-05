@@ -803,7 +803,7 @@ app.include_router(competitive_settings_router)
 app.include_router(whatsapp_router)
 app.include_router(oracle_api_router)
 app.include_router(ingestion_router)
-app.include_router(demand_radar)
+app.include_router(demand_radar_router)
 
 def _competitive_page(request: Request, template_name: str, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     if current_user is None:
