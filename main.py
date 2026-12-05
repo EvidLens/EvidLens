@@ -78,6 +78,7 @@ from app.core.seed_master import seed_all
 from app.modules.pricing_engine.oracle_api import router as oracle_api_router
 from app.modules.pricing_engine.production import get_guide_with_county
 from app.modules.ingestion.router import router as ingestion_router
+from app.modules.demand_radar.router import router as demand_radar_router
 
 HARDCODED_ADMINS = {"kijjoo98@gmail.com"}
 
@@ -802,6 +803,7 @@ app.include_router(competitive_settings_router)
 app.include_router(whatsapp_router)
 app.include_router(oracle_api_router)
 app.include_router(ingestion_router)
+app.include_router(demand_radar)
 
 def _competitive_page(request: Request, template_name: str, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     if current_user is None:
