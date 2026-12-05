@@ -42,18 +42,14 @@ except Exception:
 from app.core.db import get_session as get_db
 from app.core.db import get_session
 from app.core.models import MarketMetric, PriceData, NewsArticle, SocialMention, UserSubscription
-
 router = APIRouter()
-
 class _DummyColor:
     def __init__(self, *a, **k):
         pass
-
 def _hex_color(code: str):
     if HAS_REPORTLAB and colors is not None:
         return colors.HexColor(code)
     return _DummyColor()
-
 NAVY = _hex_color("#0B3D5C")
 TEAL = _hex_color("#1A6B9A")
 LIGHT_TEAL = _hex_color("#F7FAFC")
@@ -61,34 +57,11 @@ GOLD = _hex_color("#E8A838")
 GREEN = _hex_color("#16A34A")
 YELLOW = _hex_color("#E8A838")
 RED = _hex_color("#DC2626")
-
-PRODUCT_ALIASES = {"coffee": "coffee", "kahawa": "coffee", "arabica": "coffee", "robusta": "coffee", "tea": "tea", "chai": "tea", "maize": "maize", "corn": "maize", "avocado": "avocado", "ovacado": "avocado", "dairy": "dairy", "milk": "dairy", "poultry": "poultry", "chicken": "poultry", "eggs": "poultry", "potato": "potato", "potatoes": "potato", "banana": "banana", "bananas": "banana", "tomato": "tomato", "tomatoes": "tomato", "onion": "onion", "onions": "onion", "cabbage": "cabbage", "beans": "beans", "rice": "rice", "wheat": "wheat", "sugarcane": "sugarcane", "macadamia": "macadamia", "mango": "mango", "passion": "passion fruit"}
-
-PRODUCT_BASE = {
-    "coffee": (420.0, 7.2), "tea": (280.0, 6.8), "maize": (85.0, 7.5),
-    "avocado": (130.0, 7.8), "dairy": (65.0, 7.0), "poultry": (380.0, 7.1),
-    "potato": (95.0, 6.5), "banana": (45.0, 6.2), "tomato": (110.0, 6.9),
-    "onion": (140.0, 6.4), "cabbage": (70.0, 5.8), "beans": (180.0, 6.6),
-    "rice": (190.0, 6.3), "wheat": (95.0, 5.5), "sugarcane": (45.0, 5.2),
-    "macadamia": (320.0, 6.7), "mango": (90.0, 6.1), "passion fruit": (150.0, 6.0),
-}
-
-KENYA_COUNTIES = [
-    "mombasa", "kwale", "kilifi", "tana river", "lamu", "taita taveta", "garissa", "wajir", "mandera",
-    "marsabit", "isiolo", "meru", "tharaka nithi", "embu", "kitui", "machakos", "makueni", "nyandarua",
-    "nyeri", "kirinyaga", "muranga", "murang'a", "kiambu", "turkana", "west pokot", "samburu", "trans nzoia",
-    "uasin gishu", "elgeyo marakwet", "nandi", "baringo", "laikipia", "nakuru", "narok", "kajiado",
-    "kericho", "bomet", "kakamega", "vihiga", "bungoma", "busia", "siaya", "kisumu", "homa bay",
-    "migori", "kisii", "nyamira", "nairobi"
-]
-
-def _extract_product(text: str) -> str:
-    t = (text or "").lower()
-    for alias, canon in PRODUCT_ALIASES.items():
-        if re.search(r"\b" + re.escape(alias) + r"\b", t):
-            return canon
-    return ""
-
+STOPWORDS = {"should","i","want","start","starting","open","opening","do","does","is","it","a","good","idea","business","in","at","for","with","and","the","to","of","my","me","please","help","analyse","analyze","analysis","quick","check","tell","about","how","much","can","will","kenya","county","town","area","near","around","kes","ksh","shillings","budget","capital","money","profitable","viable","worth","best","shop","store"}
+PRODUCT_ALIASES = {"coffee":"coffee","kahawa":"coffee","arabica":"coffee","robusta":"coffee","tea":"tea","chai":"tea","maize":"maize","corn":"maize","avocado":"avocado","ovacado":"avocado","dairy":"dairy","milk":"dairy","poultry":"poultry","chicken":"poultry","eggs":"poultry","potato":"potato","potatoes":"potato","banana":"banana","bananas":"banana","tomato":"tomato","tomatoes":"tomato","onion":"onion","onions":"onion","cabbage":"cabbage","beans":"beans","rice":"rice","wheat":"wheat","sugarcane":"sugarcane","macadamia":"macadamia","mango":"mango","passion":"passion fruit"}
+PRODUCT_BASE = {"coffee":(420.0,7.2),"tea":(280.0,6.8),"maize":(85.0,7.5),"avocado":(130.0,7.8),"dairy":(65.0,7.0),"poultry":(380.0,7.1),"potato":(95.0,6.5),"banana":(45.0,6.2),"tomato":(110.0,6.9),"onion":(140.0,6.4),"cabbage":(70.0,5.8),"beans":(180.0,6.6),"rice":(190.0,6.3),"wheat":(95.0,5.5),"sugarcane":(45.0,5.2),"macadamia":(320.0,6.7),"mango":(90.0,6.1),"passion fruit":(150.0,6.0)}
+KENYA_COUNTIES = ["mombasa","kwale","kilifi","tana river","lamu","taita taveta","garissa","wajir","mandera","marsabit","isiolo","meru","tharaka nithi","embu","kitui","machakos","makueni","nyandarua","nyeri","kirinyaga","muranga","murang'a","kiambu","turkana","west pokot","samburu","trans nzoia","uasin gishu","elgeyo marakwet","nandi","baringo","laikipia","nakuru","narok","kajiado","kericho","bomet","kakamega","vihiga","bungoma","busia","siaya","kisumu","homa bay","migori","kisii","nyamira","nairobi"]
+TOWN_TO_COUNTY = {"thika":"Kiambu","githurai":"Kiambu","ruiru":"Kiambu","kikuyu":"Kiambu","juja":"Kiambu","limuru":"Kiambu","karen":"Nairobi","westlands":"Nairobi","kilimani":"Nairobi","ngong":"Kajiado","kitengela":"Kajiado","ongata rongai":"Kajiado","rongai":"Kajiado","kiserian":"Kajiado","eldoret":"Uasin Gishu","kitale":"Trans Nzoia","kapsabet":"Nandi","kabarnet":"Baringo","iten":"Elgeyo Marakwet","kapenguria":"West Pokot","lodwar":"Turkana","maralal":"Samburu","nanyuki":"Laikipia","nyahururu":"Laikipia","rumuruti":"Laikipia","naivasha":"Nakuru","gilgil":"Nakuru","molo":"Nakuru","njoro":"Nakuru","rongai nakuru":"Nakuru","kericho town":"Kericho","bomet town":"Bomet","narok town":"Narok","kajiado town":"Kajiado","machakos town":"Machakos","kitui town":"Kitui","makueni town":"Makueni","wote":"Makueni","kisumu town":"Kisumu","maseno":"Kisumu","awasi":"Kisumu","homabay town":"Homa Bay","homa bay town":"Homa Bay","migori town":"Migori","kisii town":"Kisii","nyamira town":"Nyamira","siaya town":"Siaya","busia town":"Busia","bungoma town":"Bungoma","kakamega town":"Kakamega","mumias":"Kakamega","vihiga town":"Vihiga","webuye":"Bungoma","mombasa town":"Mombasa","nyali":"Mombasa","likoni":"Mombasa","bamburi":"Mombasa","malindi":"Kilifi","kilifi town":"Kilifi","watamu":"Kilifi","voi":"Taita Taveta","taveta":"Taita Taveta","ukunda":"Kwale","diani":"Kwale","lamu town":"Lamu","garissa town":"Garissa","wajir town":"Wajir","mandera town":"Mandera","marsabit town":"Marsabit","isiolo town":"Isiolo","meru town":"Meru","maua":"Meru","chuka":"Tharaka Nithi","embu town":"Embu","nyeri town":"Nyeri","karatina":"Nyeri","othaya":"Nyeri","kerugoya":"Kirinyaga","muranga town":"Muranga","kangema":"Muranga","kandara":"Muranga","nyandarua town":"Nyandarua","ol kalou":"Nyandarua","engineer":"Nyandarua","nairobi cbd":"Nairobi","embakasi":"Nairobi","kasarani":"Nairobi","roysambu":"Nairobi","kawangware":"Nairobi","kibera":"Nairobi","kileleshwa":"Nairobi","lavington":"Nairobi","parklands":"Nairobi","south c":"Nairobi","umoja":"Nairobi","buruburu":"Nairobi","donholm":"Nairobi","kayole":"Nairobi"}
 def _extract_county(text: str) -> str:
     t = (text or "").lower()
     for c in KENYA_COUNTIES:
@@ -96,8 +69,10 @@ def _extract_county(text: str) -> str:
             if c == "murang'a":
                 return "Muranga"
             return c.title() if c != "homa bay" else "Homa Bay"
+    for town, county in TOWN_TO_COUNTY.items():
+        if re.search(r"\b" + re.escape(town) + r"\b", t):
+            return county
     return ""
-
 def _extract_budget(text: str) -> float:
     if not text:
         return 0.0
@@ -115,11 +90,31 @@ def _extract_budget(text: str) -> float:
         except Exception:
             continue
     return max(candidates) if candidates else 0.0
-
+def _extract_product(text: str) -> str:
+    t = (text or "").lower()
+    for alias, canon in PRODUCT_ALIASES.items():
+        if re.search(r"\b" + re.escape(alias) + r"\b", t):
+            return canon
+    cleaned = t
+    county = _extract_county(t)
+    if county:
+        cleaned = re.sub(r"\b" + re.escape(county.lower()) + r"\b", " ", cleaned)
+    for town in TOWN_TO_COUNTY.keys():
+        cleaned = re.sub(r"\b" + re.escape(town) + r"\b", " ", cleaned)
+    cleaned = re.sub(r"\d[\d,\.]*\s*(k|m|million|kes|shillings|bob)?", " ", cleaned)
+    cleaned = re.sub(r"[^a-z\s]", " ", cleaned)
+    words = [w for w in cleaned.split() if w not in STOPWORDS and len(w) > 1]
+    if not words:
+        return ""
+    return " ".join(words[:2])
+def _generic_base(product: str, county: str):
+    h = int(hashlib.md5(f"{product}|{county}".lower().encode()).hexdigest()[:8], 16)
+    price = 40.0 + (h % 560)
+    demand = 5.0 + ((h // 1000) % 32) / 10.0
+    return (round(float(price), 2), round(float(demand), 2))
 def _stable_variation(product: str, county: str) -> float:
     h = int(hashlib.md5(f"{product}|{county}".lower().encode()).hexdigest()[:6], 16)
     return (h % 21 - 10) / 100.0
-
 def lock_product(raw: Optional[str]) -> str:
     clean = (raw or "").strip().lower()
     if not clean:
@@ -130,7 +125,6 @@ def lock_product(raw: Optional[str]) -> str:
     if extracted:
         return extracted
     return clean
-
 def _safe_float(v):
     try:
         if v is None or v == "":
@@ -138,7 +132,6 @@ def _safe_float(v):
         return float(v)
     except Exception:
         return None
-
 def _parse_budget(v) -> float:
     if v is None or v == "":
         return 0.0
@@ -149,7 +142,6 @@ def _parse_budget(v) -> float:
         return float(s) if s else 0.0
     except Exception:
         return 0.0
-
 def _parse_subcounties(v) -> list:
     if v is None or v == "":
         return ["All"]
@@ -161,7 +153,6 @@ def _parse_subcounties(v) -> list:
             return ["All"]
         return [p.strip() for p in re.split(r"[,;|]", s) if p.strip()] or ["All"]
     return ["All"]
-
 def _demand_10(v):
     f = _safe_float(v)
     if f is None:
@@ -169,13 +160,11 @@ def _demand_10(v):
     if f > 10:
         return round(f / 10.0, 2)
     return round(f, 2)
-
 def _rollback(session):
     try:
         session.rollback()
     except Exception:
         pass
-
 class DetailedAnalysisRequest(BaseModel):
     product: Optional[Any] = None
     query: Optional[Any] = None
@@ -190,20 +179,16 @@ class DetailedAnalysisRequest(BaseModel):
     budget: Optional[Any] = None
     business_model: Optional[Any] = "Retail"
     model_config = {"extra": "allow"}
-
     def get_product(self):
-        if self.product and len(str(self.product).split()) <= 2:
+        if self.product and len(str(self.product).split()) <= 3:
             p = lock_product(str(self.product))
-            if p and p in PRODUCT_ALIASES.values():
+            if p:
                 return p
         for field in (self.query, self.q, self.topic, self.product):
             p = _extract_product(str(field or ""))
             if p:
                 return p
-        if self.product:
-            return lock_product(str(self.product))
         return ""
-
     def get_county(self):
         base = (str(self.county) if self.county else "").strip()
         if base and base.lower() not in ("kenya", "all", ""):
@@ -213,16 +198,13 @@ class DetailedAnalysisRequest(BaseModel):
             if c:
                 return c
         return "Kenya"
-
     def get_sector(self):
         return (str(self.sector) if self.sector else "Agriculture").strip() or "Agriculture"
-
     def get_subcounties(self):
         for v in (self.subcounties, self.sub_counties, self.sub_county):
             if v is not None and v != "":
                 return _parse_subcounties(v)
         return ["All"]
-
     def get_budget(self):
         if self.budget_kes is not None and self.budget_kes != "":
             b = _parse_budget(self.budget_kes)
@@ -237,10 +219,8 @@ class DetailedAnalysisRequest(BaseModel):
             if b:
                 return b
         return 0.0
-
     def get_business_model(self):
         return str(self.business_model) if self.business_model else "Retail"
-
 def create_chart(fig_func):
     if not HAS_MATPLOTLIB or not HAS_REPORTLAB:
         return Spacer(1, 10)
@@ -250,14 +230,12 @@ def create_chart(fig_func):
     plt.close()
     buf.seek(0)
     return Image(buf, width=80*mm, height=50*mm)
-
 def donut_chart(data, labels, title):
     def _plot():
         fig, ax = plt.subplots(figsize=(3, 3))
         ax.pie(data, labels=labels, autopct="%1.0f%%", startangle=90, wedgeprops=dict(width=0.4), colors=["#0B3D5C", "#1A6B9A", "#E8A838", "#718096", "#EDF2F7"])
         ax.set_title(title, fontsize=10, color="#0B3D5C", fontweight="bold")
     return create_chart(_plot)
-
 def bar_chart(data, labels, title):
     def _plot():
         fig, ax = plt.subplots(figsize=(4, 3))
@@ -268,19 +246,11 @@ def bar_chart(data, labels, title):
             ax.text(v, i, f" {v}", va="center", fontsize=8)
         plt.tight_layout()
     return create_chart(_plot)
-
 def _build_via_report_builder(analysis_data: dict, req: DetailedAnalysisRequest):
     try:
         build_fn = None
         last_err = None
-        for mod_path, fn_name in [
-            ("app.modules.report_builder.service", "build_product_report"),
-            ("app.modules.reports.service", "build_product_report"),
-            ("app.modules.report_builder.router", "build_product_report"),
-            ("app.modules.report_builder.service", "build_report"),
-            ("app.modules.report_builder.service", "generate_report"),
-            ("app.modules.reports.service", "generate_report"),
-        ]:
+        for mod_path, fn_name in [("app.modules.report_builder.service", "build_product_report"),("app.modules.reports.service", "build_product_report"),("app.modules.report_builder.router", "build_product_report"),("app.modules.report_builder.service", "build_report"),("app.modules.report_builder.service", "generate_report"),("app.modules.reports.service", "generate_report")]:
             try:
                 import importlib
                 mod = importlib.import_module(mod_path)
@@ -293,20 +263,11 @@ def _build_via_report_builder(analysis_data: dict, req: DetailedAnalysisRequest)
         if build_fn is None:
             print(f"Report Builder not found: {last_err}")
             return None
-        payload = {
-            "product": req.get_product(),
-            "county": req.get_county(),
-            "sector": req.get_sector(),
-            "subcounties": req.get_subcounties(),
-            "budget_kes": req.get_budget(),
-            "business_model": req.get_business_model(),
-            "analysis": analysis_data,
-        }
+        payload = {"product": req.get_product(), "county": req.get_county(), "sector": req.get_sector(), "subcounties": req.get_subcounties(), "budget_kes": req.get_budget(), "business_model": req.get_business_model(), "analysis": analysis_data}
         return build_fn(payload)
     except Exception as e:
         print(f"Report Builder failed: {e}")
         return None
-
 def _do_analysis(req: DetailedAnalysisRequest, session: Session):
     product = req.get_product()
     if not product:
@@ -355,8 +316,11 @@ def _do_analysis(req: DetailedAnalysisRequest, session: Session):
     avg_demand_raw = statistics.mean(demand_scores) if demand_scores else None
     avg_demand = _demand_10(avg_demand_raw) if avg_demand_raw is not None else None
     is_estimated = False
-    if current_price is None and product in PRODUCT_BASE:
-        base_price, base_demand = PRODUCT_BASE[product]
+    if current_price is None:
+        if product in PRODUCT_BASE:
+            base_price, base_demand = PRODUCT_BASE[product]
+        else:
+            base_price, base_demand = _generic_base(product, county)
         var = _stable_variation(product, county)
         current_price = round(base_price * (1 + var), 2)
         avg_price_30d = current_price
@@ -440,13 +404,11 @@ def _do_analysis(req: DetailedAnalysisRequest, session: Session):
         reasons.append(f"No live data for {product} in {county} - price/demand are estimated from {product} baseline, verify before spending")
     elif product_records == 0 and not prices:
         reasons.append(f"No live data for {product} in {county} in last 30 days - figures are estimated / nearest-county, verify before spending")
-    return {"status": "success", "timestamp": now.isoformat(), "data_source": data_source, "is_estimated": is_estimated, "input_parameters": {"product": product, "county": county, "sector": sector, "subcounties": subcounties, "budget_kes": budget_kes, "business_model": business_model}, "market_overview": {"product": product, "sector": sector, "location": {"county": county, "subcounties": subcounties}, "current_price_kes": round(current_price, 2) if current_price is not None else None, "30_day_avg_kes": round(avg_price_30d, 2) if avg_price_30d is not None else None, "90_day_forecast_kes": forecast_90d, "price_trend": price_trend, "volatility": round(price_volatility, 2) if price_volatility is not None else None, "seasonality": seasonality}, "demand_competition": {"demand_level": demand_level, "avg_demand_score": round(avg_demand, 2) if avg_demand is not None else None, "product_records_in_sector": product_records, "top_products_in_sector": [], "top_competitors": top_competitors}, "financials": {"budget_kes": budget_kes, "business_model": business_model, "estimated_cost_per_unit": round(estimated_cost_price, 2) if estimated_cost_price is not None else None, "estimated_margin_percent": estimated_margin_percent, "estimated_profit_per_unit": round(estimated_profit_per_unit, 2) if estimated_profit_per_unit is not None else None, "units_you_can_buy": units_possible, "estimated_monthly_revenue": round(estimated_revenue, 2), "estimated_monthly_profit": round(estimated_profit, 2), "estimated_roi_percent": round(roi_percent, 2)}, "operations": {"recommended_distribution": distribution_channels, "supply_chain_risk": supply_chain_risk, "supply_risk_events": len(supply_news)}, "risk_intelligence": {"risk_score_10": risk_score, "risk_level": "High" if risk_score > 6 else "Medium" if risk_score > 3 else "Low", "recent_risks": [{"title": n.title, "date": n.published_at.isoformat() if getattr(n, "published_at", None) else None} for n in risk_news[:3]]}, "social_intelligence": {"mentions_7d": len(social), "platforms": dict(platforms), "sentiment_score_10": sentiment_score}, "final_verdict": {"overall_score_10": score, "recommendation": recommendation, "key_reasons": reasons, "next_steps": [f"Source {product} suppliers in {county}", "Lock pricing for 30 days if trend is rising", "Monitor news for policy changes"] if score >= 6 else ["Wait and re-evaluate in 30 days", "Test with smaller budget", f"Look at alternative products to {product}"]}}
-
+    return {"status": "success", "timestamp": now.isoformat(), "data_source": data_source, "is_estimated": is_estimated, "raw_query": str(req.query or req.q or req.topic or req.product or ""), "input_parameters": {"product": product, "county": county, "sector": sector, "subcounties": subcounties, "budget_kes": budget_kes, "business_model": business_model}, "market_overview": {"product": product, "sector": sector, "location": {"county": county, "subcounties": subcounties}, "current_price_kes": round(current_price, 2) if current_price is not None else None, "30_day_avg_kes": round(avg_price_30d, 2) if avg_price_30d is not None else None, "90_day_forecast_kes": forecast_90d, "price_trend": price_trend, "volatility": round(price_volatility, 2) if price_volatility is not None else None, "seasonality": seasonality}, "demand_competition": {"demand_level": demand_level, "avg_demand_score": round(avg_demand, 2) if avg_demand is not None else None, "product_records_in_sector": product_records, "top_products_in_sector": [], "top_competitors": top_competitors}, "financials": {"budget_kes": budget_kes, "business_model": business_model, "estimated_cost_per_unit": round(estimated_cost_price, 2) if estimated_cost_price is not None else None, "estimated_margin_percent": estimated_margin_percent, "estimated_profit_per_unit": round(estimated_profit_per_unit, 2) if estimated_profit_per_unit is not None else None, "units_you_can_buy": units_possible, "estimated_monthly_revenue": round(estimated_revenue, 2), "estimated_monthly_profit": round(estimated_profit, 2), "estimated_roi_percent": round(roi_percent, 2)}, "operations": {"recommended_distribution": distribution_channels, "supply_chain_risk": supply_chain_risk, "supply_risk_events": len(supply_news)}, "risk_intelligence": {"risk_score_10": risk_score, "risk_level": "High" if risk_score > 6 else "Medium" if risk_score > 3 else "Low", "recent_risks": [{"title": n.title, "date": n.published_at.isoformat() if getattr(n, "published_at", None) else None} for n in risk_news[:3]]}, "social_intelligence": {"mentions_7d": len(social), "platforms": dict(platforms), "sentiment_score_10": sentiment_score}, "final_verdict": {"overall_score_10": score, "recommendation": recommendation, "key_reasons": reasons, "next_steps": [f"Source {product} suppliers in {county}", "Lock pricing for 30 days if trend is rising", "Monitor news for policy changes"] if score >= 6 else ["Wait and re-evaluate in 30 days", "Test with smaller budget", f"Look at alternative products to {product}"]}}
 def run_detailed_analysis(session: Session, product: str, county: str = "Kenya", sector: str = "Agriculture", subcounties=None, budget_kes: float = 0, business_model: str = "Retail"):
     _rollback(session)
     req = DetailedAnalysisRequest(product=product, county=county, sector=sector, subcounties=subcounties or ["All"], budget_kes=budget_kes, business_model=business_model)
     return _do_analysis(req, session)
-
 @router.post("/analysis/detailed")
 def detailed_analysis(req: DetailedAnalysisRequest, session: Session = Depends(get_session)):
     try:
@@ -455,7 +417,6 @@ def detailed_analysis(req: DetailedAnalysisRequest, session: Session = Depends(g
     except Exception as e:
         _rollback(session)
         raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
-
 @router.post("/api/analyze")
 def analyze_api(req: DetailedAnalysisRequest, session: Session = Depends(get_session)):
     try:
@@ -464,7 +425,6 @@ def analyze_api(req: DetailedAnalysisRequest, session: Session = Depends(get_ses
     except Exception as e:
         _rollback(session)
         raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
-
 @router.post("/analysis/download-pdf")
 def download_pdf(req: DetailedAnalysisRequest, session: Session = Depends(get_session)):
     if not HAS_REPORTLAB:
@@ -486,14 +446,8 @@ def download_pdf(req: DetailedAnalysisRequest, session: Session = Depends(get_se
         except Exception:
             pass
     raise HTTPException(status_code=503, detail="Report Builder module not found - check _build_via_report_builder import paths")
-
 @router.get("/analysis/trending")
-def get_trending(
-    scope: str = Query("kenya_wide"),
-    county: str = Query("Kenya"),
-    sector: str = Query(None),
-    session: Session = Depends(get_session),
-):
+def get_trending(scope: str = Query("kenya_wide"), county: str = Query("Kenya"), sector: str = Query(None), session: Session = Depends(get_session)):
     try:
         _rollback(session)
         scope_norm = (scope or "kenya_wide").lower().strip().replace("-", "_").replace(" ", "_")
@@ -582,7 +536,6 @@ def get_trending(
         print(f"trending failed {e}")
         _rollback(session)
         return {"trending": [], "scope": scope_norm if 'scope_norm' in locals() else "kenya_wide", "county": county if 'county' in locals() else "Kenya"}
-
 @router.get("/analysis/search")
 def search_insights(q: str = Query("", min_length=0), county: str = Query(None), sector: str = Query(None), min_demand: float = Query(0), session: Session = Depends(get_session)):
     try:
