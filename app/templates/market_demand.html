@@ -1,3 +1,4 @@
+<!-- app/templates/market_demand.html - FULL FINAL - with Seed + Add Signal -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -59,6 +60,19 @@
   </div>
 
   <div class="panel">
+    <h2>Add Signal + Seed Demo</h2>
+    <div class="row">
+      <input id="new-title" placeholder="Signal title e.g. Demand for solar pumps">
+      <input id="new-company" placeholder="Company">
+      <select id="new-type"><option value="search">Search</option><option value="rfp">RFP</option><option value="job_posting">Job Posting</option><option value="community">Community</option></select>
+      <input id="new-intent" type="number" placeholder="Intent 0-100" value="80">
+      <button class="btn" onclick="addSignal()">+ Add Signal</button>
+      <button class="btn secondary" onclick="seedDemo()">Seed Demo Data (4 signals)</button>
+    </div>
+    <p class="muted" id="add-msg" style="margin:8px 0 0"></p>
+  </div>
+
+  <div class="panel">
     <h2>Filters</h2>
     <div class="row">
       <input id="q" placeholder="Search keyword, company, title...">
@@ -67,7 +81,7 @@
       <button class="btn" onclick="loadData()">Search</button>
       <button class="btn secondary" onclick="resetFilters()">Reset</button>
     </div>
-    <p class="muted" style="margin:8px 0 0">Showing live data from /demand-radar API. If API is not ready yet, you will see the honest empty state below.</p>
+    <p class="muted" style="margin:8px 0 0">Showing live data from /demand-radar API.</p>
   </div>
 
   <div class="panel">
@@ -85,7 +99,7 @@
     </div>
   </div>
 
-  <p class="muted" style="margin-top:14px">Tip: If you see “API not ready yet”, your router is still in minimal mode. The page will not crash — it just shows empty state until the full service is connected.</p>
+  <p class="muted" style="margin-top:14px">Data comes from your real DB. If it is empty, add a signal above or click Seed Demo Data.</p>
 </div>
 
 <script>
@@ -120,7 +134,7 @@ async function loadData(){
   }
   const oppsEl = document.getElementById('opps');
   if(!opps.length){
-    oppsEl.innerHTML = `<div class="empty"><b>No opportunities yet.</b><br><span class="muted">API not ready yet OR no signals in DB. This is honest empty state — not fake data.</span></div>`;
+    oppsEl.innerHTML = `<div class="empty"><b>No opportunities yet.</b><br><span class="muted">No signals in DB yet. Add one above or click Seed Demo Data.</span></div>`;
   } else {
     oppsEl.innerHTML = opps.map(o=>`
       <div style="border:1px solid #e2e8f0;border-radius:12px;padding:14px;margin-bottom:10px">
@@ -130,7 +144,7 @@ async function loadData(){
   }
   const tb = document.getElementById('signals-body');
   if(!signals.length){
-    tb.innerHTML = `<tr><td colspan="6" class="empty">No signals found. Try clearing filters or add a signal.</td></tr>`;
+    tb.innerHTML = `<tr><td colspan="6" class="empty">No signals found. Add a signal above or click Seed Demo Data.</td></tr>`;
   } else {
     tb.innerHTML = signals.slice(0,20).map(s=>`
       <tr>
@@ -147,6 +161,25 @@ function resetFilters(){
   document.getElementById('q').value='';
   document.getElementById('sector').value='';
   document.getElementById('stage').value='';
+  loadData();
+}
+async function addSignal(){
+  const title = document.getElementById('new-title').value;
+  const company = document.getElementById('new-company').value;
+  const intent = parseInt(document.getElementById('new-intent').value || '80');
+  const type = document.getElementById('new-type').value;
+  if(!title){ document.getElementById('add-msg').textContent = 'Please enter a title first'; return; }
+  const r = await fetch('/demand-radar/signals', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({title, company, signal_type: type, intent_score: intent, volume: 100, growth_rate: 40, sector: 'both', buying_stage: 'consideration', tags: ['manual']})});
+  const j = await r.json();
+  document.getElementById('add-msg').textContent = 'Added: ' + (j.title || 'ok');
+  document.getElementById('new-title').value = '';
+  loadData();
+}
+async function seedDemo(){
+  document.getElementById('add-msg').textContent = 'Seeding...';
+  const r = await fetch('/demand-radar/seed-demo', {method:'POST'});
+  const j = await r.json();
+  document.getElementById('add-msg').textContent = 'Seeded ' + j.created + ' signals!';
   loadData();
 }
 checkHealth();
