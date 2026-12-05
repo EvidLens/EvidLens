@@ -1,67 +1,156 @@
-{% extends "base.html" %}
-{% block title %}Demand Radar | EvidLens{% endblock %}
-{% block content %}
-<div class="max-w-7xl mx-auto">
-  <div class="flex flex-wrap justify-between items-start gap-4 mb-6">
-    <div>
-      <h1 class="text-3xl font-bold text-[#0A1F44]">📊 Demand Radar</h1>
-      <p class="text-gray-500 text-[14px] mt-1">Where demand is rising, by county + sector. 70+ = strong, 40-69 = moderate, under 40 = weak.</p>
-    </div>
-    <a href="/ai" class="bg-[#14B8A6] text-white px-4 py-2 rounded-xl font-bold text-[13px]">Ask Lens →</a>
-  </div>
-  <form method="get" action="/market/demand" class="bg-white p-4 rounded-xl shadow-sm border mb-6 flex gap-2 flex-wrap">
-    <input name="q" value="{{ q or '' }}" placeholder="Search product..." class="border rounded-xl px-3 py-2 text-sm flex-1 min-w-[160px]" autocomplete="off">
-    <input name="county" value="{{ county or '' }}" placeholder="County (e.g. Nyeri)" class="border rounded-xl px-3 py-2 text-sm" autocomplete="off">
-    <input name="sector" value="{{ sector or '' }}" placeholder="Sector (e.g. Agribusiness)" class="border rounded-xl px-3 py-2 text-sm" autocomplete="off">
-    <button type="submit" class="bg-[#0A1F44] text-white px-4 py-2 rounded-xl font-bold text-sm">Filter</button>
-    {% if q or county or sector %}<a href="/market/demand" class="border px-4 py-2 rounded-xl font-bold text-sm">Clear</a>{% endif %}
-  </form>
-  {% set _scored = namespace(value=0) %}
-  {% set _counties = [] %}
-  {% for d in (demand or []) %}
-    {% set _s = d.score if d.score is defined and d.score is not none else (d.demand_score if d.demand_score is defined and d.demand_score is not none else None) %}
-    {% if _s is not none %}{% set _scored.value = _scored.value + 1 %}{% endif %}
-    {% if d.county is defined and d.county and d.county not in _counties %}{% set _ = _counties.append(d.county) %}{% endif %}
-  {% endfor %}
-  <div class="grid grid-cols-3 gap-3 mb-6 text-center">
-    <div class="bg-white rounded-2xl border p-4"><p class="text-2xl font-bold text-[#0A1F44]">{{ (demand or [])|length }}</p><p class="text-xs text-gray-500">Signals</p></div>
-    <div class="bg-white rounded-2xl border p-4"><p class="text-2xl font-bold text-green-600">{{ _scored.value }}</p><p class="text-xs text-gray-500">Scored</p></div>
-    <div class="bg-white rounded-2xl border p-4"><p class="text-2xl font-bold text-[#0A1F44]">{{ _counties|length }}</p><p class="text-xs text-gray-500">Counties Covered</p></div>
-  </div>
-  {% if demand is defined and demand %}
-  <div class="bg-white rounded-2xl shadow-sm border overflow-hidden"><div class="overflow-x-auto"><table class="w-full text-[14px]">
-    <thead><tr class="text-left text-sm text-gray-500 border-b"><th class="p-3">Product</th><th class="p-3">County</th><th class="p-3">Sector</th><th class="p-3">Demand Score</th><th class="p-3">Price (KES)</th><th class="p-3"></th></tr></thead>
-    <tbody>
-      {% for d in demand %}
-      {% set score_raw = d.score if d.score is defined and d.score is not none else (d.demand_score if d.demand_score is defined and d.demand_score is not none else None) %}
-      {% set score = score_raw|int if score_raw is not none else None %}
-      {% set score_clamped = ([0, score]|max if score is not none else 0) %}
-      {% set score_clamped = ([100, score_clamped]|min) %}
-      {% set price = d.price if d.price is defined and d.price is not none else (d.avg_price_kes if d.avg_price_kes is defined and d.avg_price_kes is not none else (d.current_price_kes if d.current_price_kes is defined and d.current_price_kes is not none else None)) %}
-      {% set name = d.product if d.product is defined and d.product else (d.product_name if d.product_name is defined and d.product_name else 'Product') %}
-      {% set _county = d.county if d.county is defined and d.county else 'Kenya' %}
-      <tr class="border-b hover:bg-gray-50">
-        <td class="p-3 font-semibold text-[#0A1F44]">{{ name }}</td>
-        <td class="p-3">{{ _county }}</td>
-        <td class="p-3">{{ d.sector if d.sector is defined and d.sector else '—' }}</td>
-        <td class="p-3">{% if score is not none %}<div class="flex items-center gap-2"><div class="w-20 h-2 bg-gray-100 rounded-full overflow-hidden"><div class="h-2 rounded-full" style="width:{{ score_clamped }}%;background:{% if score>=70 %}#16a34a{% elif score>=40 %}#eab308{% else %}#dc2626{% endif %}"></div></div><span class="font-bold {% if score>=70 %}text-green-600{% elif score>=40 %}text-yellow-600{% else %}text-red-600{% endif %}">{{ score }}/100</span></div>{% else %}<span class="text-slate-400">-</span>{% endif %}</td>
-        <td class="p-3">{% if price is not none %}KES {{ "{:,.0f}".format(price|float) }}{% else %}—{% endif %}</td>
-        <td class="p-3 text-right whitespace-nowrap"><a href="/ai?q={{ ('Is demand for ' + name + ' in ' + _county + ' strong?')|urlencode }}" class="text-[#0d9488] font-bold text-[13px]">Ask Lens →</a></td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table></div></div>
-  {% else %}
-  <div class="bg-white rounded-2xl border p-10 text-center">
-    <p class="text-4xl mb-2">📊</p><p class="font-bold text-[#0A1F44]">No demand signals yet</p>
-    <p class="text-[14px] text-gray-500 mt-1">Try a different search, or ask Lens for a demand check.</p>
-    <a href="/ai" class="inline-block mt-4 bg-[#0A1F44] text-white px-4 py-2 rounded-lg font-bold text-[13px]">Ask Lens →</a>
-  </div>
-  {% endif %}
-  <div class="flex flex-wrap gap-2 mt-6">
-    <a href="/market/prices" class="bg-white border px-4 py-2 rounded-lg font-bold text-[13px]">Prices</a>
-    <a href="/location/counties" class="bg-white border px-4 py-2 rounded-lg font-bold text-[13px]">County Mapper</a>
-    <a href="/competitive" class="bg-white border px-4 py-2 rounded-lg font-bold text-[13px]">Competitive</a>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Market Demand — Market Intelligence</title>
+<link rel="stylesheet" href="/static/css/style.css?v=2.0.2">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f6f7f9;color:#111}
+  .topbar{background:#0f172a;color:#fff;padding:14px 18px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:10}
+  .topbar a{color:#fff;text-decoration:none;font-weight:600}
+  .topbar .right a{margin-left:14px;font-size:14px;opacity:.9}
+  .wrap{max-width:1100px;margin:0 auto;padding:20px 16px 60px}
+  .h1{font-size:28px;font-weight:800;margin:6px 0 4px}
+  .sub{color:#64748b;font-size:14px;margin:0 0 18px}
+  .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:18px 0}
+  @media(max-width:700px){.cards{grid-template-columns:repeat(2,1fr)}}
+  .card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:16px}
+  .card .label{font-size:12px;color:#64748b;text-transform:uppercase;letter-spacing:.06em}
+  .card .big{font-size:28px;font-weight:800;margin-top:6px}
+  .card .small{font-size:12px;color:#64748b;margin-top:4px}
+  .panel{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:16px;margin-top:14px}
+  .panel h2{margin:0 0 10px;font-size:18px}
+  .row{display:flex;gap:10px;flex-wrap:wrap}
+  .row input,.row select{padding:10px 12px;border:1px solid #e2e8f0;border-radius:10px;font-size:14px;flex:1;min-width:160px;background:#fff}
+  .btn{background:#0f172a;color:#fff;border:0;padding:11px 16px;border-radius:10px;font-weight:700;cursor:pointer}
+  .btn.secondary{background:#e2e8f0;color:#111}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th{text-align:left;color:#64748b;font-size:12px;text-transform:uppercase;letter-spacing:.05em;padding:10px 8px;border-bottom:1px solid #e2e8f0}
+  td{padding:11px 8px;border-bottom:1px solid #f1f5f9;vertical-align:top}
+  .pill{display:inline-block;padding:3px 8px;border-radius:999px;font-size:12px;font-weight:700;background:#e0f2fe}
+  .pill.green{background:#dcfce7}.pill.amber{background:#fef9c3}.pill.red{background:#fee2e2}
+  .muted{color:#64748b;font-size:13px}
+  .empty{padding:22px;text-align:center;color:#64748b}
+  .ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <a href="/">← Market Intelligence</a>
+  <div class="right">
+    <a href="/market/demand">Demand</a>
+    <a href="/">Reports</a>
+    <a href="/demand-radar">Demand Radar</a>
   </div>
 </div>
-{% endblock %}
+
+<div class="wrap">
+  <div class="h1">Market Demand 📡</div>
+  <p class="sub">Live demand signals, scored opportunities & buying-stage tracking. Status: <span id="health">Checking...</span></p>
+
+  <div class="cards">
+    <div class="card"><div class="label">Signals</div><div class="big" id="c-signals">—</div><div class="small">Active signals in DB</div></div>
+    <div class="card"><div class="label">Opportunities</div><div class="big" id="c-opps">—</div><div class="small">Grouped opportunities</div></div>
+    <div class="card"><div class="label">Avg Intent</div><div class="big" id="c-intent">—</div><div class="small">0-100 score</div></div>
+    <div class="card"><div class="label">Top Sector</div><div class="big" id="c-sector" style="font-size:20px">—</div><div class="small">Most signals</div></div>
+  </div>
+
+  <div class="panel">
+    <h2>Filters</h2>
+    <div class="row">
+      <input id="q" placeholder="Search keyword, company, title...">
+      <select id="sector"><option value="">All sectors</option><option value="consumer">Consumer</option><option value="enterprise">Enterprise</option><option value="both">Both</option></select>
+      <select id="stage"><option value="">All stages</option><option value="awareness">Awareness</option><option value="consideration">Consideration</option><option value="decision">Decision</option><option value="purchase">Purchase</option></select>
+      <button class="btn" onclick="loadData()">Search</button>
+      <button class="btn secondary" onclick="resetFilters()">Reset</button>
+    </div>
+    <p class="muted" style="margin:8px 0 0">Showing live data from /demand-radar API. If API is not ready yet, you will see the honest empty state below.</p>
+  </div>
+
+  <div class="panel">
+    <h2>Top Opportunities</h2>
+    <div id="opps"><div class="empty">Loading opportunities...</div></div>
+  </div>
+
+  <div class="panel">
+    <h2>Recent Signals</h2>
+    <div style="overflow-x:auto">
+      <table>
+        <thead><tr><th>Title</th><th>Type</th><th>Sector</th><th>Intent</th><th>Stage</th><th>Company</th></tr></thead>
+        <tbody id="signals-body"><tr><td colspan="6" class="empty">Loading signals...</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <p class="muted" style="margin-top:14px">Tip: If you see “API not ready yet”, your router is still in minimal mode. The page will not crash — it just shows empty state until the full service is connected.</p>
+</div>
+
+<script>
+async function checkHealth(){
+  const el = document.getElementById('health');
+  try{
+    const r = await fetch('/demand-radar/');
+    const j = await r.json();
+    if(j.status === 'ok'){ el.innerHTML = '<span class="ok">● LIVE</span>'; }
+    else { el.innerHTML = '<span class="amber">● Unknown</span>'; }
+  }catch(e){ el.innerHTML = '<span class="err">● Offline</span>'; }
+}
+async function loadData(){
+  const q = document.getElementById('q').value;
+  let signals = [], opps = [];
+  try{
+    const [sRes, oRes] = await Promise.allSettled([fetch(`/demand-radar/signals?q=${encodeURIComponent(q)}`), fetch(`/demand-radar/opportunities`)]);
+    if(sRes.status==='fulfilled' && sRes.value.ok){ const d = await sRes.value.json(); signals = d.signals || d.items || d || []; }
+    if(oRes.status==='fulfilled' && oRes.value.ok){ const d = await oRes.value.json(); opps = d.opportunities || d.items || d || []; }
+  }catch(e){}
+  document.getElementById('c-signals').textContent = signals.length || '0';
+  document.getElementById('c-opps').textContent = opps.length || '0';
+  if(signals.length){
+    const avg = Math.round(signals.reduce((a,s)=>a+(s.intent_score||0),0)/signals.length);
+    document.getElementById('c-intent').textContent = avg;
+    const counts = {};
+    signals.forEach(s=>{ counts[s.sector||'—']=(counts[s.sector||'—']||0)+1; });
+    document.getElementById('c-sector').textContent = Object.entries(counts).sort((a,b)=>b[1]-a[1])[0]?.[0] || '—';
+  } else {
+    document.getElementById('c-intent').textContent = '—';
+    document.getElementById('c-sector').textContent = '—';
+  }
+  const oppsEl = document.getElementById('opps');
+  if(!opps.length){
+    oppsEl.innerHTML = `<div class="empty"><b>No opportunities yet.</b><br><span class="muted">API not ready yet OR no signals in DB. This is honest empty state — not fake data.</span></div>`;
+  } else {
+    oppsEl.innerHTML = opps.map(o=>`
+      <div style="border:1px solid #e2e8f0;border-radius:12px;padding:14px;margin-bottom:10px">
+        <div style="display:flex;justify-content:space-between;gap:10px"><b>${o.name||'Opportunity'}</b><span class="pill green">${Math.round(o.total_score||0)} score</span></div>
+        <div class="muted" style="margin-top:6px">${o.summary||''} • ${o.signals_count||0} signals • ${o.recommended_action||''}</div>
+      </div>`).join('');
+  }
+  const tb = document.getElementById('signals-body');
+  if(!signals.length){
+    tb.innerHTML = `<tr><td colspan="6" class="empty">No signals found. Try clearing filters or add a signal.</td></tr>`;
+  } else {
+    tb.innerHTML = signals.slice(0,20).map(s=>`
+      <tr>
+        <td><b>${s.title||'—'}</b><div class="muted">${s.description||''}</div></td>
+        <td><span class="pill">${s.signal_type||'—'}</span></td>
+        <td>${s.sector||'—'}</td>
+        <td>${Math.round(s.intent_score||0)}</td>
+        <td>${s.buying_stage||'—'}</td>
+        <td>${s.company||'—'}</td>
+      </tr>`).join('');
+  }
+}
+function resetFilters(){
+  document.getElementById('q').value='';
+  document.getElementById('sector').value='';
+  document.getElementById('stage').value='';
+  loadData();
+}
+checkHealth();
+loadData();
+</script>
+</body>
+</html>
