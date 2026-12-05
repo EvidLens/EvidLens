@@ -1,26 +1,93 @@
-# app/modules/demand_radar/dependencies.py - FULL FINAL
+# app/modules/demand_radar/dependencies.py - FULL FINAL - PHASE 1 - STRICT AUTH + RBAC
+import os
 from fastapi import Depends, HTTPException, status, Request
 from sqlalchemy.orm import Session
-from typing import Optional
 
 try:
     from app.core.db import get_db
 except ImportError:
     from app.database import get_db
 
+# Roles: viewer = read only, analyst = create signals, admin = delete + config + rebuild + ingest
+ROLE_VIEWER = "viewer"
+ROLE_ANALYST = "analyst"
+ROLE_ADMIN = "admin"
+
+# DEV MODE: ONLY for local testing. NEVER set to true on Render / production.
+# When true, allows anon + default tenant so your public market_demand.html still works locally.
+# When false (production default), requires real login + real tenant.
+DEV_MODE = os.getenv("DEMAND_RADAR_DEV_MODE", "false").lower() == "true"
+
 def get_current_user(request: Request) -> dict:
+    """
+    Corporate rule: No anonymous access in production.
+    Your main app MUST set request.state.user = {"id": ..., "email": ..., "role": ..., "tenant_id": ...}
+    via JWT / session middleware BEFORE this runs.
+
+    In DEV_MODE=true only, returns a dev admin user so you can test locally.
+    """
     user = getattr(request.state, "user", None)
-    if not user:
-        # For market_demand.html public view, allow anonymous read
-        return {"id": "anon", "email": "anon@local"}
-    return user
 
-def get_current_tenant(request: Request) -> str:
-    tenant_id = getattr(request.state, "tenant_id", None)
+    if user:
+        # Normalize: dict or object -> dict
+        if isinstance(user, dict):
+            if not user.get("id"):
+                raise HTTPException(status_code=401, detail="Invalid user - missing id")
+            # Least privilege default if main app does not set role
+            user.setdefault("role", ROLE_VIEWER)
+            return user
+        return {
+            "id": str(getattr(user, "id", "")),
+            "email": getattr(user, "email", ""),
+            "role": getattr(user, "role", ROLE_VIEWER),
+            "tenant_id": getattr(user, "tenant_id", None),
+        }
+
+    # No user in request.state
+    if DEV_MODE:
+        return {"id": "dev-admin", "email": "dev@local", "role": ROLE_ADMIN, "tenant_id": "dev-tenant"}
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Not authenticated - login required",
+    )
+
+def get_current_tenant(request: Request, user: dict = Depends(get_current_user)) -> str:
+    # Priority: request.state.tenant_id > user.tenant_id > header X-Tenant-ID
+    tenant_id = (
+        getattr(request.state, "tenant_id", None)
+        or user.get("tenant_id")
+        or request.headers.get("X-Tenant-ID")
+    )
+
     if not tenant_id:
-        return "default"
-    return tenant_id
+        if DEV_MODE:
+            return "dev-tenant"
+        raise HTTPException(
+            status_code=400,
+            detail="Tenant not found - X-Tenant-ID or user.tenant_id required",
+        )
 
-def get_service(db: Session = Depends(get_db), user: dict = Depends(get_current_user), tenant_id: str = Depends(get_current_tenant)):
+    # SECURITY: user cannot access another tenant
+    if user.get("tenant_id") and user.get("tenant_id") != str(tenant_id):
+        raise HTTPException(status_code=403, detail="Forbidden - tenant mismatch")
+
+    return str(tenant_id)
+
+def require_role(*allowed: str):
+    """Usage: user = Depends(require_role(ROLE_ANALYST, ROLE_ADMIN))"""
+    def checker(user: dict = Depends(get_current_user)):
+        if user.get("role") not in allowed:
+            raise HTTPException(
+                status_code=403,
+                detail=f"Forbidden - requires one of: {', '.join(allowed)}",
+            )
+        return user
+    return checker
+
+def get_service(
+    db: Session = Depends(get_db),
+    user: dict = Depends(get_current_user),
+    tenant_id: str = Depends(get_current_tenant),
+):
     from .service import DemandRadarService
     return DemandRadarService(db=db, tenant_id=tenant_id, user=user)
