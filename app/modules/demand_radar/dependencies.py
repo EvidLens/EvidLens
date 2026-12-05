@@ -1,5 +1,4 @@
 # app/modules/demand_radar/dependencies.py - FULL FINAL - PHASE 1 - STRICT AUTH + RBAC
-import os
 from fastapi import Depends, HTTPException, status, Request
 from sqlalchemy.orm import Session
 
@@ -8,15 +7,16 @@ try:
 except ImportError:
     from app.database import get_db
 
+from .config import settings
+
 # Roles: viewer = read only, analyst = create signals, admin = delete + config + rebuild + ingest
 ROLE_VIEWER = "viewer"
 ROLE_ANALYST = "analyst"
 ROLE_ADMIN = "admin"
 
-# DEV MODE: ONLY for local testing. NEVER set to true on Render / production.
-# When true, allows anon + default tenant so your public market_demand.html still works locally.
-# When false (production default), requires real login + real tenant.
-DEV_MODE = os.getenv("DEMAND_RADAR_DEV_MODE", "false").lower() == "true"
+# DEV MODE: ONLY for local testing. NEVER true on Render / production.
+# Single source of truth: config.py -> DEMAND_RADAR_DEV_MODE
+DEV_MODE = settings.dev_mode
 
 def get_current_user(request: Request) -> dict:
     """
@@ -53,11 +53,14 @@ def get_current_user(request: Request) -> dict:
 
 def get_current_tenant(request: Request, user: dict = Depends(get_current_user)) -> str:
     # Priority: request.state.tenant_id > user.tenant_id > header X-Tenant-ID
-    tenant_id = (
-        getattr(request.state, "tenant_id", None)
-        or user.get("tenant_id")
-        or request.headers.get("X-Tenant-ID")
-    )
+    # SECURITY: If user already has a tenant_id, header is IGNORED - cannot spoof to another tenant
+    if user.get("tenant_id"):
+        tenant_id = getattr(request.state, "tenant_id", None) or user.get("tenant_id")
+        if getattr(request.state, "tenant_id", None) and str(request.state.tenant_id) != str(user.get("tenant_id")):
+            raise HTTPException(status_code=403, detail="Forbidden - tenant mismatch")
+        return str(tenant_id)
+
+    tenant_id = getattr(request.state, "tenant_id", None) or request.headers.get("X-Tenant-ID")
 
     if not tenant_id:
         if DEV_MODE:
@@ -66,10 +69,6 @@ def get_current_tenant(request: Request, user: dict = Depends(get_current_user))
             status_code=400,
             detail="Tenant not found - X-Tenant-ID or user.tenant_id required",
         )
-
-    # SECURITY: user cannot access another tenant
-    if user.get("tenant_id") and user.get("tenant_id") != str(tenant_id):
-        raise HTTPException(status_code=403, detail="Forbidden - tenant mismatch")
 
     return str(tenant_id)
 
