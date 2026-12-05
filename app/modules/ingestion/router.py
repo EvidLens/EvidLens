@@ -17,7 +17,6 @@ def refresh(session: Session = Depends(get_session)):
 
 @router.post("/upload-prices")
 async def upload_prices(file: UploadFile = File(...), session: Session = Depends(get_session)):
-    # CSV header: product,county,avg_price_kes,demand_score,sector
     content = await file.read()
     rows = list(csv.DictReader(io.StringIO(content.decode("utf-8"))))
     inserted = 0
