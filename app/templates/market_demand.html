@@ -81,6 +81,9 @@
       <input id="new-volume" type="number" placeholder="Volume * — e.g. 850" min="0">
       <input id="new-growth" type="number" placeholder="Growth % — e.g. 45" min="-100" max="1000">
       <input id="new-intent" type="number" placeholder="Intent 0-100 *" min="0" max="100" value="50">
+      <input id="new-competition" type="number" placeholder="Competition 0-100" min="0" max="100" value="0">
+    </div>
+    <div class="row" style="margin-top:10px">
       <input id="new-desc" placeholder="Description — what did you observe?">
     </div>
     <div class="row" style="margin-top:12px">
@@ -124,7 +127,8 @@
 async function checkHealth(){
   const el = document.getElementById('health');
   try{
-    const r = await fetch('/demand-radar/');
+    const r = await fetch('/demand-radar/', {credentials:'same-origin'});
+    if(r.status === 401){ el.innerHTML = '<span class="err">● Login required</span>'; return; }
     const j = await r.json();
     if(j.status === 'ok'){ el.innerHTML = '<span class="ok">● LIVE</span>'; }
     else { el.innerHTML = '<span class="amber">● Unknown</span>'; }
@@ -132,10 +136,21 @@ async function checkHealth(){
 }
 async function loadData(){
   const q = document.getElementById('q').value;
+  const sector = document.getElementById('sector').value;
+  const stage = document.getElementById('stage').value;
+  const params = new URLSearchParams();
+  if(q) params.set('q', q);
+  if(sector) params.set('sector', sector);
+  if(stage) params.set('buying_stage', stage);
+  const qs = params.toString();
   let signals = [], opps = [];
   try{
-    const [sRes, oRes] = await Promise.allSettled([fetch(`/demand-radar/signals?q=${encodeURIComponent(q)}`), fetch(`/demand-radar/opportunities`)]);
+    const [sRes, oRes] = await Promise.allSettled([
+      fetch(`/demand-radar/signals${qs ? '?' + qs : ''}`, {credentials:'same-origin'}),
+      fetch('/demand-radar/opportunities', {credentials:'same-origin'})
+    ]);
     if(sRes.status==='fulfilled' && sRes.value.ok){ const d = await sRes.value.json(); signals = d.signals || d.items || d || []; }
+    if(sRes.status==='fulfilled' && sRes.value.status === 401){ document.getElementById('signals-body').innerHTML = `<tr><td colspan="7" class="empty">Login required to view signals. <a href="/login">Log in</a></td></tr>`; }
     if(oRes.status==='fulfilled' && oRes.value.ok){ const d = await oRes.value.json(); opps = d.opportunities || d.items || d || []; }
   }catch(e){}
   document.getElementById('c-signals').textContent = signals.length || '0';
@@ -162,7 +177,10 @@ async function loadData(){
   }
   const tb = document.getElementById('signals-body');
   if(!signals.length){
-    tb.innerHTML = `<tr><td colspan="7" class="empty">No verified signals found. Add a real signal with a source URL above.</td></tr>`;
+    // Don't overwrite login message if it was set above
+    if(!tb.innerHTML.includes('Login required')){
+      tb.innerHTML = `<tr><td colspan="7" class="empty">No verified signals found. Add a real signal with a source URL above.</td></tr>`;
+    }
   } else {
     tb.innerHTML = signals.slice(0,20).map(s=>`
       <tr>
@@ -197,19 +215,28 @@ async function addSignal(){
   const volume = parseInt(document.getElementById('new-volume').value || '0');
   const growth_rate = parseFloat(document.getElementById('new-growth').value || '0');
   const intent_score = parseFloat(document.getElementById('new-intent').value || '50');
+  const competition_score = parseFloat(document.getElementById('new-competition').value || '0');
   if(!title){ msg.textContent = 'Title is required.'; return; }
   if(!source_url){ msg.textContent = 'Source URL is required. A signal without proof will be rejected.'; return; }
   if(!source_url.startsWith('http')){ msg.textContent = 'Source URL must start with http:// or https://'; return; }
   if(isNaN(intent_score) || intent_score < 0 || intent_score > 100){ msg.textContent = 'Intent must be 0-100.'; return; }
+  if(isNaN(competition_score) || competition_score < 0 || competition_score > 100){ msg.textContent = 'Competition must be 0-100.'; return; }
   btn.disabled = true; msg.textContent = 'Saving verified signal...';
   try{
-    const r = await fetch('/demand-radar/signals', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({title, company: company || null, description: description || null, source, source_url, signal_type, sector, buying_stage, volume, growth_rate, intent_score, competition_score: 0, commercial_value: 0, confidence: 0, tags: ['verified', 'manual']})});
-    const j = await r.json();
+    const r = await fetch('/demand-radar/signals', {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body: JSON.stringify({title, company: company || null, description: description || null, source, source_url, signal_type, sector, buying_stage, volume, growth_rate, intent_score, competition_score, commercial_value: 0, confidence: 0, tags: ['verified', 'manual']})});
+    const j = await r.json().catch(()=>({}));
+    if(r.status === 401){ msg.textContent = 'Login required. Please log in and try again.'; btn.disabled = false; return; }
+    if(r.status === 403){ msg.textContent = 'Forbidden: your role cannot add signals. Ask admin for analyst role.'; btn.disabled = false; return; }
     if(!r.ok){ msg.textContent = 'Rejected: ' + (j.detail || j.error || 'validation failed'); btn.disabled = false; return; }
     msg.textContent = 'Saved: ' + (j.title || 'ok');
     document.getElementById('new-title').value = '';
+    document.getElementById('new-company').value = '';
     document.getElementById('new-source-url').value = '';
+    document.getElementById('new-source').value = '';
+    document.getElementById('new-desc').value = '';
     document.getElementById('new-volume').value = '';
+    document.getElementById('new-growth').value = '';
+    document.getElementById('new-competition').value = '0';
     loadData();
   }catch(e){ msg.textContent = 'Error: ' + e.message; }
   btn.disabled = false;
