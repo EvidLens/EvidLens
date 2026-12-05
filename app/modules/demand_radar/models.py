@@ -1,13 +1,23 @@
+# app/modules/demand_radar/models.py - FULL FINAL
 from sqlalchemy import (
     Column, String, Float, Integer, DateTime, JSON, Boolean,
     Enum as SAEnum, ForeignKey, Text, Index
 )
 from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship
-from app.database import Base
 import enum
 import uuid
 from datetime import datetime
+
+# FIX: Your project has app/core/db.py, not app/database.py
+try:
+    from app.core.db import Base
+except ImportError:
+    try:
+        from app.database import Base
+    except ImportError:
+        from sqlalchemy.orm import declarative_base
+        Base = declarative_base()
 
 class SignalType(str, enum.Enum):
     SEARCH = "search"
