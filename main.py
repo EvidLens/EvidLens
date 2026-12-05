@@ -78,7 +78,7 @@ from app.core.seed_master import seed_all
 from app.modules.pricing_engine.oracle_api import router as oracle_api_router
 from app.modules.pricing_engine.production import get_guide_with_county
 from app.modules.ingestion.router import router as ingestion_router
-from app.modules.demand_radar.router import router as demand_radar_router
+from app.modules.demand_radar import router as demand_radar_router
 
 HARDCODED_ADMINS = {"kijjoo98@gmail.com"}
 
