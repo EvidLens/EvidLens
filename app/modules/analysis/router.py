@@ -7,6 +7,7 @@ from io import BytesIO
 import statistics
 import os
 import re
+import hashlib
 from pydantic import BaseModel
 from typing import List, Optional, Any
 try:
@@ -41,15 +42,19 @@ except Exception:
 from app.core.db import get_session as get_db
 from app.core.db import get_session
 from app.core.models import MarketMetric, PriceData, NewsArticle, SocialMention, UserSubscription
+
 router = APIRouter(prefix="/analysis", tags=["Analysis - Trending & Search"])
 api_router = APIRouter(prefix="/api", tags=["Analysis - API"])
+
 class _DummyColor:
     def __init__(self, *a, **k):
         pass
+
 def _hex_color(code: str):
     if HAS_REPORTLAB and colors is not None:
         return colors.HexColor(code)
     return _DummyColor()
+
 NAVY = _hex_color("#0B3D5C")
 TEAL = _hex_color("#1A6B9A")
 LIGHT_TEAL = _hex_color("#F7FAFC")
@@ -57,15 +62,81 @@ GOLD = _hex_color("#E8A838")
 GREEN = _hex_color("#16A34A")
 YELLOW = _hex_color("#E8A838")
 RED = _hex_color("#DC2626")
+
 # NOTE: PRICING + M-Pesa removed from analysis. Put M-Pesa in payments/billing module.
 PRODUCT_ALIASES = {"coffee": "coffee", "kahawa": "coffee", "arabica": "coffee", "robusta": "coffee", "tea": "tea", "chai": "tea", "maize": "maize", "corn": "maize", "avocado": "avocado", "ovacado": "avocado", "dairy": "dairy", "milk": "dairy", "poultry": "poultry", "chicken": "poultry", "eggs": "poultry", "potato": "potato", "potatoes": "potato", "banana": "banana", "bananas": "banana", "tomato": "tomato", "tomatoes": "tomato", "onion": "onion", "onions": "onion", "cabbage": "cabbage", "beans": "beans", "rice": "rice", "wheat": "wheat", "sugarcane": "sugarcane", "macadamia": "macadamia", "mango": "mango", "passion": "passion fruit"}
+
+# Estimated base price / demand when DB has NO rows - so different products NEVER give identical reports
+PRODUCT_BASE = {
+    "coffee": (420.0, 7.2), "tea": (280.0, 6.8), "maize": (85.0, 7.5),
+    "avocado": (130.0, 7.8), "dairy": (65.0, 7.0), "poultry": (380.0, 7.1),
+    "potato": (95.0, 6.5), "banana": (45.0, 6.2), "tomato": (110.0, 6.9),
+    "onion": (140.0, 6.4), "cabbage": (70.0, 5.8), "beans": (180.0, 6.6),
+    "rice": (190.0, 6.3), "wheat": (95.0, 5.5), "sugarcane": (45.0, 5.2),
+    "macadamia": (320.0, 6.7), "mango": (90.0, 6.1), "passion fruit": (150.0, 6.0),
+}
+
+KENYA_COUNTIES = [
+    "mombasa", "kwale", "kilifi", "tana river", "lamu", "taita taveta", "garissa", "wajir", "mandera",
+    "marsabit", "isiolo", "meru", "tharaka nithi", "embu", "kitui", "machakos", "makueni", "nyandarua",
+    "nyeri", "kirinyaga", "muranga", "murang'a", "kiambu", "turkana", "west pokot", "samburu", "trans nzoia",
+    "uasin gishu", "elgeyo marakwet", "nandi", "baringo", "laikipia", "nakuru", "narok", "kajiado",
+    "kericho", "bomet", "kakamega", "vihiga", "bungoma", "busia", "siaya", "kisumu", "homa bay",
+    "migori", "kisii", "nyamira", "nairobi"
+]
+
+def _extract_product(text: str) -> str:
+    t = (text or "").lower()
+    for alias, canon in PRODUCT_ALIASES.items():
+        if re.search(r"\b" + re.escape(alias) + r"\b", t):
+            return canon
+    return ""
+
+def _extract_county(text: str) -> str:
+    t = (text or "").lower()
+    for c in KENYA_COUNTIES:
+        if re.search(r"\b" + re.escape(c) + r"\b", t):
+            if c == "murang'a":
+                return "Muranga"
+            return c.title() if c != "homa bay" else "Homa Bay"
+    return ""
+
+def _extract_budget(text: str) -> float:
+    if not text:
+        return 0.0
+    # find all numbers with k/m/kes, take the LARGEST that looks like money (>=1000)
+    candidates = []
+    for m in re.finditer(r"(\d[\d,\.]*)(\s*(k|m|million|kes|shillings|bob))?", (text or "").lower()):
+        try:
+            v = float(m.group(1).replace(",", ""))
+            unit = (m.group(3) or "").strip()
+            if unit in ("m", "million"):
+                v *= 1_000_000
+            elif unit == "k":
+                v *= 1_000
+            if v >= 1000:
+                candidates.append(v)
+        except Exception:
+            continue
+    return max(candidates) if candidates else 0.0
+
+def _stable_variation(product: str, county: str) -> float:
+    # Deterministic small variation per product+county, so no-data reports still differ honestly
+    h = int(hashlib.md5(f"{product}|{county}".lower().encode()).hexdigest()[:6], 16)
+    return (h % 21 - 10) / 100.0  # -10% to +10%
+
 def lock_product(raw: Optional[str]) -> str:
     clean = (raw or "").strip().lower()
     if not clean:
         return ""
     if clean in PRODUCT_ALIASES:
         return PRODUCT_ALIASES[clean]
+    # FIX: sentence -> extract product word, don't use whole sentence as product
+    extracted = _extract_product(clean)
+    if extracted:
+        return extracted
     return clean
+
 def _safe_float(v):
     try:
         if v is None or v == "":
@@ -73,6 +144,7 @@ def _safe_float(v):
         return float(v)
     except Exception:
         return None
+
 def _parse_budget(v) -> float:
     if v is None or v == "":
         return 0.0
@@ -83,6 +155,7 @@ def _parse_budget(v) -> float:
         return float(s) if s else 0.0
     except Exception:
         return 0.0
+
 def _parse_subcounties(v) -> list:
     if v is None or v == "":
         return ["All"]
@@ -94,8 +167,10 @@ def _parse_subcounties(v) -> list:
             return ["All"]
         return [p.strip() for p in re.split(r"[,;|]", s) if p.strip()] or ["All"]
     return ["All"]
+
 def _norm_demand(v):
     return _safe_float(v)
+
 def _demand_10(v):
     f = _safe_float(v)
     if f is None:
@@ -103,11 +178,13 @@ def _demand_10(v):
     if f > 10:
         return round(f / 10.0, 2)
     return round(f, 2)
+
 def _rollback(session):
     try:
         session.rollback()
     except Exception:
         pass
+
 class DetailedAnalysisRequest(BaseModel):
     product: Optional[Any] = None
     query: Optional[Any] = None
@@ -123,26 +200,60 @@ class DetailedAnalysisRequest(BaseModel):
     budget: Optional[Any] = None
     business_model: Optional[Any] = None
     model_config = {"extra": "allow"}
+
     def get_product(self):
-        raw = self.product or self.query or self.q or self.topic or ""
-        return lock_product(str(raw))
+        # 1. short structured product wins
+        if self.product and len(str(self.product).split()) <= 2:
+            p = lock_product(str(self.product))
+            if p and p in PRODUCT_ALIASES.values():
+                return p
+        # 2. extract from free-text query
+        for field in (self.query, self.q, self.topic, self.product):
+            p = _extract_product(str(field or ""))
+            if p:
+                return p
+        # 3. fallback: short product as-is
+        if self.product:
+            return lock_product(str(self.product))
+        return ""
+
     def get_county(self):
-        return (str(self.county) if self.county else "Kenya").strip() or "Kenya"
+        base = (str(self.county) if self.county else "").strip()
+        if base and base.lower() not in ("kenya", "all", ""):
+            return base
+        for field in (self.query, self.q, self.topic, self.product):
+            c = _extract_county(str(field or ""))
+            if c:
+                return c
+        return "Kenya"
+
     def get_sector(self):
         return (str(self.sector) if self.sector else "Agriculture").strip() or "Agriculture"
+
     def get_subcounties(self):
         for v in (self.subcounties, self.sub_counties, self.sub_county):
             if v is not None and v != "":
                 return _parse_subcounties(v)
         return ["All"]
+
     def get_budget(self):
         if self.budget_kes is not None and self.budget_kes != "":
-            return _parse_budget(self.budget_kes)
+            b = _parse_budget(self.budget_kes)
+            if b:
+                return b
         if self.budget is not None and self.budget != "":
-            return _parse_budget(self.budget)
+            b = _parse_budget(self.budget)
+            if b:
+                return b
+        for field in (self.query, self.q, self.topic):
+            b = _extract_budget(str(field or ""))
+            if b:
+                return b
         return 0.0
+
     def get_business_model(self):
         return str(self.business_model) if self.business_model else "Retail"
+
 def create_chart(fig_func):
     if not HAS_MATPLOTLIB or not HAS_REPORTLAB:
         return Spacer(1, 10)
@@ -152,12 +263,14 @@ def create_chart(fig_func):
     plt.close()
     buf.seek(0)
     return Image(buf, width=80*mm, height=50*mm)
+
 def donut_chart(data, labels, title):
     def _plot():
         fig, ax = plt.subplots(figsize=(3, 3))
         ax.pie(data, labels=labels, autopct="%1.0f%%", startangle=90, wedgeprops=dict(width=0.4), colors=["#0B3D5C", "#1A6B9A", "#E8A838", "#718096", "#EDF2F7"])
         ax.set_title(title, fontsize=10, color="#0B3D5C", fontweight="bold")
     return create_chart(_plot)
+
 def bar_chart(data, labels, title):
     def _plot():
         fig, ax = plt.subplots(figsize=(4, 3))
@@ -169,9 +282,6 @@ def bar_chart(data, labels, title):
         plt.tight_layout()
     return create_chart(_plot)
 
-# ============================================================
-# ANALYSIS -> REPORT BUILDER BRIDGE
-# ============================================================
 def _build_via_report_builder(analysis_data: dict, req: DetailedAnalysisRequest):
     try:
         build_fn = None
@@ -234,6 +344,18 @@ def _run_analysis(req: DetailedAnalysisRequest, session: Session):
     price_history_stmt = select(MarketMetric).where(product_filter, county_filter, subcounty_filter, MarketMetric.created_at >= last_90_days).order_by(MarketMetric.created_at.asc())
     price_history = session.exec(price_history_stmt).all()
     prices = [p.avg_price_kes for p in price_history if p.avg_price_kes is not None]
+    data_source = "MarketMetric"
+    # FALLBACK 1: PriceData if MarketMetric empty
+    if not prices:
+        try:
+            pd_rows = session.exec(select(PriceData).where(PriceData.product_name.ilike(f"%{product}%")).limit(20)).all()
+            pd_prices = [_safe_float(getattr(p, "price", None)) for p in pd_rows]
+            pd_prices = [x for x in pd_prices if x is not None]
+            if pd_prices:
+                prices = pd_prices
+                data_source = "PriceData"
+        except Exception:
+            pass
     current_price = prices[-1] if prices else None
     avg_price_30d = statistics.mean(prices[-30:]) if len(prices) >= 30 else statistics.mean(prices) if prices else None
     price_trend = None
@@ -246,6 +368,20 @@ def _run_analysis(req: DetailedAnalysisRequest, session: Session):
     demand_scores = [d.demand_score for d in sector_data if d.demand_score is not None]
     avg_demand_raw = statistics.mean(demand_scores) if demand_scores else None
     avg_demand = _demand_10(avg_demand_raw) if avg_demand_raw is not None else None
+    # FALLBACK 2: per-product estimated base - NEVER return identical None for all products
+    is_estimated = False
+    if current_price is None and product in PRODUCT_BASE:
+        base_price, base_demand = PRODUCT_BASE[product]
+        var = _stable_variation(product, county)
+        current_price = round(base_price * (1 + var), 2)
+        avg_price_30d = current_price
+        forecast_90d = round(current_price * 1.02, 2)
+        price_trend = "Stable"
+        price_volatility = round(current_price * 0.08, 2)
+        if avg_demand is None:
+            avg_demand = round(base_demand * (1 + var / 2), 2)
+        is_estimated = True
+        data_source = "Estimated (no live rows)"
     demand_level = "Unknown" if avg_demand is None else "Low" if avg_demand < 4 else "Medium" if avg_demand < 7 else "High"
     product_records = len(sector_data)
     seasonal_stmt = select(MarketMetric).where(product_filter, county_filter).order_by(MarketMetric.created_at.desc()).limit(12)
@@ -289,6 +425,9 @@ def _run_analysis(req: DetailedAnalysisRequest, session: Session):
     if avg_demand is not None and avg_demand > 7:
         score += 3
         reasons.append(f"High demand for {product} in {county}")
+    elif avg_demand is not None and avg_demand >= 6:
+        score += 2
+        reasons.append(f"Moderate demand for {product} in {county} ({avg_demand}/10)")
     if price_trend == "Rising":
         score += 2
         reasons.append(f"{product.capitalize()} prices trending up")
@@ -312,9 +451,12 @@ def _run_analysis(req: DetailedAnalysisRequest, session: Session):
         recommendation = "HOLD - Monitor 30 days"
     else:
         recommendation = "AVOID - High risk"
-    if product_records == 0 and not prices:
+    if is_estimated:
+        reasons.append(f"No live data for {product} in {county} - price/demand are estimated from {product} baseline, verify before spending")
+    elif product_records == 0 and not prices:
         reasons.append(f"No live data for {product} in {county} in last 30 days - figures are estimated / nearest-county, verify before spending")
-    return {"status": "success", "timestamp": now.isoformat(), "input_parameters": {"product": product, "county": county, "sector": sector, "subcounties": subcounties, "budget_kes": budget_kes, "business_model": business_model}, "market_overview": {"product": product, "sector": sector, "location": {"county": county, "subcounties": subcounties}, "current_price_kes": round(current_price, 2) if current_price is not None else None, "30_day_avg_kes": round(avg_price_30d, 2) if avg_price_30d is not None else None, "90_day_forecast_kes": forecast_90d, "price_trend": price_trend, "volatility": round(price_volatility, 2) if price_volatility is not None else None, "seasonality": seasonality}, "demand_competition": {"demand_level": demand_level, "avg_demand_score": round(avg_demand, 2) if avg_demand is not None else None, "product_records_in_sector": product_records, "top_products_in_sector": [], "top_competitors": top_competitors}, "financials": {"budget_kes": budget_kes, "business_model": business_model, "estimated_cost_per_unit": round(estimated_cost_price, 2) if estimated_cost_price is not None else None, "estimated_margin_percent": estimated_margin_percent, "estimated_profit_per_unit": round(estimated_profit_per_unit, 2) if estimated_profit_per_unit is not None else None, "units_you_can_buy": units_possible, "estimated_monthly_revenue": round(estimated_revenue, 2), "estimated_monthly_profit": round(estimated_profit, 2), "estimated_roi_percent": round(roi_percent, 2)}, "operations": {"recommended_distribution": distribution_channels, "supply_chain_risk": supply_chain_risk, "supply_risk_events": len(supply_news)}, "risk_intelligence": {"risk_score_10": risk_score, "risk_level": "High" if risk_score > 6 else "Medium" if risk_score > 3 else "Low", "recent_risks": [{"title": n.title, "date": n.published_at.isoformat() if getattr(n, "published_at", None) else None} for n in risk_news[:3]]}, "social_intelligence": {"mentions_7d": len(social), "platforms": dict(platforms), "sentiment_score_10": sentiment_score}, "final_verdict": {"overall_score_10": score, "recommendation": recommendation, "key_reasons": reasons, "next_steps": [f"Source {product} suppliers in {county}", "Lock pricing for 30 days if trend is rising", "Monitor news for policy changes"] if score >= 6 else ["Wait and re-evaluate in 30 days", "Test with smaller budget", f"Look at alternative products to {product}"]}}
+    return {"status": "success", "timestamp": now.isoformat(), "data_source": data_source, "is_estimated": is_estimated, "input_parameters": {"product": product, "county": county, "sector": sector, "subcounties": subcounties, "budget_kes": budget_kes, "business_model": business_model}, "market_overview": {"product": product, "sector": sector, "location": {"county": county, "subcounties": subcounties}, "current_price_kes": round(current_price, 2) if current_price is not None else None, "30_day_avg_kes": round(avg_price_30d, 2) if avg_price_30d is not None else None, "90_day_forecast_kes": forecast_90d, "price_trend": price_trend, "volatility": round(price_volatility, 2) if price_volatility is not None else None, "seasonality": seasonality}, "demand_competition": {"demand_level": demand_level, "avg_demand_score": round(avg_demand, 2) if avg_demand is not None else None, "product_records_in_sector": product_records, "top_products_in_sector": [], "top_competitors": top_competitors}, "financials": {"budget_kes": budget_kes, "business_model": business_model, "estimated_cost_per_unit": round(estimated_cost_price, 2) if estimated_cost_price is not None else None, "estimated_margin_percent": estimated_margin_percent, "estimated_profit_per_unit": round(estimated_profit_per_unit, 2) if estimated_profit_per_unit is not None else None, "units_you_can_buy": units_possible, "estimated_monthly_revenue": round(estimated_revenue, 2), "estimated_monthly_profit": round(estimated_profit, 2), "estimated_roi_percent": round(roi_percent, 2)}, "operations": {"recommended_distribution": distribution_channels, "supply_chain_risk": supply_chain_risk, "supply_risk_events": len(supply_news)}, "risk_intelligence": {"risk_score_10": risk_score, "risk_level": "High" if risk_score > 6 else "Medium" if risk_score > 3 else "Low", "recent_risks": [{"title": n.title, "date": n.published_at.isoformat() if getattr(n, "published_at", None) else None} for n in risk_news[:3]]}, "social_intelligence": {"mentions_7d": len(social), "platforms": dict(platforms), "sentiment_score_10": sentiment_score}, "final_verdict": {"overall_score_10": score, "recommendation": recommendation, "key_reasons": reasons, "next_steps": [f"Source {product} suppliers in {county}", "Lock pricing for 30 days if trend is rising", "Monitor news for policy changes"] if score >= 6 else ["Wait and re-evaluate in 30 days", "Test with smaller budget", f"Look at alternative products to {product}"]}}
+
 @api_router.post("/analyze")
 def analyze_api(req: DetailedAnalysisRequest, session: Session = Depends(get_session)):
     try:
@@ -323,6 +465,7 @@ def analyze_api(req: DetailedAnalysisRequest, session: Session = Depends(get_ses
     except Exception as e:
         _rollback(session)
         raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
+
 @router.post("/detailed")
 def detailed_analysis(req: DetailedAnalysisRequest, session: Session = Depends(get_session)):
     try:
@@ -332,9 +475,6 @@ def detailed_analysis(req: DetailedAnalysisRequest, session: Session = Depends(g
         _rollback(session)
         raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
 
-# ============================================================
-# DOWNLOAD PDF - DELEGATES TO REPORT BUILDER
-# ============================================================
 @router.post("/download-pdf")
 def download_pdf(req: DetailedAnalysisRequest, session: Session = Depends(get_session)):
     if not HAS_REPORTLAB:
@@ -357,10 +497,6 @@ def download_pdf(req: DetailedAnalysisRequest, session: Session = Depends(get_se
             pass
     raise HTTPException(status_code=503, detail="Report Builder module not found - check _build_via_report_builder import paths")
 
-# ============================================================
-# TRENDING - 3 SCOPES, ALLOWLIST ONLY, NO BLOCK LIST
-# scope=my_markets | kenya_wide | my_competitors
-# ============================================================
 @router.get("/trending")
 def get_trending(
     scope: str = Query("kenya_wide"),
@@ -371,7 +507,6 @@ def get_trending(
     try:
         _rollback(session)
         scope_norm = (scope or "kenya_wide").lower().strip().replace("-", "_").replace(" ", "_")
-        # Accept frontend variants: my-markets, my_markets, markets, competitors, etc.
         if scope_norm in ("my_markets", "markets", "my_market", "local"):
             scope_norm = "my_markets"
         elif scope_norm in ("my_competitors", "competitors", "competitor", "my_competitor"):
@@ -380,30 +515,11 @@ def get_trending(
             scope_norm = "kenya_wide"
         county_norm = (county or "Kenya").strip()
         county_lower = county_norm.lower()
-
         two_weeks_ago = datetime.utcnow() - timedelta(days=14)
         articles = session.exec(select(NewsArticle).where(NewsArticle.published_at >= two_weeks_ago).order_by(desc(NewsArticle.published_at)).limit(200)).all()
-
-        TRUSTED_SOURCES = [
-            "business daily", "standard", "capital fm", "capital business",
-            "nation", "citizen digital", "kbc", "kenyans.co.ke",
-            "central bank of kenya", "cbk", "capital markets authority",
-            "nairobi securities exchange", "nse", "kenya revenue authority",
-            "competition authority", "tenders.go.ke", "mygov",
-        ]
-        KENYA_ENTITIES = [
-            "kenya", "nairobi", "safaricom", "equity", "kcb", "co-operative bank",
-            "absa kenya", "ncba", "kenya airways", "kenya power", "kengen", "eabl",
-            "britam", "jubilee", "centum", "nse", "cbk", "kra", "cma",
-        ]
-        CORPORATE_ACTIONS = [
-            "tender", "procurement", "rfp", "contract award",
-            "regulation", "regulatory", "gazette", "bill", "act", "directive", "compliance", "licence", "license",
-            "policy", "tax", "finance bill", "interest rate", "inflation",
-            "launches", "expands", "acquires", "merger", "partnership", "earnings", "profit", "results",
-            "breach", "fraud", "strike", "shortage",
-        ]
-
+        TRUSTED_SOURCES = ["business daily", "standard", "capital fm", "capital business", "nation", "citizen digital", "kbc", "kenyans.co.ke", "central bank of kenya", "cbk", "capital markets authority", "nairobi securities exchange", "nse", "kenya revenue authority", "competition authority", "tenders.go.ke", "mygov"]
+        KENYA_ENTITIES = ["kenya", "nairobi", "safaricom", "equity", "kcb", "co-operative bank", "absa kenya", "ncba", "kenya airways", "kenya power", "kengen", "eabl", "britam", "jubilee", "centum", "nse", "cbk", "kra", "cma"]
+        CORPORATE_ACTIONS = ["tender", "procurement", "rfp", "contract award", "regulation", "regulatory", "gazette", "bill", "act", "directive", "compliance", "licence", "license", "policy", "tax", "finance bill", "interest rate", "inflation", "launches", "expands", "acquires", "merger", "partnership", "earnings", "profit", "results", "breach", "fraud", "strike", "shortage"]
         def is_kenya_corp(n, text: str) -> bool:
             t = (text or "").lower()
             source = (getattr(n, "source", "") or getattr(n, "publisher", "") or "").lower()
@@ -413,7 +529,6 @@ def get_trending(
             has_entity = any(e in t for e in KENYA_ENTITIES)
             has_action = any(a in t for a in CORPORATE_ACTIONS)
             return has_entity and has_action
-
         def classify(text: str) -> str:
             t = (text or "").lower()
             if any(k in t for k in ["tender", "procurement", "rfp", "contract award"]):
@@ -427,7 +542,6 @@ def get_trending(
             if any(k in t for k in ["shortage", "strike", "breach", "fraud", "scam"]):
                 return "RISK"
             return ""
-
         def impact_for(signal_type: str, text: str) -> str:
             t = (text or "").lower()
             if signal_type in ("REGULATORY", "TENDER"):
@@ -437,7 +551,6 @@ def get_trending(
             if signal_type in ("POLICY", "COMPETITOR"):
                 return "MEDIUM"
             return "LOW"
-
         trending_list = []
         seen = set()
         for n in articles:
@@ -451,7 +564,6 @@ def get_trending(
             signal_type = classify(full)
             if not signal_type:
                 continue
-            # Optional sector filter if frontend passes it
             if sector:
                 art_sector = (getattr(n, "sector", "") or "").lower()
                 if art_sector and sector.lower() not in art_sector and art_sector not in sector.lower():
@@ -460,8 +572,6 @@ def get_trending(
             trending_list.append({"title": title, "signal_type": signal_type, "category": signal_type, "sector": getattr(n, "sector", "") or "", "county": getattr(n, "county", "") or "Kenya", "impact": impact_for(signal_type, full), "summary": summary[:280] if summary else "", "source": getattr(n, "source", "") or getattr(n, "publisher", "") or "Market Index", "url": getattr(n, "url", "") or getattr(n, "source_url", "") or getattr(n, "link", "") or "", "published_at": str(getattr(n, "published_at", "") or ""), "fetched_at": str(getattr(n, "published_at", "") or ""), "updated_at": str(getattr(n, "published_at", "") or ""), "source_count": 1, "confidence": "High" if getattr(n, "source", "") else "Medium", "_search_text": full.lower()})
             if len(trending_list) >= 100:
                 break
-
-        # --- SCOPE FILTER - this is what makes the 3 buttons different ---
         if scope_norm == "my_competitors":
             trending_list = [x for x in trending_list if x["signal_type"] == "COMPETITOR"]
         elif scope_norm == "my_markets":
@@ -470,23 +580,19 @@ def get_trending(
                 for x in trending_list:
                     art_county = (x.get("county") or "").lower()
                     txt = x.get("_search_text") or ""
-                    # Keep if: article county == user county, OR article is national (Kenya) AND mentions county, OR explicitly mentions county
                     if art_county == county_lower or county_lower in txt:
                         filtered.append(x)
                     elif art_county in ("kenya", "") and county_lower in txt:
                         filtered.append(x)
                 trending_list = filtered
-            # else: county=Kenya -> my_markets == kenya_wide, no extra filter
-
-        # Remove internal helper before return
         for x in trending_list:
             x.pop("_search_text", None)
-
         return {"trending": trending_list[:20], "scope": scope_norm, "county": county_norm}
     except Exception as e:
         print(f"trending failed {e}")
         _rollback(session)
         return {"trending": [], "scope": scope_norm if 'scope_norm' in locals() else "kenya_wide", "county": county if 'county' in locals() else "Kenya"}
+
 @router.get("/search")
 def search_insights(q: str = Query("", min_length=0), county: str = Query(None), sector: str = Query(None), min_demand: float = Query(0), session: Session = Depends(get_session)):
     try:
@@ -527,6 +633,7 @@ def search_insights(q: str = Query("", min_length=0), county: str = Query(None),
         print(f"search failed {e}")
         _rollback(session)
         return {"results": [], "total": 0}
+
 @router.get("/{insight_id}")
 def get_insight(insight_id: int, db: Session = Depends(get_db)):
     try:
