@@ -3,7 +3,10 @@ from datetime import datetime, timezone
 from sqlalchemy import String, Integer, Float, DateTime, ForeignKey, Text, Boolean, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import JSON
-from app.database import Base
+try:
+    from app.core.db import Base
+except ImportError:
+    from app.database import Base
 
 def now_utc():
     return datetime.now(timezone.utc)
