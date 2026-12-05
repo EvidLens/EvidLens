@@ -1,3 +1,6 @@
+# app/modules/report_builder/service.py - FULL FINAL
+# EvidLens - Works for ALL businesses: crops, livestock, salon, mitumba, car wash, bakery, boutique, cyber, etc.
+# Real DB only. No demo. No seed.
 import os
 import io
 import traceback
@@ -187,15 +190,34 @@ def save_to_storage(local_path: str) -> str:
     except Exception as e:
         print(f"S3 backup skipped, local still works: {e}")
     return local_path
+
+# ================= FIX 1: fetch_all_live - product + ilike + fallback =================
 def fetch_all_live(sector: str = None, county: str = None, product: str = None, limit: int = 20):
     with Session(engine) as s:
-        def safe_query(model, l=limit):
+        def safe_query(model, l=limit, use_product=False, county_override=None, sector_override=None):
+            # county_override: None = use outer county, False = no county filter, str = use that
+            # sector_override: same logic
             try:
                 q = select(model)
-                if county and hasattr(model, "county"):
-                    q = q.where(getattr(model, "county") == county)
-                if sector and hasattr(model, "sector"):
-                    q = q.where(getattr(model, "sector") == sector)
+                eff_county = county if county_override is None else county_override
+                eff_sector = sector if sector_override is None else sector_override
+                if eff_county and hasattr(model, "county"):
+                    col = getattr(model, "county")
+                    try:
+                        q = q.where(col.ilike(f"%{str(eff_county).strip()}%"))
+                    except Exception:
+                        q = q.where(col == eff_county)
+                if eff_sector and hasattr(model, "sector"):
+                    if model in (Company, Competitor):
+                        try:
+                            q = q.where(getattr(model, "sector").ilike(f"%{str(eff_sector).strip()}%"))
+                        except Exception:
+                            q = q.where(getattr(model, "sector") == eff_sector)
+                if use_product and product:
+                    if hasattr(model, "product"):
+                        q = q.where(getattr(model, "product").ilike(f"%{str(product).strip()}%"))
+                    elif hasattr(model, "product_name"):
+                        q = q.where(getattr(model, "product_name").ilike(f"%{str(product).strip()}%"))
                 q = q.limit(l)
                 return s.exec(q).all()
             except Exception as e:
@@ -204,16 +226,38 @@ def fetch_all_live(sector: str = None, county: str = None, product: str = None, 
                     s.rollback()
                 except Exception:
                     pass
+                # FIX 2: raw fallback for missing workspace_id column - only columns that exist
+                try:
+                    from sqlalchemy import text as _text
+                    if model is Competitor and eff_county:
+                        rows = s.exec(_text("SELECT id, name, sector, county FROM competitor WHERE county ILIKE :c LIMIT 20"), params={"c": f"%{eff_county}%"})
+                        return rows.all() if hasattr(rows, "all") else list(rows)
+                except Exception as e2:
+                    print(f"Competitor raw fallback failed: {e2}")
+                    try:
+                        s.rollback()
+                    except Exception:
+                        pass
                 return []
         competitors = safe_query(Competitor)
-        prices = safe_query(PriceData)
-        demand = safe_query(MarketMetric)
+        prices = safe_query(PriceData, use_product=True)
+        demand = safe_query(MarketMetric, use_product=True)
         companies = safe_query(Company)
         news = safe_query(NewsArticle, 8)
         social = safe_query(SocialMention, 15)
         knowledge = safe_query(KnowledgeChunk, 15)
         exports = safe_query(ExportOpportunity, 8)
+        # FALLBACK: Exact -> County-wide -> National (all REAL rows)
+        if not prices and not demand:
+            print(f"fetch_all_live: 0 rows for product={product} county={county} sector={sector} - fallback county-wide")
+            prices = safe_query(PriceData, use_product=False)
+            demand = safe_query(MarketMetric, use_product=False)
+        if not prices and not demand:
+            print("fetch_all_live: county-wide also 0 - fallback national")
+            prices = safe_query(PriceData, use_product=False, county_override=False)
+            demand = safe_query(MarketMetric, use_product=False, county_override=False)
         return {"competitors": competitors, "prices": prices, "demand": demand, "companies": companies, "news": news, "social": social, "knowledge": knowledge, "exports": exports}
+
 def _chart_price_bar(prices, demand):
     fig, ax = plt.subplots(figsize=(7.2, 3.2))
     fig.patch.set_facecolor("white")
@@ -570,13 +614,16 @@ def _charts_block(story, S, live):
         story.append(Paragraph("Source: MarketMetric live records. Note: Averages are computed from live records only. Counties with no live records are not shown.", S["note"]))
     except Exception:
         traceback.print_exc()
+
+# ================= FIX 3: _consumer_risk_block - Risk Sentinel dedented, logic unchanged =================
 def _consumer_risk_block(story, S, live, plan_name, budget_str, q, sector, county):
     story.append(Paragraph("Consumer Pulse", S["h2"]))
     if not live["social"]:
         story.append(Paragraph("No live consumer mentions were found for this filter.", S["bullet"]))
     for s in live["social"][:10]:
         story.append(Paragraph(f"[{safe(getattr(s, 'platform', 'X'))}  {safe(getattr(s, 'sentiment', 'neutral'))}]  {safe(str(getattr(s, 'content', ''))[:140])}", S["bullet"]))
-        story.append(Paragraph("Risk Sentinel", S["h2"]))
+    # FIXED: was inside the for-loop above, so it never showed when social was empty
+    story.append(Paragraph("Risk Sentinel", S["h2"]))
     if not live["news"]:
         story.append(Paragraph("No live risk alerts were found for this filter.", S["bullet"]))
     for n in live["news"][:8]:
@@ -599,6 +646,7 @@ def _consumer_risk_block(story, S, live, plan_name, budget_str, q, sector, count
         story.append(Paragraph("No live export opportunities were found for this filter. Export is a Phase 2 play. Win locally first.", S["body"]))
     for e in live["exports"][:8]:
         story.append(Paragraph(f"{safe(getattr(e, 'product', 'Product'))} to {safe(getattr(e, 'country', 'Country'))}  |  Score {safe(getattr(e, 'opportunity_score', 0))}", S["bullet"]))
+
 def _annex_block(story, S, live, q, sector, location, county, sub_county, ward, town, report_no, now_str, plan_name="Trial"):
     story.append(Paragraph("16  References and Appendices", S["h1"]))
     story.append(Paragraph("Appendix A  Detailed Methodology", S["h2"]))
@@ -1041,6 +1089,7 @@ def generate_market_report_excel(db=None, sector=None, country="Kenya", county=N
     except Exception:
         traceback.print_exc()
         raise
+# ================= Consumer Pulse - build_report_from_feedback - UNCHANGED =================
 def _intel_text(f):
     return (f.get("text") or f.get("content") or "")
 def _intel_sent(f):
@@ -1216,3 +1265,17 @@ def get_demo_report(report_type="market"):
     if REPORT_TYPES and report_type in REPORT_TYPES:
         d["subtitle"] = REPORT_TYPES[report_type].get("desc", d.get("subtitle", ""))
     return d
+
+# Aliases for callers that import old names
+def build_product_report(payload: dict):
+    # payload: {product, county, sector, budget_kes, business_model, analysis}
+    product = payload.get("product") or payload.get("q") or payload.get("query") or "general market analysis"
+    county = payload.get("county") or "Kenya"
+    sector = payload.get("sector") or "Agriculture"
+    budget = payload.get("budget_kes") or payload.get("budget") or 0
+    plan = payload.get("plan_name") or "Enterprise"
+    return generate_report_pdf_file("MARKET_FEASIBILITY", product, sector, "Kenya", county, None, None, None, budget, plan)
+def build_report(payload: dict):
+    return build_product_report(payload)
+def generate_report(payload: dict):
+    return build_product_report(payload)
