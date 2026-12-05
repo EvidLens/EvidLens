@@ -1,7 +1,7 @@
 # app/modules/demand_radar/router.py - FULL FINAL - REAL / PRODUCTION - NO DEMO / NO SEED
 from fastapi import APIRouter, Depends, Query, Request, HTTPException
-from .dependencies import get_service
-from .schemas import DemandSignalCreate
+from .dependencies import get_service, require_role, ROLE_VIEWER, ROLE_ANALYST, ROLE_ADMIN
+from .schemas import DemandSignalCreate, WatchlistCreate
 from .service import DemandRadarService
 
 router = APIRouter(prefix="/demand-radar", tags=["Demand Radar"])
@@ -82,8 +82,21 @@ def dashboard(service: DemandRadarService = Depends(get_service)):
     except Exception as e:
         return {"signals_count": 0, "opportunities_count": 0, "avg_intent": 0, "error": str(e)}
 
+@router.get("/signals/{signal_id}/explain")
+def explain_signal(signal_id: str, service: DemandRadarService = Depends(get_service)):
+    signals = service.get_signals(limit=200)
+    s = next((x for x in signals if x.id == signal_id), None)
+    if not s:
+        raise HTTPException(status_code=404, detail="Signal not found")
+    return service.explain_signal(s)
+
 @router.post("/signals", status_code=201)
-def create_signal(data: DemandSignalCreate, request: Request, service: DemandRadarService = Depends(get_service)):
+def create_signal(
+    data: DemandSignalCreate,
+    request: Request,
+    service: DemandRadarService = Depends(get_service),
+    _user: dict = Depends(require_role(ROLE_ANALYST, ROLE_ADMIN)),
+):
     # PRODUCTION VALIDATION: No signal without proof. Corporate rule.
     if not data.title or not data.title.strip():
         raise HTTPException(status_code=400, detail="title is required")
@@ -99,6 +112,40 @@ def create_signal(data: DemandSignalCreate, request: Request, service: DemandRad
     s = service.create_signal(data, request=request)
     return {"status": "created", "id": s.id, "title": s.title, "source_url": s.source_url}
 
+@router.delete("/signals/{signal_id}")
+def delete_signal(
+    signal_id: str,
+    request: Request,
+    service: DemandRadarService = Depends(get_service),
+    _user: dict = Depends(require_role(ROLE_ADMIN)),
+):
+    ok = service.soft_delete_signal(signal_id, request=request)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Signal not found")
+    return {"status": "deleted", "id": signal_id}
+
+@router.post("/rebuild")
+def rebuild(
+    service: DemandRadarService = Depends(get_service),
+    _user: dict = Depends(require_role(ROLE_ADMIN)),
+):
+    service.rebuild_opportunities()
+    return {"status": "rebuilt"}
+
+@router.post("/ingest")
+def ingest(
+    request: Request,
+    service: DemandRadarService = Depends(get_service),
+    _user: dict = Depends(require_role(ROLE_ADMIN)),
+):
+    # Real RSS ingest - no demo. Runs in background via tasks if available, else sync.
+    try:
+        from .ingestion import ingest_all_feeds
+        result = ingest_all_feeds(service.db, service.tenant_id, service.user, request)
+        return {"status": "ingested", **result}
+    except ImportError as e:
+        raise HTTPException(status_code=500, detail=f"Ingestion module missing: {e}")
+
 @router.get("/watchlists")
 def list_watchlists(service: DemandRadarService = Depends(get_service)):
     try:
@@ -108,8 +155,11 @@ def list_watchlists(service: DemandRadarService = Depends(get_service)):
         return {"watchlists": [], "error": str(e)}
 
 @router.post("/watchlists", status_code=201)
-def create_watchlist(data: dict, service: DemandRadarService = Depends(get_service)):
-    from .schemas import WatchlistCreate
+def create_watchlist(
+    data: dict,
+    service: DemandRadarService = Depends(get_service),
+    _user: dict = Depends(require_role(ROLE_ANALYST, ROLE_ADMIN)),
+):
     if not data.get("name"):
         raise HTTPException(status_code=400, detail="watchlist name is required")
     wl = service.create_watchlist(WatchlistCreate(**data))
