@@ -1,5 +1,6 @@
 from sqlalchemy.orm import Session
 from .models import AuditLog
+from .config import settings
 import uuid
 
 def write_audit(db: Session, tenant_id: str, user_id: str, action: str,
