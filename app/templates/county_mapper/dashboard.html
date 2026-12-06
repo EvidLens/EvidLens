@@ -1,12 +1,101 @@
-{% extends "base.html" %}{% block content %}
+{% extends "base.html" %}
+{% block content %}
 <div class="grid">
-<div class="card"><div class="muted">Registered counties</div><div class="metric">{{ dashboard.county_count }}</div><small class="muted">County register</small></div>
-<div class="card"><div class="muted">Datasets</div><div class="metric">{{ dashboard.dataset_count }}</div><small class="muted">Imported datasets</small></div>
-<div class="card"><div class="muted">Indicator records</div><div class="metric">{{ dashboard.indicator_count }}</div><small class="muted">Database observations</small></div>
-<div class="card"><div class="muted">Mapped businesses</div><div class="metric">{{ dashboard.business_count }}</div><small class="muted">Uploaded locations</small></div>
+  <div class="card">
+    <div class="muted">Registered counties</div>
+    <div class="metric">{{ dashboard.county_count or 0 }}</div>
+    <small class="muted">County register</small>
+  </div>
+  <div class="card">
+    <div class="muted">Datasets</div>
+    <div class="metric">{{ dashboard.dataset_count or 0 }}</div>
+    <small class="muted">Imported datasets</small>
+  </div>
+  <div class="card">
+    <div class="muted">Indicator records</div>
+    <div class="metric">{{ dashboard.indicator_count or 0 }}</div>
+    <small class="muted">Database observations</small>
+  </div>
+  <div class="card">
+    <div class="muted">Mapped businesses</div>
+    <div class="metric">{{ dashboard.business_count or 0 }}</div>
+    <small class="muted">Uploaded locations</small>
+  </div>
 </div>
-<div class="two"><section class="card" style="margin-top:16px"><div class="section">Geographic workspace</div><p class="muted">Explore Kenya's counties and the geographic datasets available in this workspace.</p><div id="map" style="height:360px"></div><a class="btn" href="/county-mapper/map" style="display:inline-block;margin-top:12px">Explore interactive map</a></section>
-<section class="card" style="margin-top:16px"><div class="section">Recent datasets</div>{% if dashboard.recent_datasets %}<div class="tablewrap"><table><tr><th>Dataset</th><th>Category</th><th>Rows</th></tr>{% for d in dashboard.recent_datasets %}<tr><td>{{ d.name }}</td><td>{{ d.category }}</td><td>{{ d.row_count }}</td></tr>{% endfor %}</table></div>{% else %}<p class="muted">No datasets have been imported yet. Start by uploading a verified dataset.</p><a class="btn" href="/county-mapper/upload">Upload dataset</a>{% endif %}</section></div>
-{% endblock %}{% block scripts %}<script>
-(async()=>{const map=L.map('map').setView([0.4,37.9],6);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'&copy; OpenStreetMap contributors'}).addTo(map);try{const g=await cmFetch('/geojson');if(g.features.length)L.geoJSON(g,{onEachFeature:(f,l)=>l.bindPopup(cmEscape(f.properties.name||f.properties.county||'Mapped feature'))}).addTo(map)}catch(e){console.warn(e)}})();
-</script>{% endblock %}
+
+<div class="two">
+  <section class="card" style="margin-top:16px">
+    <div class="section">Geographic workspace</div>
+    <p class="muted">Explore Kenya's counties and the geographic datasets available in this workspace.</p>
+    <div style="display:flex;gap:8px;margin-bottom:8px">
+      <select id="basemap" onchange="switchBasemap()">
+        <option value="street">Street map</option>
+        <option value="satellite">Satellite</option>
+      </select>
+    </div>
+    <div id="map" style="height:360px"></div>
+    <a class="btn" href="/county-mapper/map" style="display:inline-block;margin-top:12px">Explore interactive map</a>
+  </section>
+
+  <section class="card" style="margin-top:16px">
+    <div class="section">Recent datasets</div>
+    {% if dashboard.recent_datasets %}
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Dataset</th><th>Category</th><th>Rows</th></tr></thead>
+        <tbody>
+        {% for d in dashboard.recent_datasets %}
+        <tr><td>{{ d.name }}</td><td>{{ d.category }}</td><td>{{ d.row_count }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="muted">No datasets have been imported yet. Start by uploading a verified dataset.</p>
+    <a class="btn" href="/county-mapper/upload">Upload dataset</a>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  (async () => {
+    const map = L.map('map').setView([0.4, 37.9], 6);
+    let baseLayer = null;
+
+    const BASEMAPS = {
+      street: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors'
+      }),
+      satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Tiles &copy; Esri — Source: Esri, Maxar, Earthstar Geographics'
+      })
+    };
+
+    function switchBasemap() {
+      if (baseLayer) map.removeLayer(baseLayer);
+      baseLayer = BASEMAPS[document.getElementById('basemap').value] || BASEMAPS.street;
+      baseLayer.addTo(map);
+    }
+    window.switchBasemap = switchBasemap;
+    switchBasemap();
+
+    try {
+      const g = await cmFetch('/geojson');
+      const fc = g && g.type === 'FeatureCollection' ? g : { type: 'FeatureCollection', features: [] };
+      if (fc.features.length) {
+        const layer = L.geoJSON(fc, {
+          style: { color: '#14b8a6', weight: 2, fillOpacity: 0.15 },
+          onEachFeature: (f, l) => l.bindPopup(cmEscape((f.properties && (f.properties.name || f.properties.county)) || 'Mapped feature'))
+        }).addTo(map);
+        map.fitBounds(layer.getBounds());
+      }
+    } catch (e) {
+      console.warn(e);
+    }
+  })();
+</script>
+{% endblock %}
