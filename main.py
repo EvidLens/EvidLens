@@ -689,6 +689,9 @@ def on_startup():
         conn.execute(text("CREATE TABLE IF NOT EXISTS cm_risks (id SERIAL PRIMARY KEY, county VARCHAR, risk_type VARCHAR, likelihood INTEGER, impact INTEGER, score INTEGER, mitigation TEXT, evidence TEXT, created_at TIMESTAMP DEFAULT NOW())"))
         conn.execute(text("CREATE TABLE IF NOT EXISTS cm_geojson (id SERIAL PRIMARY KEY, county VARCHAR UNIQUE, geojson JSONB, updated_at TIMESTAMP DEFAULT NOW())"))
         conn.execute(text("CREATE TABLE IF NOT EXISTS cm_saved_maps (id SERIAL PRIMARY KEY, name VARCHAR, config JSONB, created_at TIMESTAMP DEFAULT NOW())"))
+        conn.execute(text("ALTER TABLE cm_indicators ADD COLUMN IF NOT EXISTS source_url TEXT"))
+        conn.execute(text("ALTER TABLE cm_indicators ADD COLUMN IF NOT EXISTS source_name TEXT"))
+        conn.execute(text("ALTER TABLE cm_datasets ADD COLUMN IF NOT EXISTS source_url TEXT"))
         conn.commit()
     print("✓ COUNTY_MAPPER TABLES OK")
 except Exception as e:
