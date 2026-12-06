@@ -1,1 +1,92 @@
-{% extends "base.html" %}{% block content %}<div class="card"><h3>Business and competitor locations</h3><p class="muted">Locations are based on records entered or imported by your workspace.</p><div class="toolbar"><select id="county"><option value="">All counties</option></select><button class="btn" onclick="load()">Filter</button></div><div id="map"></div><div class="tablewrap" style="margin-top:14px"><table><thead><tr><th>Business</th><th>Brand</th><th>Category</th><th>County</th><th>Source</th></tr></thead><tbody id="rows"></tbody></table></div></div>{% endblock %}{% block scripts %}<script>let map=L.map('map').setView([0.4,37.9],6),markers=L.layerGroup().addTo(map);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'&copy; OpenStreetMap'}).addTo(map);(async()=>{(await cmFetch('/counties')).forEach(c=>county.add(new Option(c.name,c.name)));load()})();async function load(){markers.clearLayers();let u=county.value?'?county='+encodeURIComponent(county.value):'';let a=await cmFetch('/businesses'+u);rows.innerHTML=a.map(b=>`<tr><td>${cmEscape(b.name)}</td><td>${cmEscape(b.brand||'')}</td><td>${cmEscape(b.category||'')}</td><td>${cmEscape(b.county)}</td><td>${cmEscape(b.source||'')}</td></tr>`).join('');a.forEach(b=>L.marker([b.latitude,b.longitude]).bindPopup(cmEscape(b.name)+' · '+cmEscape(b.county)).addTo(markers))}</script>{% endblock %}
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h3>Business and competitor locations</h3>
+  <p class="muted">Locations are based on records entered or imported by your workspace. Blank means not supplied — never invented.</p>
+
+  <div class="toolbar" style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0">
+    <select id="county">
+      <option value="">All counties</option>
+    </select>
+    <select id="basemap" onchange="switchBasemap()">
+      <option value="street">Street map</option>
+      <option value="satellite">Satellite</option>
+    </select>
+    <button class="btn" onclick="load()">Filter</button>
+  </div>
+
+  <div id="map" style="height:520px;width:100%"></div>
+
+  <div class="tablewrap" style="margin-top:14px">
+    <table>
+      <thead><tr><th>Business</th><th>Brand</th><th>Category</th><th>County</th><th>Source</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="5">Loading...</td></tr></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  let map = L.map('map').setView([0.4, 37.9], 6);
+  let markers = L.layerGroup().addTo(map);
+  let baseLayer = null;
+
+  const BASEMAPS = {
+    street: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors'
+    }),
+    satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      attribution: 'Tiles &copy; Esri — Source: Esri, Maxar, Earthstar Geographics'
+    })
+  };
+
+  function switchBasemap() {
+    if (baseLayer) map.removeLayer(baseLayer);
+    baseLayer = BASEMAPS[document.getElementById('basemap').value] || BASEMAPS.street;
+    baseLayer.addTo(map);
+  }
+
+  switchBasemap();
+
+  (async () => {
+    try {
+      (await cmFetch('/counties')).forEach(c => county.add(new Option(c.name, c.name)));
+    } catch (e) {}
+    load();
+  })();
+
+  async function load() {
+    markers.clearLayers();
+    rows.innerHTML = '<tr><td colspan="5">Loading...</td></tr>';
+    try {
+      let u = county.value ? '?county=' + encodeURIComponent(county.value) : '';
+      let a = await cmFetch('/businesses' + u);
+      if (!a || !a.length) {
+        rows.innerHTML = '<tr><td colspan="5">No businesses found for this filter. Add businesses in Data Upload or Business Entry.</td></tr>';
+        return;
+      }
+      rows.innerHTML = a.map(b => `<tr>
+        <td>${cmEscape(b.name)}</td>
+        <td>${cmEscape(b.brand || 'Not supplied')}</td>
+        <td>${cmEscape(b.category || 'Not supplied')}</td>
+        <td>${cmEscape(b.county)}</td>
+        <td>${cmEscape(b.source || 'Not supplied')}</td>
+      </tr>`).join('');
+
+      let plotted = 0;
+      a.forEach(b => {
+        let lat = b.latitude ?? b.lat, lon = b.longitude ?? b.lon ?? b.lng;
+        if (lat == null || lon == null) return;
+        L.marker([lat, lon]).bindPopup(cmEscape(b.name) + ' · ' + cmEscape(b.county)).addTo(markers);
+        plotted++;
+      });
+      if (plotted) map.fitBounds(markers.getBounds());
+    } catch (e) {
+      rows.innerHTML = '<tr><td colspan="5">Error: ' + cmEscape(String(e)) + '</td></tr>';
+    }
+  }
+</script>
+{% endblock %}
