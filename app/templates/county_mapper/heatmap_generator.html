@@ -1,1 +1,86 @@
-{% extends "base.html" %}{% block content %}<div class="card"><h2>Heatmap Generator</h2><p class="muted">Generate a point-density heat layer from imported business coordinates.</p><div id="map"></div><button class="btn" onclick="load()">Load business density layer</button><script>let map=L.map('map').setView([0.4,37.9],6);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'&copy; OpenStreetMap'}).addTo(map);async function load(){let a=await cmFetch('/businesses');a.forEach(x=>L.circle([x.latitude,x.longitude],{radius:800,color:'#14b8a6',fillOpacity:.22}).addTo(map).bindPopup(cmEscape(x.name)))}</script></div>{% endblock %}
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>Heatmap Generator</h2>
+  <p class="muted">Generate a point-density heat layer from imported business coordinates. Points are ONLY from businesses stored in the database — no invented points.</p>
+
+  <div class="toolbar" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+    <select id="county">
+      <option value="">All counties</option>
+    </select>
+    <select id="basemap" onchange="switchBasemap()">
+      <option value="street">Street map</option>
+      <option value="satellite">Satellite</option>
+    </select>
+    <button class="btn" onclick="load()">Load business density layer</button>
+  </div>
+
+  <div id="map" style="height:520px;width:100%"></div>
+  <p class="muted" id="count"></p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  let map = L.map('map').setView([0.4, 37.9], 6);
+  let layer = null;
+  let baseLayer = null;
+
+  const BASEMAPS = {
+    street: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors'
+    }),
+    satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      attribution: 'Tiles &copy; Esri — Source: Esri, Maxar, Earthstar Geographics'
+    })
+  };
+
+  function switchBasemap() {
+    if (baseLayer) map.removeLayer(baseLayer);
+    baseLayer = BASEMAPS[document.getElementById('basemap').value] || BASEMAPS.street;
+    baseLayer.addTo(map);
+  }
+
+  switchBasemap();
+
+  (async () => {
+    try {
+      const cs = await cmFetch('/counties');
+      cs.forEach(c => county.add(new Option(c.name, c.name)));
+    } catch (e) {}
+    load();
+  })();
+
+  async function load() {
+    if (layer) map.removeLayer(layer);
+    const co = document.getElementById('county').value;
+    count.textContent = 'Loading...';
+    try {
+      let a = await cmFetch('/businesses' + (co ? '?county=' + encodeURIComponent(co) : ''));
+      let pts = a.map(x => {
+        let lat = x.latitude ?? x.lat;
+        let lon = x.longitude ?? x.lon ?? x.lng;
+        if (lat == null || lon == null) return null;
+        return { lat: +lat, lon: +lon, name: x.name };
+      }).filter(Boolean);
+
+      if (!pts.length) {
+        count.textContent = 'No mapped businesses with coordinates found.';
+        return;
+      }
+
+      layer = L.layerGroup(pts.map(p =>
+        L.circle([p.lat, p.lon], { radius: 800, color: '#14b8a6', fillOpacity: 0.22 })
+          .bindPopup(cmEscape(p.name))
+      )).addTo(map);
+
+      count.textContent = pts.length + ' businesses plotted.';
+      map.fitBounds(layer.getBounds());
+    } catch (e) {
+      count.textContent = 'Error: ' + e.message;
+    }
+  }
+</script>
+{% endblock %}
