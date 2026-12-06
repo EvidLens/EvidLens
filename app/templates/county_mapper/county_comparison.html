@@ -1,1 +1,60 @@
-{% extends "base.html" %}{% block content %}<div class="card"><h2>County Comparison</h2><p class="muted">Compare a selected indicator across multiple counties.</p><div class="toolbar"><input id="indicator" placeholder="Indicator name"><input id="counties" placeholder="County names, comma separated"><button class="btn" onclick="go()">Compare</button></div><pre id="out"></pre><script>async function go(){let c=counties.value.split(',').map(x=>x.trim()).filter(Boolean);out.textContent=JSON.stringify(await cmFetch('/compare',{method:'POST',body:JSON.stringify({counties:c,indicator:indicator.value})}),null,2)}</script></div>{% endblock %}
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>County Comparison</h2>
+  <p class="muted">Compare a selected indicator across multiple counties. Values are ONLY from <code>cm_indicators</code> — no invented values.</p>
+
+  <div class="toolbar" style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0">
+    <input id="indicator" placeholder="Indicator name e.g. Poverty Rate" value="Poverty Rate" style="flex:1;min-width:180px">
+    <input id="counties" placeholder="County names, comma separated e.g. Nairobi, Mombasa, Kisumu" style="flex:2;min-width:220px">
+    <button class="btn" onclick="go()">Compare</button>
+  </div>
+
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>County</th><th>Value</th><th>Unit</th><th>Source</th><th>Period</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="5">Enter an indicator and at least 2 counties, then click Compare.</td></tr></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  async function go() {
+    const ind = indicator.value.trim();
+    const cs = counties.value.split(',').map(x => x.trim()).filter(Boolean);
+
+    if (!ind) {
+      rows.innerHTML = '<tr><td colspan="5">Enter an indicator name.</td></tr>';
+      return;
+    }
+    if (cs.length < 2) {
+      rows.innerHTML = '<tr><td colspan="5">Enter at least 2 counties, comma separated.</td></tr>';
+      return;
+    }
+
+    rows.innerHTML = '<tr><td colspan="5">Loading...</td></tr>';
+    try {
+      const res = await cmFetch('/compare', {
+        method: 'POST',
+        body: JSON.stringify({ counties: cs, indicator: ind })
+      });
+      const a = Array.isArray(res) ? res : (res.rows || res.data || res.results || []);
+      if (!a.length) {
+        rows.innerHTML = '<tr><td colspan="5">No rows found for this indicator in these counties. Check the exact indicator name in Data Management.</td></tr>';
+        return;
+      }
+      rows.innerHTML = a.map(x => `<tr>
+        <td>${cmEscape(x.county)}</td>
+        <td>${x.value ?? 'Not supplied'}</td>
+        <td>${cmEscape(x.unit || '')}</td>
+        <td>${x.source_url ? `<a href="${x.source_url}" target="_blank" rel="noopener">${cmEscape(x.source || 'Source')}</a>` : cmEscape(x.source || 'Not supplied')}</td>
+        <td>${cmEscape(x.period || x.reference_period || 'Not supplied')}</td>
+      </tr>`).join('');
+    } catch (e) {
+      rows.innerHTML = '<tr><td colspan="5">Error: ' + cmEscape(String(e)) + '</td></tr>';
+    }
+  }
+</script>
+{% endblock %}
