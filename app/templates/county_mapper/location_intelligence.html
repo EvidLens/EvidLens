@@ -1,1 +1,65 @@
-{% extends "base.html" %}{% block content %}<div class="card"><h2>Location Intelligence</h2><p class="muted">Find mapped businesses within a radius of a supplied coordinate.</p><div class="formgrid"><div class="field"><label>Latitude</label><input id="lat" type="number" step="any"></div><div class="field"><label>Longitude</label><input id="lon" type="number" step="any"></div><div class="field"><label>Radius (km)</label><input id="radius" type="number" value="5" min=".1"></div></div><button class="btn" onclick="search()">Find businesses</button><div id="out"></div><script>async function search(){let a=await cmFetch('/businesses');let rad=x=>x*Math.PI/180,dist=(x,y)=>{let p=rad(+lat.value),q=rad(x.latitude),dp=q-p,dl=rad(x.longitude-(+lon.value)),z=Math.sin(dp/2)**2+Math.cos(p)*Math.cos(q)*Math.sin(dl/2)**2;return 12742*Math.asin(Math.sqrt(z))};let r=+radius.value;if(!lat.value||!lon.value||Math.abs(+lat.value)>90||Math.abs(+lon.value)>180||r<=0){out.textContent='Enter valid coordinates and radius';return}out.innerHTML=a.map(x=>({...x,d:dist(x)})).filter(x=>x.d<=r).sort((x,y)=>x.d-y.d).map(x=>`<p>${cmEscape(x.name)} · ${x.d.toFixed(2)} km · ${cmEscape(x.county)}</p>`).join('')||'No mapped businesses found within this radius.'}</script></div>{% endblock %}
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>Location Intelligence</h2>
+  <p class="muted">Find mapped businesses within a radius of a supplied coordinate. Results are ONLY from businesses stored in the database — no invented businesses.</p>
+
+  <div class="formgrid">
+    <div class="field">
+      <label>Latitude</label>
+      <input id="lat" type="number" step="any">
+    </div>
+    <div class="field">
+      <label>Longitude</label>
+      <input id="lon" type="number" step="any">
+    </div>
+    <div class="field">
+      <label>Radius (km)</label>
+      <input id="radius" type="number" value="5" min="0.1" step="any">
+    </div>
+  </div>
+
+  <button class="btn" onclick="search()">Find businesses</button>
+  <div id="out"></div>
+
+  <script>
+    async function search() {
+      let latVal = +lat.value, lonVal = +lon.value, r = +radius.value;
+
+      if (!lat.value || !lon.value || !radius.value ||
+          Math.abs(latVal) > 90 || Math.abs(lonVal) > 180 || r <= 0) {
+        out.textContent = 'Enter valid coordinates and radius';
+        return;
+      }
+
+      out.textContent = 'Searching...';
+
+      try {
+        let a = await cmFetch('/businesses');
+        let rad = x => x * Math.PI / 180;
+
+        let dist = (x) => {
+          let bLat = x.latitude ?? x.lat;
+          let bLon = x.longitude ?? x.lon ?? x.lng;
+          if (bLat == null || bLon == null) return Infinity;
+          let p = rad(latVal), q = rad(+bLat);
+          let dp = q - p, dl = rad(+bLon - lonVal);
+          let z = Math.sin(dp / 2) ** 2 + Math.cos(p) * Math.cos(q) * Math.sin(dl / 2) ** 2;
+          return 12742 * Math.asin(Math.sqrt(z));
+        };
+
+        let found = a
+          .map(x => ({ ...x, d: dist(x) }))
+          .filter(x => x.d <= r)
+          .sort((x, y) => x.d - y.d);
+
+        out.innerHTML = found.map(x =>
+          `<p>${cmEscape(x.name)} · ${x.d.toFixed(2)} km · ${cmEscape(x.county || 'County not supplied')}${x.sector ? ' · ' + cmEscape(x.sector) : ''}</p>`
+        ).join('') || 'No mapped businesses found within this radius.';
+      } catch (e) {
+        out.textContent = 'Error: ' + e.message;
+      }
+    }
+  </script>
+</div>
+{% endblock %}
