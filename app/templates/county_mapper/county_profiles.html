@@ -1,3 +1,57 @@
-{% extends "base.html" %}{% block content %}<div class="card"><div class="toolbar"><input id="q" placeholder="Search counties..." oninput="filterRows()"></div><div class="tablewrap"><table><thead><tr><th>County</th><th>Code</th><th>Capital</th><th>Population</th><th>Area km²</th><th></th></tr></thead><tbody id="rows"></tbody></table></div></div>{% endblock %}{% block scripts %}<script>
-let all=[];async function init(){all=await cmFetch('/counties');render(all)}function render(a){rows.innerHTML=a.map(c=>`<tr><td>${cmEscape(c.name)}</td><td>${cmEscape(c.code)}</td><td>${cmEscape(c.capital||'—')}</td><td>${c.population??'—'}</td><td>${c.area_km2??'—'}</td><td><a href="/county-mapper/counties/${encodeURIComponent(c.name)}">Open profile</a></td></tr>`).join('')}function filterRows(){const q=document.getElementById('q').value.toLowerCase();render(all.filter(c=>c.name.toLowerCase().includes(q)))}init();
-</script>{% endblock %}
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>County Profiles</h2>
+  <p class="muted">All 47 counties from the county register. Population and area show ONLY what is stored in the database — blank means not supplied, never invented.</p>
+
+  <div class="toolbar" style="display:flex;gap:8px;margin:12px 0">
+    <input id="q" placeholder="Search counties..." oninput="filterRows()" style="flex:1">
+  </div>
+
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th>County</th><th>Code</th><th>Capital</th><th>Population</th><th>Area km²</th><th></th></tr>
+      </thead>
+      <tbody id="rows"><tr><td colspan="6">Loading...</td></tr></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  let all = [];
+
+  async function init() {
+    try {
+      all = await cmFetch('/counties');
+      render(all);
+    } catch (e) {
+      rows.innerHTML = '<tr><td colspan="6">Error: ' + cmEscape(String(e)) + '</td></tr>';
+    }
+  }
+
+  function render(a) {
+    if (!a || !a.length) {
+      rows.innerHTML = '<tr><td colspan="6">No counties found. Go to Settings and click "Register Kenya\'s 47 counties".</td></tr>';
+      return;
+    }
+    rows.innerHTML = a.map(c => `<tr>
+      <td>${cmEscape(c.name)}</td>
+      <td>${cmEscape(c.code || '')}</td>
+      <td>${cmEscape(c.capital || 'Not supplied')}</td>
+      <td>${c.population ?? 'Not supplied'}</td>
+      <td>${c.area_km2 ?? 'Not supplied'}</td>
+      <td><a href="/county-mapper/counties/${encodeURIComponent(c.name)}">Open profile</a></td>
+    </tr>`).join('');
+  }
+
+  function filterRows() {
+    const q = document.getElementById('q').value.toLowerCase();
+    render(all.filter(c => c.name.toLowerCase().includes(q)));
+  }
+
+  init();
+</script>
+{% endblock %}
