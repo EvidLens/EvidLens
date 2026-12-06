@@ -1,1 +1,83 @@
-{% extends "base.html" %}{% block content %}<div class="card"><h3>Market distribution analysis</h3><p class="muted">Query an imported market indicator to inspect its county distribution.</p><div class="toolbar"><input id="indicator" placeholder="Exact indicator name"><button class="btn" onclick="run()">Analyse</button><a class="btn alt" href="/api/county-mapper/export/indicators.csv?indicator=" id="export">CSV export</a></div><div class="tablewrap"><table><thead><tr><th>County</th><th>Value</th><th>Unit</th><th>Source</th><th>Period</th></tr></thead><tbody id="rows"></tbody></table></div></div>{% endblock %}{% block scripts %}<script>async function run(){let v=indicator.value.trim();if(!v)return;let a=await cmFetch('/indicators?indicator='+encodeURIComponent(v));rows.innerHTML=a.map(x=>`<tr><td>${cmEscape(x.county)}</td><td>${x.value??'—'}</td><td>${cmEscape(x.unit||'')}</td><td>${cmEscape(x.source||'Not recorded')}</td><td>${cmEscape(x.period||'')}</td></tr>`).join('');export.href='/api/county-mapper/export/indicators.csv?indicator='+encodeURIComponent(v)}</script>{% endblock %}
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>Market Distribution Analysis</h2>
+  <p class="muted">Query an imported market indicator to inspect its county distribution. Chart + table are drawn ONLY from <code>cm_indicators</code> — no invented values. If no data, it says so.</p>
+
+  <div class="toolbar" style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0">
+    <input id="indicator" placeholder="Exact indicator name e.g. Poverty Rate" value="Poverty Rate" style="flex:1;min-width:180px">
+    <button class="btn" onclick="run()">Analyse</button>
+    <a class="btn alt" href="/api/county-mapper/export/indicators.csv?indicator=Poverty%20Rate" id="export">CSV export</a>
+  </div>
+
+  <canvas id="chart" height="120"></canvas>
+  <p id="meta" class="muted" style="margin:8px 0"></p>
+
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>County</th><th>Value</th><th>Unit</th><th>Source</th><th>Period</th><th>Link</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="6">Click Analyse</td></tr></tbody>
+    </table>
+  </div>
+
+  <p class="muted" style="margin-top:12px">Source shown per row. Upload a CSV with <code>county,indicator,value,unit,source_name,source_url,reference_period</code> to populate this page.</p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+// Fallbacks if base.html does not define cmFetch / cmEscape
+if (typeof cmFetch === 'undefined') {
+  window.cmFetch = async (url, opts) => {
+    let r = await fetch('/api/county-mapper' + url, {headers: {'Content-Type': 'application/json'}, ...(opts || {})});
+    return r.json();
+  };
+}
+if (typeof cmEscape === 'undefined') {
+  window.cmEscape = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+let chart = null;
+
+async function run() {
+  let v = document.getElementById('indicator').value.trim();
+  if (!v) return;
+  let rowsEl = document.getElementById('rows');
+  let metaEl = document.getElementById('meta');
+  rowsEl.innerHTML = '<tr><td colspan="6">Loading...</td></tr>';
+  try {
+    let a = await cmFetch('/indicators?indicator=' + encodeURIComponent(v));
+    document.getElementById('export').href = '/api/county-mapper/export/indicators.csv?indicator=' + encodeURIComponent(v);
+
+    if (!a.length) {
+      metaEl.textContent = `No real observations for "${v}" — upload a dataset.`;
+      rowsEl.innerHTML = '<tr><td colspan="6">No real observations — upload a dataset.</td></tr>';
+      if (chart) { chart.destroy(); chart = null; }
+      return;
+    }
+
+    let sources = [...new Set(a.map(x => x.source || 'Not supplied'))].join(', ');
+    let periods = [...new Set(a.map(x => x.period || 'Not supplied'))].join(', ');
+    metaEl.textContent = `${a.length} counties — Source(s): ${sources} | Period(s): ${periods}`;
+
+    rowsEl.innerHTML = a.map(x => `<tr>
+      <td>${cmEscape(x.county)}</td><td>${x.value ?? '—'}</td><td>${cmEscape(x.unit || '')}</td>
+      <td>${cmEscape(x.source || 'Not supplied')}</td><td>${cmEscape(x.period || 'Not supplied')}</td>
+      <td>${x.source_url ? `<a href="${x.source_url}" target="_blank" rel="noopener">Source</a>` : '—'}</td>
+    </tr>`).join('');
+
+    if (chart) chart.destroy();
+    chart = new Chart(document.getElementById('chart'), {
+      type: 'bar',
+      data: {labels: a.map(x => x.county), datasets: [{label: v, data: a.map(x => x.value ?? 0)}]},
+      options: {responsive: true, plugins: {legend: {display: true}}, scales: {y: {beginAtZero: true}}}
+    });
+  } catch (e) {
+    rowsEl.innerHTML = '<tr><td colspan="6">Error: ' + cmEscape(String(e)) + '</td></tr>';
+  }
+}
+
+run();
+</script>
+{% endblock %}
