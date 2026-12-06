@@ -1,1 +1,64 @@
-{% extends "base.html" %}{% block content %}<div class="card"><h2>AI Geographic Intelligence</h2><p class="muted">Generate evidence-grounded summaries from available records. No AI model is invoked unless connected by your host application.</p><div class="notice">AI generation is not enabled by this module alone. This page provides an evidence inventory for an AI service connected by your EvidLens application.</div><button class="btn" onclick="load()">Build evidence summary</button><pre id="out"></pre><script>async function load(){let [d,c]=await Promise.all([cmFetch('/datasets'),cmFetch('/counties')]);out.textContent=JSON.stringify({county_register_count:c.length,datasets:d.map(x=>({name:x.name,category:x.category,source:x.source,period:x.period,rows:x.rows})),note:'No conclusions are generated from missing data.'},null,2)}</script></div>{% endblock %}
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>AI Geographic Intelligence</h2>
+  <p class="muted">Evidence-grounded only. No invented numbers. Every claim must cite source + period. If no data exists, it says so — it does not guess.</p>
+
+  <div class="toolbar" style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0">
+    <input id="county" placeholder="County e.g. Nyeri (blank = national)" style="flex:1;min-width:180px">
+    <button class="btn" onclick="load()">Generate Summary</button>
+    <button class="btn alt" onclick="loadEvidence()">Evidence Inventory Only</button>
+  </div>
+
+  <p id="modelLine" class="muted"></p>
+  <pre id="out">Click "Generate Summary"</pre>
+
+  <h3 style="margin-top:16px">Evidence Inventory</h3>
+  <pre id="inv">Click "Evidence Inventory Only"</pre>
+
+  <p class="muted" style="margin-top:12px">How it works: <code>POST /api/county-mapper/ai/summary</code> sends ONLY rows from <code>cm_indicators</code> + <code>cm_datasets</code> to the LLM (if <code>OPENAI_API_KEY</code> is set). If no key, it returns a transparent evidence-template summary. No conclusion is drawn where data is missing.</p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Fallbacks if base.html does not define cmFetch / cmEscape
+if (typeof cmFetch === 'undefined') {
+  window.cmFetch = async (url, opts) => {
+    let r = await fetch('/api/county-mapper' + url, {headers: {'Content-Type': 'application/json'}, ...(opts || {})});
+    return r.json();
+  };
+}
+if (typeof cmEscape === 'undefined') {
+  window.cmEscape = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+async function load() {
+  let out = document.getElementById('out');
+  let modelLine = document.getElementById('modelLine');
+  let county = document.getElementById('county').value || "";
+  out.textContent = 'Generating — using only real evidence...';
+  modelLine.textContent = '';
+  try {
+    let d = await cmFetch('/ai/summary', {method: 'POST', body: JSON.stringify({county})});
+    modelLine.textContent = `Model: ${d.model || 'unknown'} | Grounded: ${d.grounded ? 'Yes' : 'No'} | County: ${county || 'Kenya (national)'}`;
+    out.textContent = (d.summary || 'No summary returned.') + "\n\n--- EVIDENCE ---\n" + JSON.stringify(d.evidence, null, 2);
+  } catch (e) {
+    out.textContent = 'Error: ' + String(e);
+  }
+}
+
+async function loadEvidence() {
+  let inv = document.getElementById('inv');
+  inv.textContent = 'Loading...';
+  try {
+    let [d, c] = await Promise.all([cmFetch('/datasets'), cmFetch('/counties')]);
+    inv.textContent = JSON.stringify({
+      county_register_count: c.length,
+      datasets: d.map(x => ({name: x.name, category: x.category, source: x.source || 'Not supplied', source_url: x.source_url || '', period: x.period || 'Not supplied', rows: x.rows})),
+      note: 'No conclusions are generated from missing data. Add a dataset to expand coverage.'
+    }, null, 2);
+  } catch (e) { inv.textContent = 'Error: ' + String(e); }
+}
+</script>
+{% endblock %}
