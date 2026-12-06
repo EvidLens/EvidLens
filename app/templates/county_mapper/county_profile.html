@@ -1,3 +1,40 @@
-{% extends "base.html" %}{% block content %}<div class="card"><h2>County profile</h2><p>This profile is populated from verified datasets registered in County Mapper.</p><div id="profile"></div></div>{% endblock %}{% block scripts %}<script>
-const name={{ county_name|tojson }};(async()=>{try{const d=await cmFetch('/counties/'+encodeURIComponent(name));profile.innerHTML='<h2>'+cmEscape(d.county.name)+'</h2><p>Population: '+(d.county.population??'Not supplied')+'</p><p>Area: '+(d.county.area_km2??'Not supplied')+'</p><h3>Available indicators</h3>'+d.indicators.map(x=>'<p>'+cmEscape(x.indicator)+': '+(x.value??'—')+' ('+x.observations+' records)</p>').join('')}catch(e){profile.textContent=e.message}})();
-</script>{% endblock %}
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>County profile</h2>
+  <p class="muted">This profile is populated from verified datasets registered in County Mapper. Blank means not supplied — never invented.</p>
+  <div id="profile">Loading...</div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const name = {{ county_name|tojson }};
+
+  (async () => {
+    try {
+      const d = await cmFetch('/counties/' + encodeURIComponent(name));
+      const c = d.county || {};
+      const inds = d.indicators || [];
+
+      profile.innerHTML =
+        '<h2>' + cmEscape(c.name || name) + '</h2>' +
+        '<p><strong>Code:</strong> ' + cmEscape(c.code || 'Not supplied') + '</p>' +
+        '<p><strong>Capital:</strong> ' + cmEscape(c.capital || 'Not supplied') + '</p>' +
+        '<p><strong>Population:</strong> ' + (c.population ?? 'Not supplied') + '</p>' +
+        '<p><strong>Area km²:</strong> ' + (c.area_km2 ?? 'Not supplied') + '</p>' +
+        '<h3>Available indicators</h3>' +
+        (inds.length
+          ? inds.map(x => '<p>' + cmEscape(x.indicator) + ': <strong>' + (x.value ?? 'Not supplied') + '</strong>' +
+              (x.unit ? ' ' + cmEscape(x.unit) : '') +
+              ' (' + (x.observations ?? 1) + ' records)' +
+              (x.source ? ' — ' + (x.source_url ? '<a href="' + x.source_url + '" target="_blank" rel="noopener">' + cmEscape(x.source) + '</a>' : cmEscape(x.source)) : ' — Source not supplied') +
+              (x.period || x.reference_period ? ' — ' + cmEscape(x.period || x.reference_period) : ' — Period not supplied') +
+              '</p>').join('')
+          : '<p class="muted">No indicators for this county yet. Upload a dataset with this county name in Data Upload.</p>');
+    } catch (e) {
+      profile.textContent = 'Error: ' + e.message;
+    }
+  })();
+</script>
+{% endblock %}
