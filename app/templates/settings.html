@@ -35,6 +35,9 @@ body.dark .section-card,body.dark .setting-control input:not([type=checkbox]),bo
 body.dark .setting-title{color:#F1F5F9}body.dark .setting-description,body.dark .section-header p{color:#94A3B8}
 body.dark .setting-row,body.dark .section-header{border-color:#334155}body.dark .setting-row:hover{background:#253449}
 body.dark header{background:#1E293B!important;border-color:#334155!important}body.dark #pageDescription{color:#94A3B8}body.dark .danger-btn{background:#3A2028}
+.modal{position:fixed;inset:0;background:#0008;display:none;align-items:center;justify-content:center;z-index:60;padding:16px}
+.modal.open{display:flex}.modal-box{background:white;border-radius:12px;width:100%;max-width:520px;padding:22px}
+body.dark .modal-box{background:#1E293B}
 </style>
 </head>
 <body>
@@ -48,16 +51,16 @@ body.dark header{background:#1E293B!important;border-color:#334155!important}bod
   </div>
   <div class="px-4 py-5">
     <p class="text-[10px] text-slate-500 uppercase tracking-widest mb-3 px-2">Workspace</p>
-    <button class="nav-item" onclick="showNotice('Dashboard navigation is ready for integration.')"><i data-lucide="layout-dashboard" size="17"></i>Dashboard</button>
-    <button class="nav-item" onclick="showNotice('Your research modules will open here.')"><i data-lucide="chart-no-axes-combined" size="17"></i>Intelligence Modules</button>
-    <button class="nav-item" onclick="showNotice('Your saved reports will open here.')"><i data-lucide="file-chart-column" size="17"></i>Reports</button>
+    <button class="nav-item" onclick="window.location.href='/'"><i data-lucide="layout-dashboard" size="17"></i>Dashboard</button>
+    <button class="nav-item" onclick="window.location.href='/competitive'"><i data-lucide="chart-no-axes-combined" size="17"></i>Intelligence Modules</button>
+    <button class="nav-item" onclick="window.location.href='/reports'"><i data-lucide="file-chart-column" size="17"></i>Reports</button>
     <p class="text-[10px] text-slate-500 uppercase tracking-widest mt-7 mb-3 px-2">Configuration</p>
     <div id="sidebarNavigation"></div>
     <p class="text-[10px] text-slate-500 uppercase tracking-widest mt-7 mb-3 px-2">Account</p>
     <button class="nav-item" onclick="showSection('account-actions')"><i data-lucide="user-round" size="17"></i>Account Actions</button>
   </div>
   <div class="px-5 py-5 border-t border-white/10 mt-4">
-    <div class="flex items-center gap-3"><div class="w-9 h-9 rounded-full bg-teal text-navy font-bold flex items-center justify-center text-sm">JM</div><div><p class="text-sm font-semibold">Account User</p><p class="text-[10px] text-slate-400">Administrator</p></div></div>
+    <div class="flex items-center gap-3"><div class="w-9 h-9 rounded-full bg-teal text-navy font-bold flex items-center justify-center text-sm" id="sidebarInitials">JM</div><div><p class="text-sm font-semibold" id="sidebarName">Account User</p><p class="text-[10px] text-slate-400" id="sidebarPlan">Administrator</p></div></div>
   </div>
 </aside>
 <main class="main">
@@ -68,8 +71,8 @@ body.dark header{background:#1E293B!important;border-color:#334155!important}bod
   </div>
   <div class="flex items-center gap-3">
     <button onclick="toggleDarkMode()" class="p-2 rounded-lg hover:bg-gray-100" title="Toggle appearance"><i data-lucide="moon" size="18"></i></button>
-    <button onclick="showNotice('Notification centre integration pending.')" class="p-2 rounded-lg hover:bg-gray-100 relative"><i data-lucide="bell" size="18"></i><span class="absolute top-1 right-1 w-2 h-2 bg-teal rounded-full"></span></button>
-    <div class="w-8 h-8 bg-navy text-white rounded-full flex items-center justify-center text-xs font-bold">JM</div>
+    <button onclick="window.location.href='/notifications'" class="p-2 rounded-lg hover:bg-gray-100 relative"><i data-lucide="bell" size="18"></i><span class="absolute top-1 right-1 w-2 h-2 bg-teal rounded-full"></span></button>
+    <div class="w-8 h-8 bg-navy text-white rounded-full flex items-center justify-center text-xs font-bold" id="topInitials">JM</div>
   </div>
 </header>
 <div class="content p-7 max-w-[1450px] mx-auto">
@@ -78,8 +81,8 @@ body.dark header{background:#1E293B!important;border-color:#334155!important}bod
     <div class="page-actions flex items-center gap-2"><button class="secondary-btn" onclick="resetSettings()">Reset changes</button><button class="primary-btn flex items-center gap-2" onclick="saveSettings()"><i data-lucide="save" size="15"></i>Save changes</button></div>
   </div>
   <div id="overview" class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-7">
-    <div class="bg-white border border-gray-200 rounded-xl p-5"><div class="flex justify-between"><span class="text-xs text-gray-500">Account status</span><i data-lucide="shield-check" class="text-teal" size="19"></i></div><p class="font-bold text-lg mt-3">Active</p><p class="text-[11px] text-gray-400 mt-1">Your account is operational</p></div>
-    <div class="bg-white border border-gray-200 rounded-xl p-5"><div class="flex justify-between"><span class="text-xs text-gray-500">Subscription</span><i data-lucide="credit-card" class="text-teal" size="19"></i></div><p class="font-bold text-lg mt-3">Current Plan</p><p class="text-[11px] text-gray-400 mt-1">Plan details available in billing</p></div>
+    <div class="bg-white border border-gray-200 rounded-xl p-5"><div class="flex justify-between"><span class="text-xs text-gray-500">Account status</span><i data-lucide="shield-check" class="text-teal" size="19"></i></div><p class="font-bold text-lg mt-3" id="accountStatus">Active</p><p class="text-[11px] text-gray-400 mt-1" id="accountEmail">Your account is operational</p></div>
+    <div class="bg-white border border-gray-200 rounded-xl p-5"><div class="flex justify-between"><span class="text-xs text-gray-500">Subscription</span><i data-lucide="credit-card" class="text-teal" size="19"></i></div><p class="font-bold text-lg mt-3" id="planName">Current Plan</p><p class="text-[11px] text-gray-400 mt-1">Plan details available in billing</p></div>
     <div class="bg-white border border-gray-200 rounded-xl p-5"><div class="flex justify-between"><span class="text-xs text-gray-500">Configuration</span><i data-lucide="sliders-horizontal" class="text-teal" size="19"></i></div><p class="font-bold text-lg mt-3" id="settingCount">116</p><p class="text-[11px] text-gray-400 mt-1">Available settings and controls</p></div>
   </div>
   <div class="bg-white border border-gray-200 rounded-xl p-3 mb-6 flex items-center gap-3">
@@ -94,6 +97,16 @@ body.dark header{background:#1E293B!important;border-color:#334155!important}bod
 </div>
 </main>
 <div id="toast" class="fixed bottom-5 right-5 bg-navy text-white px-5 py-3 rounded-lg shadow-xl text-sm hidden z-50"></div>
+
+<!-- Generic modal for Password / Invite / API Key / etc -->
+<div id="modal" class="modal" onclick="if(event.target===this)closeModal()">
+  <div class="modal-box">
+    <div class="flex justify-between items-center mb-4"><h3 id="modalTitle" class="font-bold text-base">Configure</h3><button onclick="closeModal()" class="p-1">✕</button></div>
+    <div id="modalBody"></div>
+    <div class="flex justify-end gap-2 mt-5"><button class="secondary-btn" onclick="closeModal()">Cancel</button><button id="modalSaveBtn" class="primary-btn" onclick="submitModal()">Save</button></div>
+  </div>
+</div>
+
 <script>
 const categories = [
 {id:'account',title:'Profile & Account',icon:'user-round',description:'Manage your personal identity and account information.',items:[
@@ -128,96 +141,258 @@ const categories = [
 ['Logout','Sign out of your account.','logout'],['Delete Account','Permanently request account deletion.','delete']]}
 ];
 
-let activeSection='account',savedValues={};
-const navigation=document.getElementById('sidebarNavigation'),content=document.getElementById('settingsContent');
+// UI key (category-index) -> backend key
+const KEY_MAP = {
+  'account-0':'full_name','account-2':'email','account-3':'phone',
+  'security-0':'security_privacy','security-1':'two_factor',
+  'notifications-0':'notifications','notifications-1':'email_notifications','notifications-2':'push_notifications',
+  'notifications-3':'in_app_notifications','notifications-4':'research_alerts','notifications-5':'report_notifications','notifications-6':'system_announcements',
+  'appearance-1':'light_mode','appearance-2':'dark_mode','appearance-3':'system_theme',
+  'appearance-5':'language','appearance-6':'font_size','appearance-7':'dashboard_layout',
+  'preferences-1':'country','preferences-3':'currency','preferences-4':'timezone',
+  'preferences-5':'date_format','preferences-6':'time_format','preferences-7':'number_format',
+  'preferences-8':'measurement_units','preferences-10':'default_report_format','preferences-11':'default_export_format',
+  'reports-5':'confidentiality_label',
+  'research-2':'geographic_coverage','research-3':'sector_classifications',
+  'ai-1':'ai_model','ai-2':'ai_usage_controls',
+  'data-5':'data_retention',
+};
+const REVERSE_MAP = Object.fromEntries(Object.entries(KEY_MAP).map(([k,v])=>[v,k]));
+
+const ROUTE_MAP = {
+  'Team Members':'/workspaces','Invite Members':'/workspaces','Workspace Profile':'/workspaces','Team & Workspace Management':'/workspaces','Workspace Management':'/workspaces','User Roles':'/workspaces','Role Permissions':'/workspaces','Access Control':'/workspaces','Organization Information':'/workspaces',
+  'Current Subscription':'/pricing','Subscription & Billing':'/pricing','Subscription Upgrade':'/pricing','Subscription Downgrade':'/pricing','Payment Methods':'/pricing','Billing Information':'/pricing','Billing History':'/pricing','Invoices & Receipts':'/pricing','Subscription Renewal':'/pricing','Usage & Quota Management':'/pricing',
+  'Report Templates':'/reports','Report Configuration':'/reports','Report Export Preferences':'/reports',
+  'Saved Analyses':'/analysis/search','Data Export':'/reports',
+  'Help Centre':'/help','Contact Support':'/help','Frequently Asked Questions':'/help','Terms & Conditions':'/terms','Privacy Policy':'/privacy','About EvidLens':'/about','System Status':'/health',
+  'Dashboard Layout':'/','Default Dashboard':'/',
+};
+
+let activeSection='account', savedValues={}, currentModalAction=null, modalData={};
+
+const navigation=document.getElementById('sidebarNavigation'), content=document.getElementById('settingsContent');
 categories.forEach(category=>{
- const button=document.createElement('button');button.className='nav-item';button.dataset.section=category.id;
- button.innerHTML=`<i data-lucide="${category.icon}" size="17"></i><span class="flex-1">${category.title}</span><span class="text-[10px] opacity-60">${category.items.length}</span>`;
- button.onclick=()=>showSection(category.id);navigation.appendChild(button);
+  const button=document.createElement('button'); button.className='nav-item'; button.dataset.section=category.id;
+  button.innerHTML=`<i data-lucide="${category.icon}" size="17"></i><span class="flex-1">${category.title}</span><span class="text-[10px] opacity-60">${category.items.length}</span>`;
+  button.onclick=()=>showSection(category.id); navigation.appendChild(button);
 });
+
 function renderSettings(list=categories){
- content.innerHTML='';
- list.forEach(category=>{
-  const card=document.createElement('section');card.className='section-card';card.id='section-'+category.id;
-  card.innerHTML=`<div class="section-header"><div class="flex items-center gap-3"><div class="w-9 h-9 bg-teal/10 rounded-lg flex items-center justify-center text-teal"><i data-lucide="${category.icon}" size="19"></i></div><div><h3>${category.title}</h3><p>${category.description}</p></div></div></div><div class="settings-list"></div>`;
-  const listElement=card.querySelector('.settings-list');
-  category.items.forEach((item,index)=>{
-   const [name,description,type]=item,key=category.id+'-'+index;
-   const row=document.createElement('div');row.className='setting-row';
-   row.innerHTML=`<div class="flex-1 min-w-0"><div class="setting-title">${name}</div><div class="setting-description">${description}</div></div><div class="setting-control" id="control-${key}"></div>`;
-   listElement.appendChild(row);renderControl(row.querySelector('.setting-control'),key,type,name);
+  content.innerHTML='';
+  list.forEach(category=>{
+    const card=document.createElement('section'); card.className='section-card'; card.id='section-'+category.id;
+    card.innerHTML=`<div class="section-header"><div class="flex items-center gap-3"><div class="w-9 h-9 bg-teal/10 rounded-lg flex items-center justify-center text-teal"><i data-lucide="${category.icon}" size="19"></i></div><div><h3>${category.title}</h3><p>${category.description}</p></div></div></div><div class="settings-list"></div>`;
+    const listElement=card.querySelector('.settings-list');
+    category.items.forEach((item,index)=>{
+      const [name,description,type]=item, key=category.id+'-'+index;
+      const row=document.createElement('div'); row.className='setting-row';
+      row.innerHTML=`<div class="flex-1 min-w-0"><div class="setting-title">${name}</div><div class="setting-description">${description}</div></div><div class="setting-control" id="control-${key}"></div>`;
+      listElement.appendChild(row); renderControl(row.querySelector('.setting-control'),key,type,name);
+    });
+    content.appendChild(card);
   });
-  content.appendChild(card);
- });
- lucide.createIcons();
+  lucide.createIcons();
 }
 function renderControl(container,key,type,name){
- const stored=savedValues[key];
- if(type==='toggle'){
-  const checked=stored!==undefined?stored:false;
-  container.innerHTML=`<label class="switch"><input type="checkbox" ${checked?'checked':''} onchange="updateValue('${key}',this.checked)"><span class="slider"></span></label>`;
- }else if(type.startsWith('select:')){
-  const options=type.substring(7).split('|'),value=stored!==undefined?stored:options[0];
-  container.innerHTML=`<select onchange="updateValue('${key}',this.value)">${options.map(option=>`<option value="${option}" ${value===option?'selected':''}>${option}</option>`).join('')}</select>`;
- }else if(type==='email'||type==='tel'||type==='text'){
-  container.innerHTML=`<input type="${type}" placeholder="Enter ${name.toLowerCase()}" value="${escapeAttr(stored||'')}" onchange="updateValue('${key}',this.value)">`;
- }else if(type==='readonly'){
-  container.innerHTML='<span class="text-xs text-gray-500">Version 1.0</span>';
- }else if(type==='logout'){
-  container.innerHTML='<button class="secondary-btn" onclick="logoutUser()">Logout</button>';
- }else if(type==='delete'){
-  container.innerHTML='<button class="danger-btn" onclick="deleteAccount()">Delete account</button>';
- }else{
-  container.innerHTML=`<button class="secondary-btn flex items-center gap-2 justify-center w-full" onclick="openSetting('${name.replace(/'/g,"\\'")}')">Configure <i data-lucide="chevron-right" size="14"></i></button>`;
- }
+  const stored=savedValues[key];
+  if(type==='toggle'){
+    const checked=stored!==undefined?stored:false;
+    container.innerHTML=`<label class="switch"><input type="checkbox" ${checked?'checked':''} onchange="updateValue('${key}',this.checked)"><span class="slider"></span></label>`;
+  }else if(type.startsWith('select:')){
+    const options=type.substring(7).split('|'), value=stored!==undefined?stored:options[0];
+    container.innerHTML=`<select onchange="updateValue('${key}',this.value)">${options.map(o=>`<option value="${o}" ${value===o?'selected':''}>${o}</option>`).join('')}</select>`;
+  }else if(type==='email'||type==='tel'||type==='text'){
+    const readonly = (key==='account-2') ? 'readonly style="background:#F5F7FA"' : '';
+    container.innerHTML=`<input type="${type}" placeholder="Enter ${name.toLowerCase()}" value="${escapeAttr(stored||'')}" onchange="updateValue('${key}',this.value)" ${readonly}>`;
+  }else if(type==='readonly'){
+    container.innerHTML='<span class="text-xs text-gray-500">Version 2.6.4</span>';
+  }else if(type==='logout'){
+    container.innerHTML='<button class="secondary-btn" onclick="logoutUser()">Logout</button>';
+  }else if(type==='delete'){
+    container.innerHTML='<button class="danger-btn" onclick="deleteAccount()">Delete account</button>';
+  }else{
+    container.innerHTML=`<button class="secondary-btn flex items-center gap-2 justify-center w-full" onclick="openSetting('${name.replace(/'/g,"\\'")}')">Configure <i data-lucide="chevron-right" size="14"></i></button>`;
+  }
 }
-function escapeAttr(value){return String(value).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function escapeAttr(v){ return String(v).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 function showSection(id){
- activeSection=id;const category=categories.find(c=>c.id===id);if(!category)return;
- document.querySelectorAll('.nav-item[data-section]').forEach(button=>button.classList.toggle('active',button.dataset.section===id));
- document.getElementById('overview').style.display='none';document.getElementById('pageDescription').textContent=category.description;
- document.getElementById('searchInput').value='';renderSettings([category]);
- if(window.innerWidth<=900)toggleSidebar();
+  activeSection=id; const category=categories.find(c=>c.id===id); if(!category) return;
+  document.querySelectorAll('.nav-item[data-section]').forEach(b=>b.classList.toggle('active',b.dataset.section===id));
+  document.getElementById('overview').style.display='none'; document.getElementById('pageDescription').textContent=category.description;
+  document.getElementById('searchInput').value=''; renderSettings([category]);
+  if(window.innerWidth<=900) toggleSidebar();
 }
 function searchSettings(){
- const query=document.getElementById('searchInput').value.toLowerCase().trim();
- document.getElementById('overview').style.display=query?'none':'grid';
- if(!query){showSection(activeSection);return;}
- const results=categories.map(category=>({...category,items:category.items.filter(item=>item.join(' ').toLowerCase().includes(query))})).filter(category=>category.items.length);
- renderSettings(results);document.getElementById('pageDescription').textContent=`${results.reduce((n,c)=>n+c.items.length,0)} matching settings found.`;
- document.querySelectorAll('.nav-item[data-section]').forEach(button=>button.classList.remove('active'));
+  const query=document.getElementById('searchInput').value.toLowerCase().trim();
+  document.getElementById('overview').style.display=query?'none':'grid';
+  if(!query){ showSection(activeSection); return; }
+  const results=categories.map(c=>({...c, items:c.items.filter(it=>it.join(' ').toLowerCase().includes(query))})).filter(c=>c.items.length);
+  renderSettings(results); document.getElementById('pageDescription').textContent=`${results.reduce((n,c)=>n+c.items.length,0)} matching settings found.`;
+  document.querySelectorAll('.nav-item[data-section]').forEach(b=>b.classList.remove('active'));
 }
-function updateValue(key,value){savedValues[key]=value;}
-function saveSettings(){
- try{localStorage.setItem('evidlens_settings',JSON.stringify(savedValues));showToast('Settings saved successfully in this browser.');}
- catch(error){showToast('Unable to save settings in this browser.');}
+function updateValue(key,value){
+  savedValues[key]=value;
+  // Live apply appearance without waiting for Save
+  if(key==='appearance-2' || key==='appearance-1') applySettings();
+  if(key==='appearance-6') applySettings();
 }
-function loadSettings(){
- try{const stored=localStorage.getItem('evidlens_settings');if(stored)savedValues=JSON.parse(stored)||{};}
- catch(error){savedValues={};}
+function applySettings(){
+  const dark = !!savedValues['appearance-2'];
+  document.body.classList.toggle('dark', dark);
+  const fs = savedValues['appearance-6'];
+  document.documentElement.style.fontSize = fs==='Small' ? '14px' : fs==='Large' ? '18px' : '16px';
 }
-function resetSettings(){
- if(!confirm('Reset all locally saved settings?'))return;
- savedValues={};localStorage.removeItem('evidlens_settings');renderSettings(categories.filter(c=>c.id===activeSection));showToast('Settings reset.');
+
+// --- REAL BACKEND ---
+async function loadSettings(){
+  try{
+    const r = await fetch('/api/settings');
+    if(!r.ok) return;
+    const d = await r.json();
+    if(!d.settings) return;
+    savedValues = {};
+    for(const [bk, val] of Object.entries(d.settings)){
+      const uiKey = REVERSE_MAP[bk] || bk;
+      savedValues[uiKey] = val;
+    }
+    if(d.settings.plan_code){
+      document.getElementById('planName').textContent = d.settings.plan_code;
+      document.getElementById('sidebarPlan').textContent = d.settings.plan_code + ' Plan';
+    }
+    if(d.settings.email) document.getElementById('accountEmail').textContent = d.settings.email;
+    if(d.settings.full_name){
+      document.getElementById('sidebarName').textContent = d.settings.full_name;
+      const initials = d.settings.full_name.split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
+      document.getElementById('sidebarInitials').textContent = initials;
+      document.getElementById('topInitials').textContent = initials;
+    }
+    applySettings();
+  }catch(e){ console.log('settings load failed', e); }
 }
-function openSetting(name){showToast(name+' configuration requires its dedicated module.');}
+async function saveSettings(){
+  const backend = {};
+  for(const [uiKey, val] of Object.entries(savedValues)){
+    backend[KEY_MAP[uiKey] || uiKey] = val;
+  }
+  try{
+    const r = await fetch('/api/settings', {method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({settings: backend})});
+    if(r.ok) showToast('Settings saved.');
+    else showToast('Save failed - please login again.');
+  }catch(e){ showToast('Save failed.'); }
+}
+async function resetSettings(){
+  if(!confirm('Reset all settings to defaults?')) return;
+  savedValues = {};
+  await saveSettings();
+  await loadSettings();
+  renderSettings(categories.filter(c=>c.id===activeSection));
+  showToast('Settings reset.');
+}
 function toggleDarkMode(){
- document.body.classList.toggle('dark');localStorage.setItem('evidlens_dark_mode',document.body.classList.contains('dark'));
+  const isDark = !document.body.classList.contains('dark');
+  updateValue('appearance-2', isDark); updateValue('appearance-1', !isDark);
+  applySettings(); saveSettings();
+  renderSettings(categories.filter(c=>c.id===activeSection));
 }
-if(localStorage.getItem('evidlens_dark_mode')==='true')document.body.classList.add('dark');
 function toggleSidebar(){
- document.getElementById('sidebar').classList.toggle('open');document.getElementById('mobileOverlay').classList.toggle('show');
+  document.getElementById('sidebar').classList.toggle('open'); document.getElementById('mobileOverlay').classList.toggle('show');
 }
-function showToast(message){
- const toast=document.getElementById('toast');toast.textContent=message;toast.classList.remove('hidden');
- clearTimeout(window.toastTimer);window.toastTimer=setTimeout(()=>toast.classList.add('hidden'),3000);
+function showToast(msg){
+  const toast=document.getElementById('toast'); toast.textContent=msg; toast.classList.remove('hidden');
+  clearTimeout(window.toastTimer); window.toastTimer=setTimeout(()=>toast.classList.add('hidden'),3000);
 }
-function showNotice(message){showToast(message);}
-function logoutUser(){if(confirm('Are you sure you want to log out?'))showToast('Connect this action to your authentication backend.');}
-function deleteAccount(){if(confirm('Are you sure? Account deletion is permanent and may remove associated data.'))showToast('Connect this action to your secure account deletion workflow.');}
-loadSettings();
-document.getElementById('settingCount').textContent=categories.reduce((total,category)=>total+category.items.length,0);
-renderSettings(categories.filter(c=>c.id===activeSection));
+function showNotice(msg){ showToast(msg); }
+function logoutUser(){ if(confirm('Are you sure you want to log out?')) window.location.href='/auth/logout'; }
+async function deleteAccount(){
+  if(!confirm('Are you sure? This will deactivate your account.')) return;
+  if(!confirm('Click OK again to confirm deactivation.')) return;
+  const r = await fetch('/api/settings/account', {method:'DELETE'});
+  if(r.ok) window.location.href='/auth/logout';
+  else showToast('Delete failed.');
+}
+
+// --- Modal for Configure actions that need input ---
+function openModal(title, html, action){
+  document.getElementById('modalTitle').textContent = title;
+  document.getElementById('modalBody').innerHTML = html;
+  currentModalAction = action;
+  document.getElementById('modal').classList.add('open');
+}
+function closeModal(){ document.getElementById('modal').classList.remove('open'); currentModalAction=null; }
+async function submitModal(){
+  const data = {};
+  document.querySelectorAll('#modalBody input, #modalBody select, #modalBody textarea').forEach(el=>{ data[el.name||el.id] = el.value; });
+  try{
+    if(currentModalAction==='password'){
+      if(!data.new_password || data.new_password.length < 8) return showToast('Password must be 8+ characters.');
+      if(data.new_password !== data.confirm_password) return showToast('Passwords do not match.');
+      const r = await fetch('/api/settings/password', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(data)});
+      showToast(r.ok ? 'Password updated.' : 'Password update failed.');
+    } else if(currentModalAction==='invite'){
+      const r = await fetch('/api/settings/invite', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(data)});
+      showToast(r.ok ? 'Invite sent.' : 'Invite failed.');
+    } else if(currentModalAction==='api-key'){
+      const r = await fetch('/api/settings/api-keys', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(data)});
+      const d = await r.json().catch(()=>({}));
+      if(d.api_key) { document.getElementById('modalBody').innerHTML = `<p class="text-sm">Copy your key now - it will not be shown again:</p><p class="font-mono bg-gray-100 p-3 rounded mt-2 break-all">${d.api_key}</p>`; return; }
+      showToast(r.ok ? 'API key created.' : 'Failed.');
+    } else if(currentModalAction==='webhook'){
+      const r = await fetch('/api/settings/webhooks', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(data)});
+      showToast(r.ok ? 'Webhook saved.' : 'Failed.');
+    } else if(currentModalAction==='feedback'){
+      const r = await fetch('/api/settings/feedback', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(data)});
+      showToast(r.ok ? 'Feedback sent. Thank you!' : 'Failed.');
+    } else if(currentModalAction==='report-branding'){
+      const r = await fetch('/api/settings', {method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({settings: data})});
+      showToast(r.ok ? 'Branding saved.' : 'Failed.');
+    } else {
+      await saveSettings(); showToast('Saved.');
+    }
+  }catch(e){ showToast('Save failed.'); }
+  if(currentModalAction!=='api-key') closeModal();
+}
+
+function openSetting(name){
+  // Input modals first
+  if(name==='Password Management'){
+    openModal('Change Password', `<label class="text-xs">Current password</label><input id="current_password" name="current_password" type="password" class="w-full border rounded p-2 mb-3"><label class="text-xs">New password</label><input id="new_password" name="new_password" type="password" class="w-full border rounded p-2 mb-3"><label class="text-xs">Confirm new password</label><input id="confirm_password" name="confirm_password" type="password" class="w-full border rounded p-2">`, 'password'); return;
+  }
+  if(name==='Invite Members'){
+    openModal('Invite Member', `<label class="text-xs">Email</label><input id="email" name="email" type="email" class="w-full border rounded p-2 mb-3"><label class="text-xs">Role</label><select id="role" name="role" class="w-full border rounded p-2"><option>Viewer</option><option>Editor</option><option>Admin</option></select>`, 'invite'); return;
+  }
+  if(name==='API Keys'){
+    openModal('Create API Key', `<label class="text-xs">Key name</label><input id="name" name="name" class="w-full border rounded p-2 mb-3" placeholder="e.g. My integration"><label class="text-xs">Workspace</label><input id="workspace" name="workspace" class="w-full border rounded p-2" placeholder="default">`, 'api-key'); return;
+  }
+  if(name==='Webhooks'){
+    openModal('Add Webhook', `<label class="text-xs">URL</label><input id="url" name="url" class="w-full border rounded p-2 mb-3" placeholder="https://..."><label class="text-xs">Event</label><select id="event" name="event" class="w-full border rounded p-2"><option>report.created</option><option>report.completed</option><option>payment.completed</option></select>`, 'webhook'); return;
+  }
+  if(name==='Submit Feedback' || name==='Report a Problem'){
+    openModal(name, `<label class="text-xs">Message</label><textarea id="message" name="message" class="w-full border rounded p-2 h-28" placeholder="Tell us..."></textarea>`, 'feedback'); return;
+  }
+  if(name==='Report Branding'){
+    openModal('Report Branding', `<label class="text-xs">Organization name</label><input id="org_name" name="org_name" class="w-full border rounded p-2 mb-3"><label class="text-xs">Footer text</label><input id="footer_text" name="footer_text" class="w-full border rounded p-2"><label class="text-xs mt-3 block">Primary color</label><input id="brand_color" name="brand_color" type="color" class="w-full h-10">`, 'report-branding'); return;
+  }
+  if(name==='Login History'){
+    fetch('/api/settings/login-history').then(r=>r.json()).then(d=>{
+      const rows = (d.history||[]).map(h=>`<div class="flex justify-between text-xs py-2 border-b"><span>${h.action||'login'}</span><span>${h.ip||''}</span><span>${h.at||''}</span></div>`).join('') || '<p class="text-sm">No login history found.</p>';
+      openModal('Login History', rows, 'readonly');
+      document.getElementById('modalSaveBtn').style.display='none';
+    }); return;
+  }
+  if(name==='Data Export'){
+    window.location.href='/api/settings/export'; return;
+  }
+  if(name==='Audit Logs' || name==='User Activity History' || name==='Access Records'){
+    window.location.href='/api/settings/login-history'; return;
+  }
+  // Everything else = real page
+  if(ROUTE_MAP[name]){ window.location.href = ROUTE_MAP[name]; return; }
+  showToast(name + ' - use Save Changes to apply.');
+}
+
+// Init: load from backend THEN render
+document.getElementById('settingCount').textContent = categories.reduce((t,c)=>t+c.items.length,0);
+loadSettings().then(()=>{ renderSettings(categories.filter(c=>c.id===activeSection)); });
 lucide.createIcons();
 </script>
 </body>
