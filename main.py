@@ -78,7 +78,7 @@ from app.modules.pricing_engine.oracle_api import router as oracle_api_router
 from app.modules.pricing_engine.production import get_guide_with_county
 from app.modules.ingestion.router import router as ingestion_router
 from app.modules.demand_radar import router as demand_radar_router
-from app.modules.county_mapper.router import router as county_mapper_router
+from app.modules.county_mapper.router import router as county_mapper_router, api as county_mapper_api
 from app.modules.county_mapper.models import Base as CountyMapperBase
 from app.modules.settings_router import router as settings_router
 
@@ -681,6 +681,19 @@ def on_startup():
         print(f"County Mapper DB init error: {e}")
         traceback.print_exc()
     try:
+    with engine.connect() as conn:
+        conn.execute(text("CREATE TABLE IF NOT EXISTS cm_counties (id SERIAL PRIMARY KEY, name VARCHAR UNIQUE, code VARCHAR, capital VARCHAR, population BIGINT, area_km2 FLOAT, latitude FLOAT, longitude FLOAT)"))
+        conn.execute(text("CREATE TABLE IF NOT EXISTS cm_datasets (id SERIAL PRIMARY KEY, name VARCHAR, category VARCHAR, source VARCHAR, source_url TEXT, period VARCHAR, description TEXT, workspace_id VARCHAR, row_count INTEGER DEFAULT 0, status VARCHAR DEFAULT 'completed', created_at TIMESTAMP DEFAULT NOW())"))
+        conn.execute(text("CREATE TABLE IF NOT EXISTS cm_indicators (id SERIAL PRIMARY KEY, county VARCHAR, indicator VARCHAR, value FLOAT, unit VARCHAR, source VARCHAR, period VARCHAR, dataset_name VARCHAR, created_at TIMESTAMP DEFAULT NOW())"))
+        conn.execute(text("CREATE TABLE IF NOT EXISTS cm_businesses (id SERIAL PRIMARY KEY, name VARCHAR, brand VARCHAR, category VARCHAR, county VARCHAR, latitude FLOAT, longitude FLOAT, source VARCHAR)"))
+        conn.execute(text("CREATE TABLE IF NOT EXISTS cm_risks (id SERIAL PRIMARY KEY, county VARCHAR, risk_type VARCHAR, likelihood INTEGER, impact INTEGER, score INTEGER, mitigation TEXT, evidence TEXT, created_at TIMESTAMP DEFAULT NOW())"))
+        conn.execute(text("CREATE TABLE IF NOT EXISTS cm_geojson (id SERIAL PRIMARY KEY, county VARCHAR UNIQUE, geojson JSONB, updated_at TIMESTAMP DEFAULT NOW())"))
+        conn.execute(text("CREATE TABLE IF NOT EXISTS cm_saved_maps (id SERIAL PRIMARY KEY, name VARCHAR, config JSONB, created_at TIMESTAMP DEFAULT NOW())"))
+        conn.commit()
+    print("✓ COUNTY_MAPPER TABLES OK")
+except Exception as e:
+    print(f"County Mapper tables error: {e}")
+    try:
         with engine.connect() as conn:
             conn.execute(text("CREATE TABLE IF NOT EXISTS user_settings (user_id INTEGER PRIMARY KEY, settings_json JSONB DEFAULT '{}', updated_at TIMESTAMP DEFAULT NOW())"))
             conn.commit()
@@ -819,6 +832,7 @@ app.include_router(oracle_api_router)
 app.include_router(ingestion_router)
 app.include_router(demand_radar_router)
 app.include_router(county_mapper_router)
+app.include_router(county_mapper_api)
 app.include_router(settings_router)
 
 def _competitive_page(request: Request, template_name: str, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
