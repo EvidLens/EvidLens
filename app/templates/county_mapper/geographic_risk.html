@@ -1,1 +1,62 @@
-{% extends "base.html" %}{% block content %}<div class="card"><h2>Geographic Risk</h2><p class="muted">Record and review county risk assessments using likelihood × impact.</p><form id="f" class="formgrid"><div class="field"><label>County</label><select name="county_name" id="county" required></select></div><div class="field"><label>Risk type</label><input name="risk_type" required></div><div class="field"><label>Likelihood (1–5)</label><input name="likelihood" type="number" min="1" max="5" required></div><div class="field"><label>Impact (1–5)</label><input name="impact" type="number" min="1" max="5" required></div><div class="field"><label>Mitigation</label><textarea name="mitigation"></textarea></div><div class="field"><label>Evidence / source</label><textarea name="evidence"></textarea></div><button class="btn">Save assessment</button></form><div id="out"></div><script>(async()=>{(await cmFetch('/counties')).forEach(c=>county.add(new Option(c.name,c.name)));load()})();async function load(){let a=await cmFetch('/risks');out.innerHTML=a.map(r=>`<p>${cmEscape(r.county)} · ${cmEscape(r.risk_type)} · score ${r.score}/25</p>`).join('')}f.onsubmit=async e=>{e.preventDefault();let o=Object.fromEntries(new FormData(f));o.likelihood=+o.likelihood;o.impact=+o.impact;await cmFetch('/risks',{method:'POST',body:JSON.stringify(o)});f.reset();load()}</script></div>{% endblock %}
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>Geographic Risk</h2>
+  <p class="muted">Record and review county risk assessments using likelihood × impact.</p>
+
+  <form id="f" class="formgrid">
+    <div class="field">
+      <label>County</label>
+      <select name="county" id="county" required></select>
+    </div>
+    <div class="field">
+      <label>Risk type</label>
+      <input name="risk_type" required>
+    </div>
+    <div class="field">
+      <label>Likelihood (1–5)</label>
+      <input name="likelihood" type="number" min="1" max="5" required>
+    </div>
+    <div class="field">
+      <label>Impact (1–5)</label>
+      <input name="impact" type="number" min="1" max="5" required>
+    </div>
+    <div class="field">
+      <label>Mitigation</label>
+      <textarea name="mitigation"></textarea>
+    </div>
+    <div class="field">
+      <label>Evidence / source</label>
+      <textarea name="evidence"></textarea>
+    </div>
+    <button class="btn" type="submit">Save assessment</button>
+  </form>
+
+  <div id="out"></div>
+
+  <script>
+    (async () => {
+      const counties = await cmFetch('/counties');
+      counties.forEach(c => county.add(new Option(c.name, c.name)));
+      load();
+    })();
+
+    async function load() {
+      let a = await cmFetch('/risks');
+      out.innerHTML = a.map(r =>
+        `<p>${cmEscape(r.county)} · ${cmEscape(r.risk_type)} · score ${r.score}/25</p>`
+      ).join('');
+    }
+
+    f.onsubmit = async e => {
+      e.preventDefault();
+      let o = Object.fromEntries(new FormData(f));
+      o.likelihood = +o.likelihood;
+      o.impact = +o.impact;
+      await cmFetch('/risks', { method: 'POST', body: JSON.stringify(o) });
+      f.reset();
+      load();
+    };
+  </script>
+</div>
+{% endblock %}
