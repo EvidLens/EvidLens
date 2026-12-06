@@ -297,7 +297,7 @@ def seed_counties(request: Request):
     ensure_tables()
     with engine.connect() as c:
         for name, code, cap, pop, area, lat, lon in COUNTIES_47:
-            c.execute(text("INSERT INTO cm_counties (name,code,capital,population,area_km2,latitude,longitude) VALUES (:n,:co,:ca,:p,:a,:la,:lo) ON CONFLICT (name) DO UPDATE SET code=EXCLUDED.code,capital=EXCLUDED.capital,population=EXCLUDED.population,area_km2=EXCLUDED.area_km2,latitude=EXCLUDED.latitude,longitude=EXCLUDED.longitude"), {"n": name, "co": code, "ca": cap, "p": pop, "a": area, "la": lat, "lo": lon})
+            c.execute(text("INSERT INTO cm_counties (name,code,capital,population,area_km2,latitude,longitude,metadata_json) VALUES (:n,:co,:ca,:p,:a,:la,:lo,'{}'::jsonb) ON CONFLICT (name) DO UPDATE SET code=EXCLUDED.code,capital=EXCLUDED.capital,population=EXCLUDED.population,area_km2=EXCLUDED.area_km2,latitude=EXCLUDED.latitude,longitude=EXCLUDED.longitude,metadata_json=COALESCE(cm_counties.metadata_json,'{}'::jsonb)"), {"n": name, "co": code, "ca": cap, "p": pop, "a": area, "la": lat, "lo": lon})
         for county, ind, val, unit, src, surl, per in SEED_INDICATORS:
             c.execute(text("INSERT INTO cm_indicators (county,indicator,value,unit,source,source_url,period,dataset_name) VALUES (:c,:i,:v,:u,:s,:su,:p,'knbs_sample') ON CONFLICT DO NOTHING"), {"c": county, "i": ind, "v": val, "u": unit, "s": src, "su": surl, "p": per})
         c.commit()
