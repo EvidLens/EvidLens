@@ -1,15 +1,13 @@
 # app/modules/county_mapper/router.py
 # FINAL - County Mapper real backend. No fake data.
+# Auto-setup on EVERY click: tables created + 47 counties seeded if empty. No duplicates.
 # Every indicator must have source + source_url + period, or it shows "Not supplied".
-from fastapi import APIRouter, Request, UploadFile, File, Form
+from fastapi import APIRouter, Request, UploadFile, File, Form, Depends
 from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import text
 from app.core.db import engine
 import json, csv, io, os, urllib.request
-
-router = APIRouter(prefix="/county-mapper", tags=["county-mapper"])
-api = APIRouter(prefix="/api/county-mapper", tags=["county-mapper-api"])
 
 templates = Jinja2Templates(directory="app/templates/county_mapper")
 
@@ -51,7 +49,7 @@ def ensure_tables():
         c.execute(text("ALTER TABLE cm_indicators ADD COLUMN IF NOT EXISTS source_name TEXT"))
         c.commit()
 
-# --- REAL SOURCES - single place to edit. No fake data. ---
+# --- REAL SOURCES ---
 SOURCES = {
     "counties_geojson_primary": "https://raw.githubusercontent.com/mikelor/kenya-counties-geojson/master/kenya-counties.geojson",
     "counties_geojson_fallback": "https://raw.githubusercontent.com/CodeForAfrica/HURUmap/master/data/kenya.geojson",
@@ -64,14 +62,9 @@ SOURCES = {
     "cra": "https://cra.go.ke",
     "cog": "https://cog.go.ke",
 }
+KENYA_GEOJSON_URLS = [SOURCES["counties_geojson_primary"], SOURCES["counties_geojson_fallback"]]
 
-KENYA_GEOJSON_URLS = [
-    SOURCES["counties_geojson_primary"],
-    SOURCES["counties_geojson_fallback"],
-]
-
-# REAL KNBS 2019 Census Vol I - population + area + capital coords
-# Source: https://www.knbs.or.ke
+# REAL KNBS 2019 Census Vol I
 COUNTIES_47 = [
  ("Mombasa","001","Mombasa",1208333,219.9,-4.0435,39.6682),("Kwale","002","Kwale",866820,8270.3,-4.1819,39.4600),
  ("Kilifi","003","Kilifi",1453787,12245.9,-3.5107,39.9093),("Tana River","004","Hola",315943,35375.8,-1.5000,40.0000),
@@ -99,24 +92,37 @@ COUNTIES_47 = [
  ("Nairobi","047","Nairobi",4397073,696.1,-1.2921,36.8219),
 ]
 
+# --- AUTO-SETUP ON EVERY CLICK ---
+def auto_setup():
+    ensure_tables()
+    try:
+        with engine.connect() as c:
+            count = c.execute(text("SELECT COUNT(*) FROM cm_counties")).scalar() or 0
+            if count == 0:
+                for name, code, cap, pop, area, lat, lon in COUNTIES_47:
+                    c.execute(text("INSERT INTO cm_counties (name,code,capital,population,area_km2,latitude,longitude) VALUES (:n,:co,:ca,:p,:a,:la,:lo) ON CONFLICT (name) DO NOTHING"), {"n": name, "co": code, "ca": cap, "p": pop, "a": area, "la": lat, "lo": lon})
+                c.commit()
+                print("✓ COUNTY_MAPPER AUTO-SEEDED 47 COUNTIES")
+    except Exception as e:
+        print(f"County Mapper auto_setup error: {e}")
+    return True
+
+router = APIRouter(prefix="/county-mapper", tags=["county-mapper"], dependencies=[Depends(auto_setup)])
+api = APIRouter(prefix="/api/county-mapper", tags=["county-mapper-api"], dependencies=[Depends(auto_setup)])
+
 # --- PAGE ROUTES ---
 @router.get("/", response_class=HTMLResponse)
 def page_dashboard(request: Request):
-    ensure_tables()
     with engine.connect() as c:
         cc = c.execute(text("SELECT COUNT(*) FROM cm_counties")).scalar() or 0
         dc = c.execute(text("SELECT COUNT(*) FROM cm_datasets")).scalar() or 0
         ic = c.execute(text("SELECT COUNT(*) FROM cm_indicators")).scalar() or 0
         bc = c.execute(text("SELECT COUNT(*) FROM cm_businesses")).scalar() or 0
         recent = c.execute(text("SELECT name, category, row_count FROM cm_datasets ORDER BY created_at DESC LIMIT 5")).fetchall()
-    return templates.TemplateResponse("dashboard.html", {"request": request, "title": "Overview", "dashboard": {
-        "county_count": cc, "dataset_count": dc, "indicator_count": ic, "business_count": bc,
-        "recent_datasets": [{"name": r[0], "category": r[1], "row_count": r[2]} for r in recent]
-    }})
+    return templates.TemplateResponse("dashboard.html", {"request": request, "title": "Overview", "dashboard": {"county_count": cc, "dataset_count": dc, "indicator_count": ic, "business_count": bc, "recent_datasets": [{"name": r[0], "category": r[1], "row_count": r[2]} for r in recent]}})
 
 @router.get("/health")
 def health():
-    ensure_tables()
     with engine.connect() as c:
         tables = {t: c.execute(text(f"SELECT COUNT(*) FROM {t}")).scalar() for t in ["cm_counties", "cm_datasets", "cm_indicators", "cm_businesses", "cm_risks"]}
     return {"ok": True, "tables": tables, "real_sources": ["KNBS Census 2019", "World Bank API", "OSM Overpass", "Open-Meteo", "Nominatim", "CRA", "CoG"]}
@@ -143,12 +149,10 @@ _PAGES = [
     ("/builder", "map_builder.html", "Map Builder"),
     ("/settings", "settings.html", "Settings"),
 ]
-
 def _make_page_handler(tpl, title):
     def _h(request: Request):
         return templates.TemplateResponse(tpl, {"request": request, "title": title})
     return _h
-
 for _path, _tpl, _title in _PAGES:
     router.add_api_route(_path, _make_page_handler(_tpl, _title), methods=["GET"], response_class=HTMLResponse)
 
@@ -159,32 +163,26 @@ def page_county_profile(request: Request, name: str):
 # --- API: COUNTIES ---
 @api.get("/counties")
 def list_counties():
-    ensure_tables()
     with engine.connect() as c:
         rows = c.execute(text("SELECT name, code, capital, population, area_km2, latitude, longitude FROM cm_counties ORDER BY name")).fetchall()
     return [{"name": r[0], "code": r[1], "capital": r[2], "population": r[3], "area_km2": r[4], "latitude": r[5], "longitude": r[6]} for r in rows]
 
 @api.get("/counties/{name}")
 def county_detail(name: str):
-    ensure_tables()
     with engine.connect() as c:
         row = c.execute(text("SELECT name, code, capital, population, area_km2 FROM cm_counties WHERE LOWER(name)=LOWER(:n)"), {"n": name}).fetchone()
         if not row:
             return {"error": "county_not_found"}
         inds = c.execute(text("SELECT indicator, value, unit, source, source_url, period FROM cm_indicators WHERE LOWER(county)=LOWER(:n)"), {"n": name}).fetchall()
-    return {"county": {"name": row[0], "code": row[1], "capital": row[2], "population": row[3], "area_km2": row[4]},
-            "indicators": [{"indicator": r[0], "value": r[1], "unit": r[2], "source": r[3], "source_url": r[4], "period": r[5]} for r in inds]}
+    return {"county": {"name": row[0], "code": row[1], "capital": row[2], "population": row[3], "area_km2": row[4]}, "indicators": [{"indicator": r[0], "value": r[1], "unit": r[2], "source": r[3], "source_url": r[4], "period": r[5]} for r in inds]}
 
 @api.post("/counties/seed")
 def seed_counties(request: Request):
-    """1) Seed KNBS 2019 population/area/coords - always works, no internet needed.
-       2) Try GeoJSON for map shapes - if it fails, counties still seeded."""
     ensure_tables()
     with engine.connect() as c:
         for name, code, cap, pop, area, lat, lon in COUNTIES_47:
             c.execute(text("INSERT INTO cm_counties (name,code,capital,population,area_km2,latitude,longitude) VALUES (:n,:co,:ca,:p,:a,:la,:lo) ON CONFLICT (name) DO UPDATE SET code=EXCLUDED.code,capital=EXCLUDED.capital,population=EXCLUDED.population,area_km2=EXCLUDED.area_km2,latitude=EXCLUDED.latitude,longitude=EXCLUDED.longitude"), {"n": name, "co": code, "ca": cap, "p": pop, "a": area, "la": lat, "lo": lon})
         c.commit()
-    # GeoJSON - best effort, never blocks seed
     geo_count = 0
     last_err = None
     for url in KENYA_GEOJSON_URLS:
@@ -207,7 +205,6 @@ def seed_counties(request: Request):
 
 @api.get("/geojson")
 def geojson():
-    ensure_tables()
     with engine.connect() as c:
         rows = c.execute(text("SELECT geojson FROM cm_geojson")).fetchall()
     feats = [json.loads(r[0]) if isinstance(r[0], str) else r[0] for r in rows]
@@ -216,14 +213,12 @@ def geojson():
 # --- API: DATASETS / INDICATORS ---
 @api.get("/datasets")
 def list_datasets():
-    ensure_tables()
     with engine.connect() as c:
         rows = c.execute(text("SELECT name, category, source, source_url, period, row_count, status FROM cm_datasets ORDER BY created_at DESC")).fetchall()
     return [{"name": r[0], "category": r[1], "source": r[2], "source_url": r[3], "period": r[4], "rows": r[5], "status": r[6]} for r in rows]
 
 @api.get("/indicators")
 def indicators(indicator: str = ""):
-    ensure_tables()
     with engine.connect() as c:
         if indicator:
             rows = c.execute(text("SELECT county, indicator, value, unit, COALESCE(source, source_name) AS source, source_url, period, dataset_name FROM cm_indicators WHERE LOWER(indicator)=LOWER(:i) ORDER BY county"), {"i": indicator}).fetchall()
@@ -248,7 +243,6 @@ async def compare(request: Request):
 
 @api.get("/export/indicators.csv")
 def export_csv(indicator: str = ""):
-    ensure_tables()
     with engine.connect() as c:
         if indicator:
             rows = c.execute(text("SELECT county, indicator, value, unit, source, source_url, period FROM cm_indicators WHERE LOWER(indicator)=LOWER(:i)"), {"i": indicator}).fetchall()
@@ -263,7 +257,6 @@ def export_csv(indicator: str = ""):
 
 @api.post("/datasets/upload")
 async def upload_dataset(request: Request, name: str = Form(...), category: str = Form("custom"), source_name: str = Form(""), source_url: str = Form(""), reference_period: str = Form(""), description: str = Form(""), file: UploadFile = File(...)):
-    ensure_tables()
     user = _user(request)
     ws = _ws_id(request, user)
     data = await file.read()
@@ -296,7 +289,6 @@ async def upload_dataset(request: Request, name: str = Form(...), category: str 
         c.commit()
     return {"ok": True, "rows": rows_ingested, "dataset": name, "source": source_name, "source_url": source_url}
 
-# Generic upload alias - some templates call /upload
 @api.post("/upload")
 async def upload_generic(request: Request, file: UploadFile = File(...), category: str = Form("general"), source_name: str = Form(""), source_url: str = Form(""), period: str = Form("")):
     return await upload_dataset(request, name=file.filename, category=category, source_name=source_name, source_url=source_url, reference_period=period, description="", file=file)
@@ -304,7 +296,6 @@ async def upload_generic(request: Request, file: UploadFile = File(...), categor
 # --- API: BUSINESSES / RISKS / SAVED MAPS ---
 @api.get("/businesses")
 def businesses(county: str = ""):
-    ensure_tables()
     q = "SELECT name, brand, category, county, latitude, longitude, source FROM cm_businesses"
     params = {}
     if county:
@@ -317,14 +308,12 @@ def businesses(county: str = ""):
 
 @api.get("/risks")
 def list_risks():
-    ensure_tables()
     with engine.connect() as c:
         rows = c.execute(text("SELECT county, risk_type, likelihood, impact, likelihood*impact as score, mitigation, evidence FROM cm_risks ORDER BY score DESC")).fetchall()
     return [{"county": r[0], "risk_type": r[1], "likelihood": r[2], "impact": r[3], "score": r[4], "mitigation": r[5], "evidence": r[6]} for r in rows]
 
 @api.post("/risks")
 async def create_risk(request: Request):
-    ensure_tables()
     body = await request.json()
     score = int(body["likelihood"]) * int(body["impact"])
     with engine.connect() as c:
@@ -334,14 +323,13 @@ async def create_risk(request: Request):
 
 @api.post("/saved-maps")
 async def save_map(request: Request):
-    ensure_tables()
     body = await request.json()
     with engine.connect() as c:
         c.execute(text("INSERT INTO cm_saved_maps (name, config) VALUES (:n,:c)"), {"n": body["name"], "c": json.dumps(body["config"])})
         c.commit()
     return {"ok": True}
 
-# --- REAL LIVE DATA: OSM Overpass + World Bank + Open-Meteo + Nominatim ---
+# --- REAL LIVE DATA ---
 @api.get("/live/sources")
 def live_sources():
     return {"ok": True, "sources": SOURCES, "note": "KNBS / CRA / CoG have no free JSON API. They are upload-only - see /live/governance."}
@@ -354,28 +342,15 @@ def live_geocode(q: str = "Nairobi"):
         req = urllib.request.Request(url, headers={"User-Agent": "EvidLens-CountyMapper/1.0"})
         with urllib.request.urlopen(req, timeout=10) as resp:
             data = json.loads(resp.read().decode())
-        return {"ok": True, "query": q, "source": SOURCES["nominatim"], "source_url": url, "results": [
-            {"name": d.get("display_name"), "latitude": float(d["lat"]), "longitude": float(d["lon"]), "type": d.get("type")}
-            for d in data
-        ]}
+        return {"ok": True, "query": q, "source": SOURCES["nominatim"], "source_url": url, "results": [{"name": d.get("display_name"), "latitude": float(d["lat"]), "longitude": float(d["lon"]), "type": d.get("type")} for d in data]}
     except Exception as e:
         return {"error": "geocode_failed", "detail": str(e), "source": SOURCES["nominatim"]}
 
 @api.get("/live/governance")
 def live_governance():
-    ensure_tables()
     with engine.connect() as c:
         rows = c.execute(text("SELECT county, indicator, value, unit, COALESCE(source, source_name) AS source, source_url, period FROM cm_indicators WHERE LOWER(indicator) LIKE '%turnout%' OR LOWER(indicator) LIKE '%voter%' OR LOWER(indicator) LIKE '%governance%' ORDER BY county LIMIT 200")).fetchall()
-    return {
-        "ok": True,
-        "note": "No official CRA/CoG JSON API. Upload a CSV with columns county,indicator,value,unit and set source_name=CRA / CoG + source_url below.",
-        "sources": [
-            {"name": "Commission on Revenue Allocation", "source_url": SOURCES["cra"]},
-            {"name": "Council of Governors", "source_url": SOURCES["cog"]},
-            {"name": "KNBS Census 2019 Vol 1", "source_url": SOURCES["knbs_census_2019"]},
-        ],
-        "uploaded_governance_rows": [{"county": r[0], "indicator": r[1], "value": r[2], "unit": r[3], "source": r[4], "source_url": r[5], "period": r[6]} for r in rows],
-    }
+    return {"ok": True, "note": "No official CRA/CoG JSON API. Upload a CSV with columns county,indicator,value,unit and set source_name=CRA / CoG + source_url below.", "sources": [{"name": "Commission on Revenue Allocation", "source_url": SOURCES["cra"]}, {"name": "Council of Governors", "source_url": SOURCES["cog"]}, {"name": "KNBS Census 2019 Vol 1", "source_url": SOURCES["knbs_census_2019"]}], "uploaded_governance_rows": [{"county": r[0], "indicator": r[1], "value": r[2], "unit": r[3], "source": r[4], "source_url": r[5], "period": r[6]} for r in rows]}
 
 @api.get("/live/infrastructure")
 def live_infrastructure(county: str = "Nairobi", amenity: str = "school"):
@@ -417,7 +392,6 @@ def live_weather(lat: float = -1.2921, lon: float = 36.8219):
 async def ai_summary(request: Request):
     body = await request.json() or {}
     county = body.get("county", "")
-    ensure_tables()
     with engine.connect() as c:
         inds = c.execute(text("SELECT indicator, value, unit, source, source_url, period FROM cm_indicators WHERE LOWER(county)=LOWER(:n) LIMIT 20"), {"n": county}).fetchall() if county else []
         ds = c.execute(text("SELECT name, category, source, source_url, period, row_count FROM cm_datasets ORDER BY created_at DESC LIMIT 10")).fetchall()
@@ -439,7 +413,6 @@ async def ai_summary(request: Request):
 
 @api.post("/opportunities")
 async def create_opportunity(request: Request):
-    ensure_tables()
     b = await request.json()
     with engine.connect() as c:
         c.execute(text("INSERT INTO cm_opportunities (county, sector, title, score, evidence) VALUES (:c,:s,:t,:sc,:e)"), {"c": b.get("county",""), "s": b.get("sector",""), "t": b.get("title",""), "sc": float(b.get("score",0)), "e": json.dumps(b.get("evidence",{}))})
@@ -448,7 +421,6 @@ async def create_opportunity(request: Request):
 
 @api.get("/opportunities")
 def list_opportunities():
-    ensure_tables()
     with engine.connect() as c:
         r = c.execute(text("SELECT county, sector, title, score, evidence FROM cm_opportunities ORDER BY score DESC LIMIT 50")).fetchall()
     return [{"county": x[0], "sector": x[1], "title": x[2], "score": x[3], "evidence": x[4]} for x in r]
