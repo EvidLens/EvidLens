@@ -1,1 +1,47 @@
-{% extends "base.html" %}{% block content %}<div class="card"><h2>County Rankings</h2><p class="muted">Rank counties using an imported numeric indicator.</p><div class="toolbar"><input id="indicator" placeholder="Exact indicator name"><button class="btn" onclick="go()">Rank counties</button></div><div class="tablewrap"><table><tbody id="rows"></tbody></table></div><script>async function go(){let a=await cmFetch('/indicators?indicator='+encodeURIComponent(indicator.value));a.sort((x,y)=>(y.value??-Infinity)-(x.value??-Infinity));rows.innerHTML=a.map((x,i)=>`<tr><td>${i+1}</td><td>${cmEscape(x.county)}</td><td>${x.value??'—'}</td><td>${cmEscape(x.source||'')}</td></tr>`).join('')}</script></div>{% endblock %}
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>County Rankings</h2>
+  <p class="muted">Rank counties using an imported numeric indicator. Values are ONLY from <code>cm_indicators</code> — no invented rankings.</p>
+
+  <div class="toolbar" style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0">
+    <input id="indicator" placeholder="Exact indicator name e.g. Poverty Rate" value="Poverty Rate" style="flex:1;min-width:180px">
+    <button class="btn" onclick="go()">Rank counties</button>
+  </div>
+
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>#</th><th>County</th><th>Value</th><th>Unit</th><th>Source</th><th>Period</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="6">Enter an indicator and click Rank counties.</td></tr></tbody>
+    </table>
+  </div>
+
+  <script>
+    async function go() {
+      if (!indicator.value.trim()) {
+        rows.innerHTML = '<tr><td colspan="6">Enter an indicator name.</td></tr>';
+        return;
+      }
+      rows.innerHTML = '<tr><td colspan="6">Loading...</td></tr>';
+      try {
+        let a = await cmFetch('/indicators?indicator=' + encodeURIComponent(indicator.value.trim()));
+        if (!a || !a.length) {
+          rows.innerHTML = '<tr><td colspan="6">No rows found for this indicator. Check the exact indicator name in Data Management.</td></tr>';
+          return;
+        }
+        a.sort((x, y) => (y.value ?? -Infinity) - (x.value ?? -Infinity));
+        rows.innerHTML = a.map((x, i) => `<tr>
+          <td>${i + 1}</td>
+          <td>${cmEscape(x.county)}</td>
+          <td>${x.value ?? 'Not supplied'}</td>
+          <td>${cmEscape(x.unit || '')}</td>
+          <td>${x.source_url ? `<a href="${x.source_url}" target="_blank" rel="noopener">${cmEscape(x.source || 'Source')}</a>` : cmEscape(x.source || 'Not supplied')}</td>
+          <td>${cmEscape(x.period || x.reference_period || 'Not supplied')}</td>
+        </tr>`).join('');
+      } catch (e) {
+        rows.innerHTML = '<tr><td colspan="6">Error: ' + cmEscape(String(e)) + '</td></tr>';
+      }
+    }
+  </script>
+</div>
+{% endblock %}
