@@ -673,12 +673,12 @@ def on_startup():
     except Exception as e:
         print(f"DB init error: {e}")
         traceback.print_exc()
-        try:
+    try:
         CountyMapperBase.metadata.create_all(bind=engine)
         print("✓ COUNTY_MAPPER TABLES CREATED - cm_counties, cm_datasets, etc.")
     except Exception as e:
         print(f"County Mapper DB init error: {e}")
-        traceback.print_exc()    
+        traceback.print_exc()
     try:
         from app.modules.competitive_engine.database import init_db as competitive_init_db
         competitive_init_db()
