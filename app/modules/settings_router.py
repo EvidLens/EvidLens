@@ -96,3 +96,65 @@ def delete_account(current_user=Depends(get_current_user_optional)):
         conn.execute(text("UPDATE auth_user SET is_active=false WHERE id=:u"), {"u": current_user.id})
         conn.commit()
     return {"ok": True, "redirect": "/auth/logout"}
+
+@router.post("/password")
+async def change_password(request: Request, current_user=Depends(get_current_user_optional)):
+    body = await request.json()
+    if not current_user: return {"error": "login_required"}
+    # Verify current password with your existing hash check - replace with your real verify function
+    from app.core.security import verify_password, get_password_hash
+    with engine.connect() as conn:
+        row = conn.execute(text("SELECT password_hash FROM auth_user WHERE id=:u"), {"u": current_user.id}).fetchone()
+        if not row or not verify_password(body.get("current_password",""), row[0]):
+            return {"error": "wrong_current_password"}
+        conn.execute(text("UPDATE auth_user SET password_hash=:h WHERE id=:u"), {"h": get_password_hash(body["new_password"]), "u": current_user.id})
+        conn.commit()
+    return {"ok": True}
+
+@router.post("/invite")
+async def invite_member(request: Request, current_user=Depends(get_current_user_optional)):
+    body = await request.json()
+    if not current_user: return {"error": "login_required"}
+    # Re-use your existing workspace invite logic if you have one, else store a pending invite
+    with engine.connect() as conn:
+        conn.execute(text("CREATE TABLE IF NOT EXISTS workspace_invites (id SERIAL PRIMARY KEY, email VARCHAR, role VARCHAR, invited_by INTEGER, created_at TIMESTAMP DEFAULT NOW())"))
+        conn.execute(text("INSERT INTO workspace_invites (email, role, invited_by) VALUES (:e,:r,:u)"), {"e": body.get("email"), "r": body.get("role","Viewer"), "u": current_user.id})
+        conn.commit()
+    return {"ok": True}
+
+@router.post("/api-keys")
+async def create_api_key(request: Request, current_user=Depends(get_current_user_optional)):
+    body = await request.json()
+    if not current_user: return {"error": "login_required"}
+    import secrets
+    key = "el_" + secrets.token_urlsafe(32)
+    with engine.connect() as conn:
+        conn.execute(text("CREATE TABLE IF NOT EXISTS api_keys (id SERIAL PRIMARY KEY, user_id INTEGER, name VARCHAR, key_hash VARCHAR, created_at TIMESTAMP DEFAULT NOW())"))
+        import hashlib
+        conn.execute(text("INSERT INTO api_keys (user_id, name, key_hash) VALUES (:u,:n,:h)"), {"u": current_user.id, "n": body.get("name",""), "h": hashlib.sha256(key.encode()).hexdigest()})
+        conn.commit()
+    return {"ok": True, "api_key": key}
+
+@router.post("/webhooks")
+async def create_webhook(request: Request, current_user=Depends(get_current_user_optional)):
+    body = await request.json()
+    if not current_user: return {"error": "login_required"}
+    with engine.connect() as conn:
+        conn.execute(text("CREATE TABLE IF NOT EXISTS webhooks (id SERIAL PRIMARY KEY, user_id INTEGER, url TEXT, event VARCHAR, created_at TIMESTAMP DEFAULT NOW())"))
+        conn.execute(text("INSERT INTO webhooks (user_id, url, event) VALUES (:u,:url,:e)"), {"u": current_user.id, "url": body.get("url"), "e": body.get("event")})
+        conn.commit()
+    return {"ok": True}
+
+@router.post("/feedback")
+async def submit_feedback(request: Request, current_user=Depends(get_current_user_optional)):
+    body = await request.json()
+    with engine.connect() as conn:
+        conn.execute(text("CREATE TABLE IF NOT EXISTS feedback (id SERIAL PRIMARY KEY, user_id INTEGER, message TEXT, created_at TIMESTAMP DEFAULT NOW())"))
+        conn.execute(text("INSERT INTO feedback (user_id, message) VALUES (:u,:m)"), {"u": current_user.id if current_user else None, "m": body.get("message","")})
+        conn.commit()
+    return {"ok": True}
+
+@router.get("/export")
+def export_settings(current_user=Depends(get_current_user_optional)):
+    if not current_user: return {"error": "login_required"}
+    return {"settings": _get_settings(current_user.id), "exported_at": "now"}
