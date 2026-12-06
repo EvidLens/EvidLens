@@ -1,1 +1,53 @@
-{% extends "base.html" %}{% block content %}<div class="card"><h2>Data Management</h2><p class="muted">Review datasets, their sources, reference periods, row counts and status.</p><button class="btn" onclick="load()">Refresh datasets</button><div class="tablewrap"><table><thead><tr><th>Name</th><th>Category</th><th>Source</th><th>Period</th><th>Rows</th><th>Status</th></tr></thead><tbody id="rows"></tbody></table></div><script>async function load(){let a=await cmFetch('/datasets');rows.innerHTML=a.map(d=>`<tr><td>${cmEscape(d.name)}</td><td>${cmEscape(d.category)}</td><td>${cmEscape(d.source||'')}</td><td>${cmEscape(d.period||'')}</td><td>${d.rows}</td><td>${cmEscape(d.status)}</td></tr>`).join('')||'<tr><td colspan="6">No datasets yet.</td></tr>'}load()</script></div>{% endblock %}
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>Data Management</h2>
+  <p class="muted">Review datasets, their sources, reference periods, row counts and status. Rows shown here are ONLY from <code>cm_datasets</code> — no invented values.</p>
+
+  <button class="btn" onclick="load()">Refresh datasets</button>
+
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Category</th>
+          <th>Source</th>
+          <th>Period</th>
+          <th>Rows</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody id="rows">
+        <tr><td colspan="6">Loading...</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p class="muted" style="margin-top:12px">Source shown per dataset. Upload a CSV with <code>county,indicator,value,unit,source_name,source_url,reference_period</code> to populate this page.</p>
+
+  <script>
+    async function load() {
+      try {
+        let a = await cmFetch('/datasets');
+        if (!a || !a.length) {
+          rows.innerHTML = '<tr><td colspan="6">No datasets yet.</td></tr>';
+          return;
+        }
+        rows.innerHTML = a.map(d => `<tr>
+          <td>${cmEscape(d.name)}</td>
+          <td>${cmEscape(d.category || '')}</td>
+          <td>${d.source_url ? `<a href="${d.source_url}" target="_blank" rel="noopener">${cmEscape(d.source || 'Source')}</a>` : cmEscape(d.source || 'Not supplied')}</td>
+          <td>${cmEscape(d.period || 'Not supplied')}</td>
+          <td>${d.row_count ?? d.rows ?? 0}</td>
+          <td>${cmEscape(d.status || '')}</td>
+        </tr>`).join('');
+      } catch (e) {
+        rows.innerHTML = '<tr><td colspan="6">Error: ' + cmEscape(String(e)) + '</td></tr>';
+      }
+    }
+
+    load();
+  </script>
+</div>
+{% endblock %}
