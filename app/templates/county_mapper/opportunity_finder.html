@@ -1,1 +1,108 @@
-{% extends "base.html" %}{% block content %}<div class="card"><h2>Opportunity Finder</h2><p class="muted">Calculate a transparent opportunity score from supplied demand, population and competition inputs.</p><div class="formgrid"><div class="field"><label>Population</label><input id="pop" type="number" min="0"></div><div class="field"><label>Demand score (0–100)</label><input id="demand" type="number" min="0" max="100"></div><div class="field"><label>Competition score (0–100)</label><input id="competition" type="number" min="0" max="100"></div></div><button class="btn" onclick="score()">Calculate score</button><h2 id="out">—</h2><p class="muted">Heuristic: demand 60%, population (scaled) 25%, lower competition 15%. Not a measured market forecast.</p><script>function score(){let p=+pop.value,d=+demand.value,c=+competition.value;if(pop.value===''||demand.value===''||competition.value===''||p<0||d<0||d>100||c<0||c>100){out.textContent='Enter valid values.';return}out.textContent=(d*.6+Math.min(p/10000,100)*.25+(100-c)*.15).toFixed(2)+' / 100'}</script></div>{% endblock %}
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>Opportunity Finder</h2>
+  <p class="muted">Transparent calculator only — NOT a measured market forecast. Score = your inputs, shown formula. No invented demand. Saved opportunities are stored in <code>cm_opportunities</code> with evidence.</p>
+
+  <div class="formgrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:12px 0">
+    <div class="field"><label>County</label><input id="county" placeholder="e.g. Nyeri"></div>
+    <div class="field"><label>Sector</label>
+      <select id="sector"><option>Agribusiness</option><option>Retail</option><option>Health</option><option>Education</option><option>Logistics</option><option>Tourism</option><option>Manufacturing</option></select>
+    </div>
+    <div class="field"><label>Opportunity Title</label><input id="title" placeholder="e.g. Cold storage in Nyeri"></div>
+    <div class="field"><label>Population (from KNBS / county register)</label><input id="pop" type="number" min="0" placeholder="e.g. 759164"></div>
+    <div class="field"><label>Demand score (0–100) — YOUR input</label><input id="demand" type="number" min="0" max="100" placeholder="0-100"></div>
+    <div class="field"><label>Competition score (0–100) — YOUR input</label><input id="competition" type="number" min="0" max="100" placeholder="0-100"></div>
+  </div>
+
+  <div class="toolbar" style="display:flex;gap:8px;flex-wrap:wrap">
+    <button class="btn" onclick="score()">Calculate score</button>
+    <button class="btn alt" onclick="loadCountyPop()">Load Real County Population</button>
+    <button class="btn alt" onclick="saveOpp()">Save Opportunity to DB</button>
+  </div>
+
+  <h2 id="out">—</h2>
+  <p id="formula" class="muted">Formula: demand × 0.60 + min(population / 10000, 100) × 0.25 + (100 − competition) × 0.15. Heuristic, not a forecast.</p>
+  <pre id="evidence">No evidence loaded. Click "Load Real County Population" to pull the county register.</pre>
+
+  <h3 style="margin-top:16px">Saved Opportunities (from DB)</h3>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>County</th><th>Sector</th><th>Title</th><th>Score</th><th>Evidence</th></tr></thead>
+      <tbody id="oppList"><tr><td colspan="5">Loading...</td></tr></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Fallbacks if base.html does not define cmFetch / cmEscape
+if (typeof cmFetch === 'undefined') {
+  window.cmFetch = async (url, opts) => {
+    let r = await fetch('/api/county-mapper' + url, {headers: {'Content-Type': 'application/json'}, ...(opts || {})});
+    return r.json();
+  };
+}
+if (typeof cmEscape === 'undefined') {
+  window.cmEscape = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+let lastScore = null;
+
+function score() {
+  let p = +document.getElementById('pop').value;
+  let d = +document.getElementById('demand').value;
+  let c = +document.getElementById('competition').value;
+  if (document.getElementById('pop').value === '' || document.getElementById('demand').value === '' || document.getElementById('competition').value === '' || p < 0 || d < 0 || d > 100 || c < 0 || c > 100) {
+    document.getElementById('out').textContent = 'Enter valid values.';
+    return;
+  }
+  lastScore = (d * .6 + Math.min(p / 10000, 100) * .25 + (100 - c) * .15);
+  document.getElementById('out').textContent = lastScore.toFixed(2) + ' / 100';
+  document.getElementById('formula').textContent = `Calculated: ${d}×0.60 + ${Math.min(p/10000,100).toFixed(2)}×0.25 + ${(100-c).toFixed(2)}×0.15 = ${lastScore.toFixed(2)} — YOUR inputs, not measured demand.`;
+}
+
+async function loadCountyPop() {
+  let county = document.getElementById('county').value.trim();
+  if (!county) { document.getElementById('evidence').textContent = 'Enter a county first.'; return; }
+  try {
+    let counties = await cmFetch('/counties');
+    let found = (counties || []).find(x => (x.name || '').toLowerCase() === county.toLowerCase());
+    if (!found) { document.getElementById('evidence').textContent = `County "${county}" not in register. Seed counties first: POST /api/county-mapper/counties/seed`; return; }
+    document.getElementById('pop').value = found.population || '';
+    document.getElementById('evidence').textContent = JSON.stringify({county: found.name, population: found.population, capital: found.capital, source: 'cm_counties register — KNBS 2019 Census seed, verify before client use'}, null, 2);
+  } catch (e) { document.getElementById('evidence').textContent = 'Error: ' + String(e); }
+}
+
+async function saveOpp() {
+  if (lastScore === null) score();
+  if (lastScore === null) return;
+  try {
+    let d = await cmFetch('/opportunities', {method: 'POST', body: JSON.stringify({
+      county: document.getElementById('county').value || "",
+      sector: document.getElementById('sector').value || "",
+      title: document.getElementById('title').value || "Opportunity",
+      score: lastScore,
+      evidence: {population: document.getElementById('pop').value, demand: document.getElementById('demand').value, competition: document.getElementById('competition').value, formula: 'demand*0.6 + min(pop/10000,100)*0.25 + (100-competition)*0.15', note: 'Heuristic — user inputs, not a forecast'}
+    })});
+    if (d.error) { alert('Save failed: ' + (d.detail || d.error) + ' — add POST /opportunities to router.py'); return; }
+    alert('Saved to DB.');
+    loadOpp();
+  } catch (e) { alert('Save failed: ' + String(e) + ' — add POST /opportunities to router.py'); }
+}
+
+async function loadOpp() {
+  let el = document.getElementById('oppList');
+  try {
+    let a = await cmFetch('/opportunities');
+    el.innerHTML = a.map(x => `<tr>
+      <td>${cmEscape(x.county)}</td><td>${cmEscape(x.sector)}</td><td>${cmEscape(x.title)}</td>
+      <td>${Number(x.score).toFixed(2)}</td><td>${cmEscape(typeof x.evidence === 'string' ? x.evidence : JSON.stringify(x.evidence || {}))}</td>
+    </tr>`).join('') || '<tr><td colspan="5">No saved opportunities yet.</td></tr>';
+  } catch (e) { el.innerHTML = '<tr><td colspan="5">Could not load — add GET /opportunities to router.py</td></tr>'; }
+}
+
+loadOpp();
+</script>
+{% endblock %}
