@@ -80,6 +80,7 @@ from app.modules.ingestion.router import router as ingestion_router
 from app.modules.demand_radar import router as demand_radar_router
 from app.modules.county_mapper.router import router as county_mapper_router
 from app.modules.county_mapper.models import Base as CountyMapperBase
+from app.modules.settings_router import router as settings_router
 
 HARDCODED_ADMINS = {"kijjoo98@gmail.com"}
 
@@ -680,6 +681,13 @@ def on_startup():
         print(f"County Mapper DB init error: {e}")
         traceback.print_exc()
     try:
+        with engine.connect() as conn:
+            conn.execute(text("CREATE TABLE IF NOT EXISTS user_settings (user_id INTEGER PRIMARY KEY, settings_json JSONB DEFAULT '{}', updated_at TIMESTAMP DEFAULT NOW())"))
+            conn.commit()
+        print("✓ USER_SETTINGS TABLE CREATED")
+    except Exception as e:
+        print(f"User settings table error: {e}")
+    try:
         from app.modules.competitive_engine.database import init_db as competitive_init_db
         competitive_init_db()
         print("✓ COMPETITIVE DB INIT OK")
@@ -811,6 +819,7 @@ app.include_router(oracle_api_router)
 app.include_router(ingestion_router)
 app.include_router(demand_radar_router)
 app.include_router(county_mapper_router)
+app.include_router(settings_router)
 
 def _competitive_page(request: Request, template_name: str, current_user: Optional[AuthUser] = Depends(get_current_user_optional), db: Session = Depends(get_db)):
     if current_user is None:
