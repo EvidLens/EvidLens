@@ -1,1 +1,110 @@
-{% extends "base.html" %}{% block content %}<div class="card"><h2>Infrastructure & Accessibility</h2><p class="muted">Explore mapped roads, schools, healthcare facilities, utilities and service-access datasets.</p></div>{% endblock %}
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>Infrastructure & Accessibility</h2>
+  <p class="muted">Live OpenStreetMap data + imported datasets. Counts are real OSM counts, not estimates. No invented numbers.</p>
+
+  <div class="toolbar" style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0">
+    <select id="county" style="flex:1;min-width:160px">
+      <option>Nairobi</option><option>Mombasa</option><option>Kisumu</option><option>Nakuru</option>
+      <option>Nyeri</option><option>Kiambu</option><option>Machakos</option><option>Uasin Gishu</option>
+      <option>Kakamega</option><option>Meru</option><option>Nyandarua</option><option>Kirinyaga</option>
+      <option>Muranga</option><option>Embu</option><option>Kericho</option><option>Kilifi</option>
+    </select>
+    <select id="amenity" style="flex:1;min-width:160px">
+      <option value="school">Schools</option><option value="hospital">Hospitals</option>
+      <option value="pharmacy">Pharmacies</option><option value="marketplace">Markets</option>
+      <option value="clinic">Clinics</option><option value="bank">Banks</option>
+    </select>
+    <button class="btn" onclick="run()">Load live OSM</button>
+    <button class="btn alt" onclick="runImported()">Imported Datasets</button>
+  </div>
+
+  <div id="map" style="height:420px;border-radius:8px"></div>
+  <p id="meta" class="muted" style="margin:8px 0"></p>
+
+  <h3>Live OSM Results</h3>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Name</th><th>Lat</th><th>Lon</th><th>Source</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="4">Loading...</td></tr></tbody>
+    </table>
+  </div>
+
+  <h3 style="margin-top:16px">Imported Infrastructure Indicators</h3>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>County</th><th>Value</th><th>Unit</th><th>Source</th><th>Period</th><th>Link</th></tr></thead>
+      <tbody id="impRows"><tr><td colspan="6">Click "Imported Datasets"</td></tr></tbody>
+    </table>
+  </div>
+
+  <p class="muted" style="margin-top:12px">Source: <a href="https://overpass-api.de" target="_blank" rel="noopener">OpenStreetMap Overpass API</a> — live. Imported rows come from your uploaded CSVs only.</p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// Fallbacks if base.html does not define cmFetch / cmEscape
+if (typeof cmFetch === 'undefined') {
+  window.cmFetch = async (url, opts) => {
+    let r = await fetch('/api/county-mapper' + url, {headers: {'Content-Type': 'application/json'}, ...(opts || {})});
+    return r.json();
+  };
+}
+if (typeof cmEscape === 'undefined') {
+  window.cmEscape = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+let map = L.map('map').setView([-1.29, 36.82], 7);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution: '© OpenStreetMap contributors'}).addTo(map);
+let markers = [];
+
+async function run() {
+  let county = document.getElementById('county').value;
+  let amenity = document.getElementById('amenity').value;
+  let rowsEl = document.getElementById('rows');
+  let metaEl = document.getElementById('meta');
+  rowsEl.innerHTML = '<tr><td colspan="4">Loading live OSM...</td></tr>';
+  metaEl.textContent = 'Loading...';
+  try {
+    let d = await cmFetch(`/live/infrastructure?county=${encodeURIComponent(county)}&amenity=${encodeURIComponent(amenity)}`);
+    if (d.error) { metaEl.textContent = 'Error: ' + d.detail; rowsEl.innerHTML = '<tr><td colspan="4">Overpass failed — try again.</td></tr>'; return; }
+    metaEl.textContent = `${d.count} ${d.amenity} found in ${d.county} — Source: ${d.source}`;
+    rowsEl.innerHTML = (d.results || []).map(x => `<tr>
+      <td>${cmEscape(x.name)}</td>
+      <td>${Number(x.latitude).toFixed(4)}</td>
+      <td>${Number(x.longitude).toFixed(4)}</td>
+      <td>OSM Overpass</td>
+    </tr>`).join('') || '<tr><td colspan="4">No results in OSM for this county + amenity.</td></tr>';
+    markers.forEach(m => map.removeLayer(m));
+    markers = (d.results || []).map(x => L.marker([x.latitude, x.longitude]).bindPopup(cmEscape(x.name)).addTo(map));
+    if (markers.length) map.setView([d.results[0].latitude, d.results[0].longitude], 11);
+  } catch (e) {
+    metaEl.textContent = 'Error: ' + String(e);
+    rowsEl.innerHTML = '<tr><td colspan="4">Error loading OSM.</td></tr>';
+  }
+}
+
+async function runImported() {
+  let el = document.getElementById('impRows');
+  el.innerHTML = '<tr><td colspan="6">Loading...</td></tr>';
+  try {
+    // Uses same indicator as selected amenity, plus fallback to Road Density
+    let amenity = document.getElementById('amenity').value;
+    let label = amenity === 'school' ? 'Schools' : amenity === 'hospital' ? 'Hospitals' : amenity;
+    let a = await cmFetch('/indicators?indicator=' + encodeURIComponent(label));
+    if (!a.length) a = await cmFetch('/indicators?indicator=' + encodeURIComponent('Road Density'));
+    el.innerHTML = a.map(x => `<tr>
+      <td>${cmEscape(x.county)}</td><td>${x.value ?? '—'}</td><td>${cmEscape(x.unit || '')}</td>
+      <td>${cmEscape(x.source || 'Not supplied')}</td><td>${cmEscape(x.period || 'Not supplied')}</td>
+      <td>${x.source_url ? `<a href="${x.source_url}" target="_blank" rel="noopener">Source</a>` : '—'}</td>
+    </tr>`).join('') || '<tr><td colspan="6">No imported observations — upload a CSV.</td></tr>';
+  } catch (e) { el.innerHTML = '<tr><td colspan="6">Error: ' + cmEscape(String(e)) + '</td></tr>'; }
+}
+
+run();
+</script>
+{% endblock %}
