@@ -680,7 +680,7 @@ def on_startup():
     except Exception as e:
         print(f"County Mapper DB init error: {e}")
         traceback.print_exc()
-    try:
+        try:
         with engine.connect() as conn:
             conn.execute(text("CREATE TABLE IF NOT EXISTS cm_counties (id SERIAL PRIMARY KEY, name VARCHAR UNIQUE, code VARCHAR, capital VARCHAR, population BIGINT, area_km2 FLOAT, latitude FLOAT, longitude FLOAT)"))
             conn.execute(text("CREATE TABLE IF NOT EXISTS cm_datasets (id SERIAL PRIMARY KEY, name VARCHAR, category VARCHAR, source VARCHAR, source_url TEXT, period VARCHAR, description TEXT, workspace_id VARCHAR, row_count INTEGER DEFAULT 0, status VARCHAR DEFAULT 'completed', created_at TIMESTAMP DEFAULT NOW())"))
@@ -689,9 +689,27 @@ def on_startup():
             conn.execute(text("CREATE TABLE IF NOT EXISTS cm_risks (id SERIAL PRIMARY KEY, county VARCHAR, risk_type VARCHAR, likelihood INTEGER, impact INTEGER, score INTEGER, mitigation TEXT, evidence TEXT, created_at TIMESTAMP DEFAULT NOW())"))
             conn.execute(text("CREATE TABLE IF NOT EXISTS cm_geojson (id SERIAL PRIMARY KEY, county VARCHAR UNIQUE, geojson JSONB, updated_at TIMESTAMP DEFAULT NOW())"))
             conn.execute(text("CREATE TABLE IF NOT EXISTS cm_saved_maps (id SERIAL PRIMARY KEY, name VARCHAR, config JSONB, created_at TIMESTAMP DEFAULT NOW())"))
+            # --- MIGRATE OLD TABLES (CountyMapperBase created wrong schema) ---
+            conn.execute(text("ALTER TABLE cm_counties ADD COLUMN IF NOT EXISTS code VARCHAR"))
+            conn.execute(text("ALTER TABLE cm_counties ADD COLUMN IF NOT EXISTS capital VARCHAR"))
+            conn.execute(text("ALTER TABLE cm_counties ADD COLUMN IF NOT EXISTS population BIGINT"))
+            conn.execute(text("ALTER TABLE cm_counties ADD COLUMN IF NOT EXISTS area_km2 FLOAT"))
+            conn.execute(text("ALTER TABLE cm_counties ADD COLUMN IF NOT EXISTS latitude FLOAT"))
+            conn.execute(text("ALTER TABLE cm_counties ADD COLUMN IF NOT EXISTS longitude FLOAT"))
+            conn.execute(text("ALTER TABLE cm_indicators ADD COLUMN IF NOT EXISTS county VARCHAR"))
+            conn.execute(text("ALTER TABLE cm_indicators ADD COLUMN IF NOT EXISTS indicator VARCHAR"))
+            conn.execute(text("ALTER TABLE cm_indicators ADD COLUMN IF NOT EXISTS value FLOAT"))
+            conn.execute(text("ALTER TABLE cm_indicators ADD COLUMN IF NOT EXISTS unit VARCHAR"))
+            conn.execute(text("ALTER TABLE cm_indicators ADD COLUMN IF NOT EXISTS source VARCHAR"))
             conn.execute(text("ALTER TABLE cm_indicators ADD COLUMN IF NOT EXISTS source_url TEXT"))
             conn.execute(text("ALTER TABLE cm_indicators ADD COLUMN IF NOT EXISTS source_name TEXT"))
+            conn.execute(text("ALTER TABLE cm_indicators ADD COLUMN IF NOT EXISTS period VARCHAR"))
+            conn.execute(text("ALTER TABLE cm_indicators ADD COLUMN IF NOT EXISTS dataset_name VARCHAR"))
             conn.execute(text("ALTER TABLE cm_datasets ADD COLUMN IF NOT EXISTS source_url TEXT"))
+            conn.execute(text("ALTER TABLE cm_datasets ADD COLUMN IF NOT EXISTS period VARCHAR"))
+            conn.execute(text("ALTER TABLE cm_datasets ADD COLUMN IF NOT EXISTS workspace_id VARCHAR"))
+            conn.execute(text("ALTER TABLE cm_datasets ADD COLUMN IF NOT EXISTS row_count INTEGER DEFAULT 0"))
+            conn.execute(text("ALTER TABLE cm_datasets ADD COLUMN IF NOT EXISTS status VARCHAR DEFAULT 'completed'"))
             conn.commit()
         print("✓ COUNTY_MAPPER TABLES OK")
     except Exception as e:
