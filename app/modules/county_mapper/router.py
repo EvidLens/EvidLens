@@ -366,3 +366,17 @@ async def ai_summary(request: Request):
         lines.append(f"- {it['indicator']}: {it['value']} {it['unit']} (Source: {it['source']}, Period: {it['period']})")
     lines.append("No conclusion is drawn where data is missing. Add a dataset to expand coverage.")
     return {"summary": "\n".join(lines), "evidence": evidence, "grounded": True, "model": "evidence-template (no LLM key configured)"}
+
+@api.post("/opportunities")
+async def create_opportunity(request: Request):
+    b = await request.json()
+    with engine.connect() as c:
+        c.execute(text("CREATE TABLE IF NOT EXISTS cm_opportunities (id SERIAL PRIMARY KEY, county VARCHAR, sector VARCHAR, title TEXT, score FLOAT, evidence TEXT, created_at TIMESTAMP DEFAULT NOW())"))
+        c.execute(text("INSERT INTO cm_opportunities (county, sector, title, score, evidence) VALUES (:c,:s,:t,:sc,:e)"), {"c": b.get("county",""), "s": b.get("sector",""), "t": b.get("title",""), "sc": float(b.get("score",0)), "e": json.dumps(b.get("evidence",{}))})
+        c.commit()
+    return {"ok": True}
+@api.get("/opportunities")
+def list_opportunities():
+    with engine.connect() as c:
+        r = c.execute(text("SELECT county, sector, title, score, evidence FROM cm_opportunities ORDER BY score DESC LIMIT 50")).fetchall()
+    return [{"county": x[0], "sector": x[1], "title": x[2], "score": x[3], "evidence": x[4]} for x in r]
