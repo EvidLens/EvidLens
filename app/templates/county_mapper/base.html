@@ -17,6 +17,7 @@ h1{font-size:25px;margin:0 0 5px}.sub{color:var(--muted);margin:0}.btn{backgroun
 input,select,textarea{padding:10px;border:1px solid #cbd5e1;border-radius:8px;background:white;max-width:100%}.toolbar{display:flex;gap:9px;flex-wrap:wrap;margin:12px 0}
 #map{height:520px;border-radius:12px;border:1px solid var(--line);z-index:1}.notice{padding:12px;border-radius:8px;background:#eff6ff;color:#1e40af;margin:12px 0}
 .two{display:grid;grid-template-columns:1.4fr 1fr;gap:16px}.formgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.field{display:flex;flex-direction:column;gap:5px}.field label{font-size:12px;color:var(--muted)}
+#cm-status{font-size:12px;color:#64748b}
 @media(max-width:900px){.side{width:210px}.grid{grid-template-columns:repeat(2,1fr)}.two{grid-template-columns:1fr}}
 @media(max-width:650px){.shell{display:block}.side{width:100%;padding:10px}.side nav{display:flex;overflow:auto;gap:4px}.side .navlabel{display:none}.side a{white-space:nowrap}.brand{padding:8px}.grid{grid-template-columns:repeat(2,1fr)}main{padding:16px}.formgrid{grid-template-columns:1fr}}
 </style></head><body><div class="shell"><aside class="side"><div class="brand">Evid<span>Lens</span></div><nav>
@@ -26,9 +27,44 @@ input,select,textarea{padding:10px;border:1px solid #cbd5e1;border-radius:8px;ba
 <a href="/county-mapper/market">Market Distribution</a><a href="/county-mapper/competitors">Business & Competitors</a><a href="/county-mapper/socioeconomic">Socio-Economic</a><a href="/county-mapper/political">Political & Governance</a><a href="/county-mapper/infrastructure">Infrastructure</a><a href="/county-mapper/spatial">Spatial Analysis</a><a href="/county-mapper/heatmaps">Heatmaps</a><a href="/county-mapper/opportunities">Opportunity Finder</a><a href="/county-mapper/risks">Geographic Risk</a><a href="/county-mapper/locations">Location Intelligence</a><a href="/county-mapper/ai">AI Intelligence</a>
 <div class="navlabel">Compare & Report</div><a href="/county-mapper/compare">County Comparison</a><a href="/county-mapper/rankings">County Rankings</a><a href="/county-mapper/reports">Reports</a>
 <div class="navlabel">Manage</div><a href="/county-mapper/datasets">Datasets</a><a href="/county-mapper/upload">Upload Data</a><a href="/county-mapper/builder">Map Builder</a><a href="/county-mapper/settings">Settings</a>
-</nav></aside><main><header class="top"><div><h1>{{ title }}</h1><p class="sub">EvidLens · Geographic Intelligence Platform</p></div><a class="btn alt" href="/county-mapper/map">Open map</a></header>{% block content %}{% endblock %}</main></div>
+</nav></aside><main><header class="top"><div><h1>{{ title }}</h1><p class="sub">EvidLens · Geographic Intelligence Platform</p><div id="cm-status"></div></div><a class="btn alt" href="/county-mapper/map">Open map</a></header>{% block content %}{% endblock %}</main></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 async function cmFetch(path,opts={}){const r=await fetch('/api/county-mapper'+path,{...opts,headers:{'Content-Type':'application/json',...(opts.headers||{})}});if(!r.ok){let e={};try{e=await r.json()}catch(_){}throw new Error(e.detail||'Request failed: '+r.status)}return r.json()}
 function cmEscape(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+
+// --- AUTO-SETUP ON EVERY CLICK + EVERY LOAD ---
+// Backend auto_setup() in router.py already runs on every request.
+// This frontend call makes it visible + guarantees data exists BEFORE page JS runs.
+let _cmSetupPromise = null;
+function cmAutoSetup(){
+  if(_cmSetupPromise) return _cmSetupPromise;
+  const el = document.getElementById('cm-status');
+  if(el) el.textContent = 'Loading counties…';
+  _cmSetupPromise = fetch('/api/county-mapper/counties', {cache:'no-store'})
+    .then(r => r.json())
+    .then(data => {
+      const n = Array.isArray(data) ? data.length : 0;
+      if(el) el.textContent = n ? `✓ ${n} counties loaded · KNBS 2019` : 'No counties yet — seeding…';
+      window.CM_COUNTIES = data;
+      return data;
+    })
+    .catch(e => { if(el) el.textContent = ''; console.log('cmAutoSetup failed', e); return []; })
+    .finally(() => { setTimeout(()=>{ _cmSetupPromise = null; }, 2000); });
+  return _cmSetupPromise;
+}
+// 1) On every sidebar click to county-mapper, trigger setup (don't block navigation)
+document.addEventListener('click', (e) => {
+  const link = e.target.closest('a[href*="/county-mapper"]');
+  if(!link) return;
+  cmAutoSetup();
+});
+// 2) On every page load inside county-mapper, trigger setup immediately
+if(window.location.pathname.includes('/county-mapper')){
+  cmAutoSetup();
+}
+// 3) Highlight active nav link
+document.querySelectorAll('.side nav a').forEach(a => {
+  if(a.getAttribute('href') === window.location.pathname) a.classList.add('active');
+});
 </script>{% block scripts %}{% endblock %}</body></html>
