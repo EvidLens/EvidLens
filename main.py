@@ -680,7 +680,7 @@ def on_startup():
     except Exception as e:
         print(f"County Mapper DB init error: {e}")
         traceback.print_exc()
-        try:
+    try:
         with engine.connect() as conn:
             conn.execute(text("CREATE TABLE IF NOT EXISTS cm_counties (id SERIAL PRIMARY KEY, name VARCHAR UNIQUE, code VARCHAR, capital VARCHAR, population BIGINT, area_km2 FLOAT, latitude FLOAT, longitude FLOAT)"))
             conn.execute(text("CREATE TABLE IF NOT EXISTS cm_datasets (id SERIAL PRIMARY KEY, name VARCHAR, category VARCHAR, source VARCHAR, source_url TEXT, period VARCHAR, description TEXT, workspace_id VARCHAR, row_count INTEGER DEFAULT 0, status VARCHAR DEFAULT 'completed', created_at TIMESTAMP DEFAULT NOW())"))
