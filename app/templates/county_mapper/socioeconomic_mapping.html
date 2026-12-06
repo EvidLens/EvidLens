@@ -1,1 +1,82 @@
-{% extends "base.html" %}{% block content %}<div class="card"><h2>Socio-Economic Mapping</h2><p class="muted">Explore imported poverty, employment, income, education, health access and household indicators.</p></div>{% endblock %}
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>Socio-Economic Mapping</h2>
+  <p class="muted">Real imported indicators only — poverty, employment, income, education, health. Source + period shown for every row. No invented numbers.</p>
+
+  <div class="toolbar" style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0">
+    <input id="indicator" placeholder="e.g. Poverty Rate" value="Poverty Rate" style="flex:1;min-width:180px">
+    <button class="btn" onclick="run()">Load</button>
+    <button class="btn alt" onclick="loadWB()">World Bank Kenya (live)</button>
+    <button class="btn alt" onclick="loadSources()">Real Sources</button>
+  </div>
+
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>County</th><th>Value</th><th>Unit</th><th>Source</th><th>Period</th><th>Link</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="6">Loading...</td></tr></tbody>
+    </table>
+  </div>
+
+  <h3 style="margin-top:16px">World Bank — Kenya (live)</h3>
+  <pre id="wb">Click "World Bank Kenya (live)" to load SI.POV.DDAY</pre>
+
+  <h3 style="margin-top:16px">Real Sources</h3>
+  <pre id="sources">Click "Real Sources"</pre>
+
+  <p class="muted" style="margin-top:12px">No data? Upload a KNBS CSV with columns <code>county,indicator,value,unit</code> + <code>source_name</code> = KNBS 2019 Census + <code>source_url</code> = KNBS link + <code>reference_period</code> = 2019.</p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Fallbacks if base.html does not define cmFetch / cmEscape
+if (typeof cmFetch === 'undefined') {
+  window.cmFetch = async (url, opts) => {
+    let r = await fetch('/api/county-mapper' + url, {headers: {'Content-Type': 'application/json'}, ...(opts || {})});
+    return r.json();
+  };
+}
+if (typeof cmEscape === 'undefined') {
+  window.cmEscape = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+async function run() {
+  let el = document.getElementById('rows');
+  el.innerHTML = '<tr><td colspan="6">Loading...</td></tr>';
+  try {
+    let a = await cmFetch('/indicators?indicator=' + encodeURIComponent(document.getElementById('indicator').value));
+    el.innerHTML = a.map(x => `<tr>
+      <td>${cmEscape(x.county)}</td>
+      <td>${x.value ?? '—'}</td>
+      <td>${cmEscape(x.unit || '')}</td>
+      <td>${cmEscape(x.source || 'Not supplied')}</td>
+      <td>${cmEscape(x.period || 'Not supplied')}</td>
+      <td>${x.source_url ? `<a href="${x.source_url}" target="_blank" rel="noopener">Source</a>` : '—'}</td>
+    </tr>`).join('') || '<tr><td colspan="6">No real observations for this indicator — upload a KNBS dataset.</td></tr>';
+  } catch (e) {
+    el.innerHTML = '<tr><td colspan="6">Error: ' + cmEscape(String(e)) + '</td></tr>';
+  }
+}
+
+async function loadWB() {
+  let el = document.getElementById('wb');
+  el.textContent = 'Loading...';
+  try {
+    let d = await cmFetch('/live/world-bank?indicator=SI.POV.DDAY');
+    el.textContent = JSON.stringify(d, null, 2);
+  } catch (e) { el.textContent = 'Error: ' + String(e); }
+}
+
+async function loadSources() {
+  let el = document.getElementById('sources');
+  el.textContent = 'Loading...';
+  try {
+    let d = await cmFetch('/live/sources');
+    el.textContent = JSON.stringify(d, null, 2);
+  } catch (e) { el.textContent = 'Error: ' + String(e); }
+}
+
+run();
+</script>
+{% endblock %}
