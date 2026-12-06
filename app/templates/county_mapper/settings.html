@@ -1,1 +1,38 @@
-{% extends "base.html" %}{% block content %}<div class="card"><h2>County Mapper Settings</h2><p class="muted">Review module health, county register and integration configuration.</p><button class="btn" onclick="check()">Check module status</button><pre id="out"></pre><button class="btn alt" onclick="seed()">Register Kenya's 47 counties</button><script>async function check(){let a=await fetch('/county-mapper/health');out.textContent=JSON.stringify(await a.json(),null,2)}async function seed(){try{out.textContent=JSON.stringify(await cmFetch('/counties/seed',{method:'POST'}),null,2)}catch(e){out.textContent=e.message}}</script></div>{% endblock %}
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>County Mapper Settings</h2>
+  <p class="muted">Review module health, county register and integration configuration.</p>
+
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0">
+    <button class="btn" onclick="check()">Check module status</button>
+    <button class="btn alt" onclick="seed()">Register Kenya's 47 counties</button>
+  </div>
+
+  <pre id="out">Click "Check module status".</pre>
+
+  <script>
+    async function check() {
+      out.textContent = 'Checking...';
+      try {
+        let a = await cmFetch('/health');
+        out.textContent = JSON.stringify(a, null, 2);
+      } catch (e) {
+        out.textContent = 'Error: ' + e.message;
+      }
+    }
+
+    async function seed() {
+      out.textContent = 'Seeding 47 counties...';
+      try {
+        let r = await cmFetch('/counties/seed', { method: 'POST' });
+        out.textContent = JSON.stringify(r, null, 2);
+      } catch (e) {
+        out.textContent = 'Error: ' + e.message;
+      }
+    }
+
+    check();
+  </script>
+</div>
+{% endblock %}
