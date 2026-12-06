@@ -3,32 +3,222 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Settings - EvidLens</title>
+<title>EvidLens | Settings</title>
 <script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/lucide@latest"></script>
+<script>
+tailwind.config = {theme:{extend:{colors:{navy:'#0A1F44',teal:'#14B8A6',canvas:'#F5F7FA'}}}};
+</script>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,sans-serif;background:#F5F7FA;color:#17243B}
+.sidebar{width:265px;background:#0A1F44;color:white;position:fixed;inset:0 auto 0 0;overflow-y:auto;z-index:30;transition:transform .25s}
+.main{margin-left:265px;min-height:100vh}.nav-item{display:flex;align-items:center;gap:12px;width:100%;padding:11px 13px;border-radius:8px;color:#CBD5E1;font-size:13px;text-align:left;transition:.2s}
+.nav-item:hover{background:#18365E;color:white}.nav-item.active{background:#14B8A6;color:#062C36;font-weight:700}
+.setting-row{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:17px 20px;border-bottom:1px solid #EDF0F4}
+.setting-row:last-child{border-bottom:none}.setting-row:hover{background:#FAFCFE}
+.setting-title{font-size:13px;font-weight:600;color:#17243B}.setting-description{font-size:11px;color:#8290A4;margin-top:4px;line-height:1.5}
+.setting-control{min-width:145px;max-width:220px}.setting-control input:not([type=checkbox]),.setting-control select{width:100%;border:1px solid #DCE3EB;border-radius:7px;padding:8px 10px;background:white;color:#334155;font-size:12px;outline:none}
+.setting-control input:focus,.setting-control select:focus{border-color:#14B8A6;box-shadow:0 0 0 2px #14B8A622}
+.switch{position:relative;display:inline-block;width:38px;height:21px;flex-shrink:0}.switch input{opacity:0;width:0;height:0}
+.slider{position:absolute;inset:0;background:#CBD5E1;border-radius:30px;cursor:pointer;transition:.2s}.slider:before{content:"";position:absolute;width:15px;height:15px;left:3px;top:3px;background:white;border-radius:50%;transition:.2s}
+.switch input:checked+.slider{background:#14B8A6}.switch input:checked+.slider:before{transform:translateX(17px)}
+.section-card{background:white;border:1px solid #E8EDF3;border-radius:12px;overflow:hidden;margin-bottom:18px}
+.section-header{padding:17px 20px;border-bottom:1px solid #EDF0F4}.section-header h3{font-size:14px;font-weight:700}.section-header p{font-size:11px;color:#8491A3;margin-top:4px}
+.primary-btn{background:#14B8A6;color:#062C36;padding:10px 17px;border-radius:7px;font-size:12px;font-weight:700}.primary-btn:hover{background:#0FA394}
+.secondary-btn{border:1px solid #DCE3EB;padding:9px 13px;border-radius:7px;font-size:12px;background:white}
+.danger-btn{color:#DC2626;border:1px solid #FECACA;background:#FFF7F7;padding:9px 13px;border-radius:7px;font-size:12px}
+#mobileOverlay{display:none}
+@media(max-width:900px){.sidebar{transform:translateX(-100%)}.sidebar.open{transform:translateX(0)}.main{margin-left:0}#mobileOverlay.show{display:block;position:fixed;inset:0;background:#0008;z-index:20}}
+@media(max-width:600px){.setting-row{align-items:flex-start;flex-direction:column;gap:12px}.setting-control{width:100%;max-width:none}.topbar{padding:12px 15px}.content{padding:17px 13px}.page-actions{flex-wrap:wrap}}
+body.dark{background:#101827;color:#E2E8F0}
+body.dark .section-card,body.dark .setting-control input:not([type=checkbox]),body.dark .setting-control select,body.dark .secondary-btn{background:#1E293B;color:#E2E8F0;border-color:#334155}
+body.dark .setting-title{color:#F1F5F9}body.dark .setting-description,body.dark .section-header p{color:#94A3B8}
+body.dark .setting-row,body.dark .section-header{border-color:#334155}body.dark .setting-row:hover{background:#253449}
+body.dark header{background:#1E293B!important;border-color:#334155!important}body.dark #pageDescription{color:#94A3B8}body.dark .danger-btn{background:#3A2028}
+</style>
 </head>
-<body style="background:#F5F7FA;font-family:-apple-system,BlinkMacSystemFont,sans-serif">
-<header class="text-white px-6 py-4" style="background:#0A1F44">
-  <div class="max-w-[1000px] mx-auto flex items-center justify-between">
-    <h1 class="font-bold text-xl">Evid<span style="color:#14B8A6">Lens</span> <span class="font-normal text-sm">Settings</span></h1>
-    <a href="/" class="text-sm font-bold px-3 py-2 rounded-lg bg-white text-[#0A1F44]">Back to Dashboard</a>
-  </div>
-</header>
-<main class="max-w-[1000px] mx-auto px-4 py-6">
-  <div class="bg-white rounded-2xl p-6 shadow">
-    <h2 class="font-bold text-lg" style="color:#0A1F44">Profile & Preferences</h2>
-    <p class="text-sm mt-2" style="color:#334155">
-      {% if current_user %}{{ current_user.full_name or current_user.email }}{% else %}User{% endif %}
-    </p>
-    <p class="text-sm mt-1" style="color:#334155">
-      {% if current_user %}{{ current_user.email }}{% endif %}
-    </p>
-    <div class="mt-6 space-y-3">
-      <a href="/billing" class="block p-3 border rounded-lg font-semibold text-sm" style="color:#0A1F44">Billing & Subscriptions →</a>
-      <a href="/security" class="block p-3 border rounded-lg font-semibold text-sm" style="color:#0A1F44">Security & 2FA →</a>
-      <a href="/workspaces" class="block p-3 border rounded-lg font-semibold text-sm" style="color:#0A1F44">Workspaces →</a>
-      <a href="/history" class="block p-3 border rounded-lg font-semibold text-sm" style="color:#0A1F44">Activity & History →</a>
+<body>
+<div id="mobileOverlay" onclick="toggleSidebar()"></div>
+<aside class="sidebar" id="sidebar">
+  <div class="px-6 py-6 border-b border-white/10">
+    <div class="flex items-center gap-3">
+      <div class="w-10 h-10 rounded-xl bg-teal flex items-center justify-center text-navy font-black text-xl">EL</div>
+      <div><h1 class="font-bold text-lg tracking-wide">EvidLens</h1><p class="text-[10px] text-slate-400 tracking-widest">RESEARCH . INSIGHTS . IMPACT</p></div>
     </div>
   </div>
+  <div class="px-4 py-5">
+    <p class="text-[10px] text-slate-500 uppercase tracking-widest mb-3 px-2">Workspace</p>
+    <button class="nav-item" onclick="showNotice('Dashboard navigation is ready for integration.')"><i data-lucide="layout-dashboard" size="17"></i>Dashboard</button>
+    <button class="nav-item" onclick="showNotice('Your research modules will open here.')"><i data-lucide="chart-no-axes-combined" size="17"></i>Intelligence Modules</button>
+    <button class="nav-item" onclick="showNotice('Your saved reports will open here.')"><i data-lucide="file-chart-column" size="17"></i>Reports</button>
+    <p class="text-[10px] text-slate-500 uppercase tracking-widest mt-7 mb-3 px-2">Configuration</p>
+    <div id="sidebarNavigation"></div>
+    <p class="text-[10px] text-slate-500 uppercase tracking-widest mt-7 mb-3 px-2">Account</p>
+    <button class="nav-item" onclick="showSection('account-actions')"><i data-lucide="user-round" size="17"></i>Account Actions</button>
+  </div>
+  <div class="px-5 py-5 border-t border-white/10 mt-4">
+    <div class="flex items-center gap-3"><div class="w-9 h-9 rounded-full bg-teal text-navy font-bold flex items-center justify-center text-sm">JM</div><div><p class="text-sm font-semibold">Account User</p><p class="text-[10px] text-slate-400">Administrator</p></div></div>
+  </div>
+</aside>
+<main class="main">
+<header class="topbar h-[68px] bg-white border-b border-gray-200 flex items-center justify-between px-7 sticky top-0 z-10">
+  <div class="flex items-center gap-3">
+    <button onclick="toggleSidebar()" class="p-2 rounded-lg hover:bg-gray-100"><i data-lucide="menu" size="20"></i></button>
+    <div><p class="text-xs text-gray-400">EvidLens / Configuration</p><h2 class="font-bold text-sm">Settings</h2></div>
+  </div>
+  <div class="flex items-center gap-3">
+    <button onclick="toggleDarkMode()" class="p-2 rounded-lg hover:bg-gray-100" title="Toggle appearance"><i data-lucide="moon" size="18"></i></button>
+    <button onclick="showNotice('Notification centre integration pending.')" class="p-2 rounded-lg hover:bg-gray-100 relative"><i data-lucide="bell" size="18"></i><span class="absolute top-1 right-1 w-2 h-2 bg-teal rounded-full"></span></button>
+    <div class="w-8 h-8 bg-navy text-white rounded-full flex items-center justify-center text-xs font-bold">JM</div>
+  </div>
+</header>
+<div class="content p-7 max-w-[1450px] mx-auto">
+  <div class="flex justify-between items-start gap-4 flex-wrap mb-7">
+    <div><h1 class="text-2xl font-bold tracking-tight">Settings &amp; Preferences</h1><p id="pageDescription" class="text-sm text-gray-500 mt-2">Manage your account, workspace, security and application configurations.</p></div>
+    <div class="page-actions flex items-center gap-2"><button class="secondary-btn" onclick="resetSettings()">Reset changes</button><button class="primary-btn flex items-center gap-2" onclick="saveSettings()"><i data-lucide="save" size="15"></i>Save changes</button></div>
+  </div>
+  <div id="overview" class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-7">
+    <div class="bg-white border border-gray-200 rounded-xl p-5"><div class="flex justify-between"><span class="text-xs text-gray-500">Account status</span><i data-lucide="shield-check" class="text-teal" size="19"></i></div><p class="font-bold text-lg mt-3">Active</p><p class="text-[11px] text-gray-400 mt-1">Your account is operational</p></div>
+    <div class="bg-white border border-gray-200 rounded-xl p-5"><div class="flex justify-between"><span class="text-xs text-gray-500">Subscription</span><i data-lucide="credit-card" class="text-teal" size="19"></i></div><p class="font-bold text-lg mt-3">Current Plan</p><p class="text-[11px] text-gray-400 mt-1">Plan details available in billing</p></div>
+    <div class="bg-white border border-gray-200 rounded-xl p-5"><div class="flex justify-between"><span class="text-xs text-gray-500">Configuration</span><i data-lucide="sliders-horizontal" class="text-teal" size="19"></i></div><p class="font-bold text-lg mt-3" id="settingCount">116</p><p class="text-[11px] text-gray-400 mt-1">Available settings and controls</p></div>
+  </div>
+  <div class="bg-white border border-gray-200 rounded-xl p-3 mb-6 flex items-center gap-3">
+    <i data-lucide="search" size="18" class="text-gray-400"></i><input id="searchInput" type="search" placeholder="Search all settings..." class="w-full outline-none text-sm bg-transparent" oninput="searchSettings()"><span class="text-[10px] text-gray-400 whitespace-nowrap hidden sm:block">SEARCH SETTINGS</span>
+  </div>
+  <div id="settingsContent"></div>
+  <div class="bg-white border border-gray-200 rounded-xl p-5 flex justify-between items-center gap-3 flex-wrap mt-7">
+    <div><p class="text-sm font-semibold">Settings management</p><p class="text-[11px] text-gray-400 mt-1">Review your configuration before saving.</p></div>
+    <button class="primary-btn" onclick="saveSettings()">Save all changes</button>
+  </div>
+  <footer class="text-center text-[11px] text-gray-400 py-8">EvidLens Research &amp; Intelligence Platform<br>Research . Insights . Impact<br><span class="mt-2 inline-block">Settings Interface v1.0</span></footer>
+</div>
 </main>
+<div id="toast" class="fixed bottom-5 right-5 bg-navy text-white px-5 py-3 rounded-lg shadow-xl text-sm hidden z-50"></div>
+<script>
+const categories = [
+{id:'account',title:'Profile & Account',icon:'user-round',description:'Manage your personal identity and account information.',items:[
+['Personal Information','Manage your personal account details.','text'],['Profile Photo','Update your account profile picture.','action'],['Email Address','Manage your registered email address.','email'],['Phone Number','Manage your registered phone number.','tel'],['Password Management','Change or update your account password.','action']]},
+{id:'security',title:'Security & Privacy',icon:'shield-check',description:'Protect your account and manage access and privacy.',items:[
+['Security & Privacy','Manage your overall security preferences.','toggle'],['Two-Factor Authentication (2FA)','Add an additional authentication layer.','toggle'],['Login History','Review previous account login activity.','action'],['Active Sessions','Review and manage active login sessions.','action'],['Device Management','Manage devices connected to your account.','action'],['Access Permissions','Control access to account resources.','action'],['Privacy Preferences','Manage personal privacy preferences.','action'],['Data Privacy Controls','Configure how your information is handled.','action']]},
+{id:'notifications',title:'Notifications',icon:'bell',description:'Choose which updates and alerts you receive.',items:[
+['Notifications','Enable or disable notifications.','toggle'],['Email Notifications','Receive updates through email.','toggle'],['Push Notifications','Receive push notifications.','toggle'],['In-App Notifications','Display notifications inside the application.','toggle'],['Research Alerts','Receive relevant research alerts.','toggle'],['Report Notifications','Receive report status updates.','toggle'],['System Announcements','Receive important platform announcements.','toggle'],['Notification Preferences','Configure your notification preferences.','action']]},
+{id:'appearance',title:'Appearance & Display',icon:'palette',description:'Customize the look and presentation of EvidLens.',items:[
+['Appearance & Display','Configure interface appearance.','action'],['Light Mode','Use the light interface.','toggle'],['Dark Mode','Use the dark interface.','toggle'],['System Theme','Follow your device theme.','toggle'],['Theme Customization','Customize application colours.','action'],['Language Settings','Choose your preferred language.','select:English|Kiswahili|French'],['Font Size','Set the interface font size.','select:Small|Medium|Large'],['Dashboard Layout','Configure dashboard presentation.','select:Default|Compact|Expanded'],['Display Preferences','Manage general display settings.','action']]},
+{id:'team',title:'Team & Workspace',icon:'users',description:'Manage organizational information, teams and user access.',items:[
+['Team & Workspace Management','Manage your organizational workspace.','action'],['Workspace Profile','Configure workspace information.','action'],['Organization Information','Manage organization details.','action'],['Team Members','View registered workspace members.','action'],['Invite Members','Invite new users to your workspace.','action'],['User Roles','Manage member roles.','action'],['Role Permissions','Configure role-based permissions.','action'],['Access Control','Control access to workspace resources.','action'],['Workspace Management','Manage workspace configurations.','action']]},
+{id:'billing',title:'Subscription & Billing',icon:'credit-card',description:'Manage plans, billing details and platform usage.',items:[
+['Subscription & Billing','Manage your subscription.','action'],['Current Subscription','View your current plan.','action'],['Subscription Upgrade','Explore available higher plans.','action'],['Subscription Downgrade','Review available lower plans.','action'],['Payment Methods','Manage payment methods.','action'],['Billing Information','Manage billing details.','action'],['Billing History','Review previous billing transactions.','action'],['Invoices & Receipts','Access billing documents.','action'],['Subscription Renewal','Manage subscription renewal preferences.','action'],['Usage & Quota Management','Monitor platform usage and limits.','action']]},
+{id:'preferences',title:'Application Preferences',icon:'sliders-horizontal',description:'Configure regional, operational and application defaults.',items:[
+['Application Preferences','Manage general application preferences.','action'],['Country Preferences','Select your default country.','select:Kenya|Uganda|Tanzania|Rwanda|Other'],['Regional Settings','Configure regional preferences.','action'],['Currency Settings','Select your default currency.','select:KES|USD|EUR|GBP|UGX|TZS'],['Time Zone','Select your time zone.','select:Africa/Nairobi|Africa/Kampala|Africa/Dar_es_Salaam|UTC'],['Date Format','Choose your preferred date format.','select:DD/MM/YYYY|MM/DD/YYYY|YYYY-MM-DD'],['Time Format','Choose 12-hour or 24-hour time.','select:24-hour|12-hour'],['Number Format','Configure number presentation.','select:1,000.00|1.000,00'],['Measurement Units','Select measurement units.','select:Metric|Imperial'],['Default Dashboard','Choose your default landing dashboard.','action'],['Default Report Format','Choose your default report format.','select:PDF|DOCX|HTML'],['Default Export Format','Choose your default export format.','select:CSV|XLSX|JSON|PDF']]},
+{id:'research',title:'Research Configuration',icon:'microscope',description:'Set your research, geographical and analytical defaults.',items:[
+['Research Configuration','Configure research operations.','action'],['Research Methodology Preferences','Manage methodology defaults.','action'],['Geographic Coverage','Set preferred research coverage.','action'],['Sector Classifications','Manage industry sector classifications.','action'],['Industry Preferences','Configure preferred industries.','action'],['Market Categories','Manage market classification categories.','action'],['Data Source Preferences','Configure preferred information sources.','action']]},
+{id:'reports',title:'Report Configuration',icon:'file-chart-column',description:'Manage report templates, branding and export settings.',items:[
+['Report Configuration','Configure report generation.','action'],['Report Templates','Manage report templates.','action'],['Report Branding','Customize report identity and presentation.','action'],['Organization Logo','Upload your organization logo.','action'],['Report Headers & Footers','Configure document headers and footers.','action'],['Confidentiality Labels','Set report confidentiality classifications.','select:Public|Internal|Confidential|Strictly Confidential'],['Report Export Preferences','Configure report export options.','action']]},
+{id:'ai',title:'AI Configuration',icon:'brain-circuit',description:'Configure artificial intelligence and analytical behaviour.',items:[
+['AI Configuration','Manage AI platform settings.','action'],['AI Model Preferences','Choose available AI models.','action'],['AI Usage Controls','Manage AI usage limits.','action'],['AI Content Preferences','Configure generated content preferences.','action'],['AI Response Settings','Configure response behaviour.','action'],['AI Analysis Preferences','Configure AI analytical preferences.','action']]},
+{id:'integrations',title:'Integrations & API',icon:'plug',description:'Connect EvidLens with external services and applications.',items:[
+['Integrations & API','Manage external connections.','action'],['Connected Applications','Manage connected applications.','action'],['API Management','Manage API configurations.','action'],['API Keys','Create and manage API credentials.','action'],['Webhooks','Configure event notifications and webhooks.','action'],['External Data Integrations','Manage external data connections.','action']]},
+{id:'data',title:'Data Management',icon:'database',description:'Manage stored information, imports, exports and backups.',items:[
+['Data Management','Manage application data.','action'],['Data Export','Export available application data.','action'],['Data Import','Import external data.','action'],['Data Backup','Configure data backup.','action'],['Data Recovery','Manage data recovery operations.','action'],['Data Retention','Configure data retention policies.','action'],['Saved Analyses','Manage your saved analyses.','action'],['Storage Management','Monitor storage usage.','action']]},
+{id:'audit',title:'Audit & Compliance',icon:'clipboard-check',description:'Manage accountability, administrative records and compliance.',items:[
+['Audit & Compliance','Manage compliance configurations.','action'],['Audit Logs','Review recorded system activities.','action'],['User Activity History','Review user activity.','action'],['Access Records','Review account and resource access records.','action'],['Compliance Settings','Manage compliance requirements.','action'],['Administrative Controls','Manage administrative configurations.','action']]},
+{id:'support',title:'Help & Support',icon:'life-buoy',description:'Get help and access platform information.',items:[
+['Help & Support','Access assistance and support.','action'],['Help Centre','Browse help documentation.','action'],['Frequently Asked Questions','Find answers to common questions.','action'],['Contact Support','Contact the support team.','action'],['Submit Feedback','Share feedback about EvidLens.','action'],['Report a Problem','Report an application issue.','action'],['System Status','View platform availability.','action'],['Terms & Conditions','Review terms of service.','action'],['Privacy Policy','Review the privacy policy.','action'],['About EvidLens','Learn about the platform.','action'],['Application Version','View installed application version.','readonly'],['Licences & Acknowledgements','View third-party licences and acknowledgements.','action']]},
+{id:'account-actions',title:'Account Actions',icon:'log-out',description:'Manage your account exit and deletion options.',items:[
+['Logout','Sign out of your account.','logout'],['Delete Account','Permanently request account deletion.','delete']]}
+];
+
+let activeSection='account',savedValues={};
+const navigation=document.getElementById('sidebarNavigation'),content=document.getElementById('settingsContent');
+categories.forEach(category=>{
+ const button=document.createElement('button');button.className='nav-item';button.dataset.section=category.id;
+ button.innerHTML=`<i data-lucide="${category.icon}" size="17"></i><span class="flex-1">${category.title}</span><span class="text-[10px] opacity-60">${category.items.length}</span>`;
+ button.onclick=()=>showSection(category.id);navigation.appendChild(button);
+});
+function renderSettings(list=categories){
+ content.innerHTML='';
+ list.forEach(category=>{
+  const card=document.createElement('section');card.className='section-card';card.id='section-'+category.id;
+  card.innerHTML=`<div class="section-header"><div class="flex items-center gap-3"><div class="w-9 h-9 bg-teal/10 rounded-lg flex items-center justify-center text-teal"><i data-lucide="${category.icon}" size="19"></i></div><div><h3>${category.title}</h3><p>${category.description}</p></div></div></div><div class="settings-list"></div>`;
+  const listElement=card.querySelector('.settings-list');
+  category.items.forEach((item,index)=>{
+   const [name,description,type]=item,key=category.id+'-'+index;
+   const row=document.createElement('div');row.className='setting-row';
+   row.innerHTML=`<div class="flex-1 min-w-0"><div class="setting-title">${name}</div><div class="setting-description">${description}</div></div><div class="setting-control" id="control-${key}"></div>`;
+   listElement.appendChild(row);renderControl(row.querySelector('.setting-control'),key,type,name);
+  });
+  content.appendChild(card);
+ });
+ lucide.createIcons();
+}
+function renderControl(container,key,type,name){
+ const stored=savedValues[key];
+ if(type==='toggle'){
+  const checked=stored!==undefined?stored:false;
+  container.innerHTML=`<label class="switch"><input type="checkbox" ${checked?'checked':''} onchange="updateValue('${key}',this.checked)"><span class="slider"></span></label>`;
+ }else if(type.startsWith('select:')){
+  const options=type.substring(7).split('|'),value=stored!==undefined?stored:options[0];
+  container.innerHTML=`<select onchange="updateValue('${key}',this.value)">${options.map(option=>`<option value="${option}" ${value===option?'selected':''}>${option}</option>`).join('')}</select>`;
+ }else if(type==='email'||type==='tel'||type==='text'){
+  container.innerHTML=`<input type="${type}" placeholder="Enter ${name.toLowerCase()}" value="${escapeAttr(stored||'')}" onchange="updateValue('${key}',this.value)">`;
+ }else if(type==='readonly'){
+  container.innerHTML='<span class="text-xs text-gray-500">Version 1.0</span>';
+ }else if(type==='logout'){
+  container.innerHTML='<button class="secondary-btn" onclick="logoutUser()">Logout</button>';
+ }else if(type==='delete'){
+  container.innerHTML='<button class="danger-btn" onclick="deleteAccount()">Delete account</button>';
+ }else{
+  container.innerHTML=`<button class="secondary-btn flex items-center gap-2 justify-center w-full" onclick="openSetting('${name.replace(/'/g,"\\'")}')">Configure <i data-lucide="chevron-right" size="14"></i></button>`;
+ }
+}
+function escapeAttr(value){return String(value).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function showSection(id){
+ activeSection=id;const category=categories.find(c=>c.id===id);if(!category)return;
+ document.querySelectorAll('.nav-item[data-section]').forEach(button=>button.classList.toggle('active',button.dataset.section===id));
+ document.getElementById('overview').style.display='none';document.getElementById('pageDescription').textContent=category.description;
+ document.getElementById('searchInput').value='';renderSettings([category]);
+ if(window.innerWidth<=900)toggleSidebar();
+}
+function searchSettings(){
+ const query=document.getElementById('searchInput').value.toLowerCase().trim();
+ document.getElementById('overview').style.display=query?'none':'grid';
+ if(!query){showSection(activeSection);return;}
+ const results=categories.map(category=>({...category,items:category.items.filter(item=>item.join(' ').toLowerCase().includes(query))})).filter(category=>category.items.length);
+ renderSettings(results);document.getElementById('pageDescription').textContent=`${results.reduce((n,c)=>n+c.items.length,0)} matching settings found.`;
+ document.querySelectorAll('.nav-item[data-section]').forEach(button=>button.classList.remove('active'));
+}
+function updateValue(key,value){savedValues[key]=value;}
+function saveSettings(){
+ try{localStorage.setItem('evidlens_settings',JSON.stringify(savedValues));showToast('Settings saved successfully in this browser.');}
+ catch(error){showToast('Unable to save settings in this browser.');}
+}
+function loadSettings(){
+ try{const stored=localStorage.getItem('evidlens_settings');if(stored)savedValues=JSON.parse(stored)||{};}
+ catch(error){savedValues={};}
+}
+function resetSettings(){
+ if(!confirm('Reset all locally saved settings?'))return;
+ savedValues={};localStorage.removeItem('evidlens_settings');renderSettings(categories.filter(c=>c.id===activeSection));showToast('Settings reset.');
+}
+function openSetting(name){showToast(name+' configuration requires its dedicated module.');}
+function toggleDarkMode(){
+ document.body.classList.toggle('dark');localStorage.setItem('evidlens_dark_mode',document.body.classList.contains('dark'));
+}
+if(localStorage.getItem('evidlens_dark_mode')==='true')document.body.classList.add('dark');
+function toggleSidebar(){
+ document.getElementById('sidebar').classList.toggle('open');document.getElementById('mobileOverlay').classList.toggle('show');
+}
+function showToast(message){
+ const toast=document.getElementById('toast');toast.textContent=message;toast.classList.remove('hidden');
+ clearTimeout(window.toastTimer);window.toastTimer=setTimeout(()=>toast.classList.add('hidden'),3000);
+}
+function showNotice(message){showToast(message);}
+function logoutUser(){if(confirm('Are you sure you want to log out?'))showToast('Connect this action to your authentication backend.');}
+function deleteAccount(){if(confirm('Are you sure? Account deletion is permanent and may remove associated data.'))showToast('Connect this action to your secure account deletion workflow.');}
+loadSettings();
+document.getElementById('settingCount').textContent=categories.reduce((total,category)=>total+category.items.length,0);
+renderSettings(categories.filter(c=>c.id===activeSection));
+lucide.createIcons();
+</script>
 </body>
 </html>
