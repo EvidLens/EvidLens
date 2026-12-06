@@ -1,1 +1,74 @@
-{% extends "base.html" %}{% block content %}<div class="card"><h2>Data Upload</h2><p class="muted">Import CSV, Excel or GeoJSON datasets. Tabular files require county, indicator and numeric value columns.</p><form id="f" enctype="multipart/form-data" class="formgrid"><div class="field"><label>Dataset name</label><input name="name" required></div><div class="field"><label>Category</label><select name="category"><option value="demographics">Demographics</option><option value="market">Market</option><option value="business">Business</option><option value="socioeconomic">Socioeconomic</option><option value="political">Political</option><option value="infrastructure">Infrastructure</option><option value="health">Health</option><option value="education">Education</option><option value="environment">Environment</option><option value="custom">Custom</option></select></div><div class="field"><label>Source name</label><input name="source_name"></div><div class="field"><label>Source URL</label><input name="source_url" type="url"></div><div class="field"><label>Reference period</label><input name="reference_period" placeholder="e.g. 2025"></div><div class="field"><label>File (CSV, XLSX, XLS, GeoJSON)</label><input name="file" type="file" required></div><div class="field"><label>Description</label><textarea name="description"></textarea></div><button class="btn">Import dataset</button></form><pre id="out"></pre><script>f.onsubmit=async e=>{e.preventDefault();let r=await fetch('/api/county-mapper/datasets/upload',{method:'POST',body:new FormData(f)});let j=await r.json();out.textContent=JSON.stringify(j,null,2)}</script></div>{% endblock %}
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>Data Upload</h2>
+  <p class="muted">Import CSV, Excel or GeoJSON datasets. Tabular files require county, indicator and numeric value columns.</p>
+
+  <p class="muted"><strong>CSV / Excel columns:</strong> <code>county, indicator, value, unit, source_name, source_url, reference_period</code><br>
+  <strong>GeoJSON:</strong> FeatureCollection with <code>properties.county</code> or <code>properties.name</code>. Rows without a real county are skipped, never invented.</p>
+
+  <form id="f" enctype="multipart/form-data" class="formgrid">
+    <div class="field">
+      <label>Dataset name</label>
+      <input name="name" required>
+    </div>
+    <div class="field">
+      <label>Category</label>
+      <select name="category">
+        <option value="demographics">Demographics</option>
+        <option value="market">Market</option>
+        <option value="business">Business</option>
+        <option value="socioeconomic">Socioeconomic</option>
+        <option value="political">Political</option>
+        <option value="infrastructure">Infrastructure</option>
+        <option value="health">Health</option>
+        <option value="education">Education</option>
+        <option value="environment">Environment</option>
+        <option value="custom">Custom</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>Source name</label>
+      <input name="source_name" placeholder="e.g. KNBS">
+    </div>
+    <div class="field">
+      <label>Source URL</label>
+      <input name="source_url" type="url" placeholder="https://...">
+    </div>
+    <div class="field">
+      <label>Reference period</label>
+      <input name="reference_period" placeholder="e.g. 2025">
+    </div>
+    <div class="field">
+      <label>File (CSV, XLSX, XLS, GeoJSON)</label>
+      <input name="file" type="file" required accept=".csv,.xlsx,.xls,.geojson,.json">
+    </div>
+    <div class="field">
+      <label>Description</label>
+      <textarea name="description"></textarea>
+    </div>
+    <button class="btn" type="submit" id="submitBtn">Import dataset</button>
+  </form>
+
+  <pre id="out"></pre>
+
+  <script>
+    f.onsubmit = async e => {
+      e.preventDefault();
+      out.textContent = 'Uploading...';
+      submitBtn.disabled = true;
+      try {
+        let r = await fetch('/api/county-mapper/datasets/upload', { method: 'POST', body: new FormData(f) });
+        let j = await r.json().catch(() => ({ error: 'Upload failed: non-JSON response' }));
+        if (!r.ok) throw new Error(j.error || j.message || ('Upload failed: ' + r.status));
+        out.textContent = JSON.stringify(j, null, 2);
+        if (j.status === 'ok' || j.success) f.reset();
+      } catch (err) {
+        out.textContent = 'Error: ' + err.message;
+      } finally {
+        submitBtn.disabled = false;
+      }
+    };
+  </script>
+</div>
+{% endblock %}
