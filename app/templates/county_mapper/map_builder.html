@@ -1,1 +1,62 @@
-{% extends "base.html" %}{% block content %}<div class="card"><h2>Map Builder</h2><p class="muted">Create named map layers and save map configurations.</p><form id="f" class="formgrid"><div class="field"><label>Map name</label><input id="name" required></div><div class="field"><label>Map configuration JSON</label><textarea id="config">{ "center": [0.4, 37.9], "zoom": 6, "basemap": "OpenStreetMap" }</textarea></div><button class="btn">Save map</button></form><pre id="out"></pre><script>f.onsubmit=async e=>{e.preventDefault();try{let c=JSON.parse(config.value);out.textContent=JSON.stringify(await cmFetch('/saved-maps',{method:'POST',body:JSON.stringify({name:name.value,config:c})}),null,2)}catch(e){out.textContent=e.message}}</script></div>{% endblock %}
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>Map Builder</h2>
+  <p class="muted">Create named map layers and save map configurations. Saved maps are stored in the database — no invented values, no demo maps.</p>
+
+  <form id="f" class="formgrid">
+    <div class="field">
+      <label>Map name</label>
+      <input id="name" required>
+    </div>
+    <div class="field">
+      <label>Map configuration JSON</label>
+      <textarea id="config">{ "center": [0.4, 37.9], "zoom": 6, "basemap": "OpenStreetMap" }</textarea>
+    </div>
+    <button class="btn" type="submit">Save map</button>
+  </form>
+
+  <pre id="out"></pre>
+
+  <hr>
+
+  <h3>Saved maps</h3>
+  <div id="saved">Loading...</div>
+
+  <script>
+    async function load() {
+      try {
+        let a = await cmFetch('/saved-maps');
+        if (!a || !a.length) {
+          saved.innerHTML = '<p class="muted">No saved maps yet.</p>';
+          return;
+        }
+        saved.innerHTML = a.map(m => `<p>
+          <strong>${cmEscape(m.name)}</strong>
+          <span class="muted"> — ${cmEscape(JSON.stringify(m.config || {}))}</span>
+        </p>`).join('');
+      } catch (e) {
+        saved.innerHTML = '<p class="muted">Could not load saved maps: ' + cmEscape(String(e)) + '</p>';
+      }
+    }
+
+    f.onsubmit = async e => {
+      e.preventDefault();
+      out.textContent = 'Saving...';
+      try {
+        let c = JSON.parse(config.value);
+        if (!c || typeof c !== 'object' || Array.isArray(c)) throw new Error('Config must be a JSON object');
+        let r = await cmFetch('/saved-maps', { method: 'POST', body: JSON.stringify({ name: name.value.trim(), config: c }) });
+        out.textContent = JSON.stringify(r, null, 2);
+        f.reset();
+        config.value = '{ "center": [0.4, 37.9], "zoom": 6, "basemap": "OpenStreetMap" }';
+        load();
+      } catch (e) {
+        out.textContent = 'Error: ' + e.message;
+      }
+    };
+
+    load();
+  </script>
+</div>
+{% endblock %}
